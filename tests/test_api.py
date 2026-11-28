@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 
 from fastapi.testclient import TestClient
 
@@ -116,13 +117,22 @@ def test_origin_guard(client: TestClient) -> None:
 
 
 def test_static_assets_have_javascript_mime_type(anon_client: TestClient) -> None:
-    script = anon_client.get("/app.js")
-    assert script.status_code == 200
-    assert script.headers["content-type"].split(";")[0] == "text/javascript"
+    index = anon_client.get("/")
+    assert index.status_code == 200
+    assert index.headers["content-type"].split(";")[0] == "text/html"
 
-    styles = anon_client.get("/styles.css")
-    assert styles.status_code == 200
-    assert styles.headers["content-type"].split(";")[0] == "text/css"
+    script = re.search(r'<script[^>]*\bsrc="(/assets/[^"]+\.js)"', index.text)
+    styles = re.search(r'<link[^>]*\bhref="(/assets/[^"]+\.css)"', index.text)
+    assert script is not None, "built index must reference a hashed JS bundle"
+    assert styles is not None, "built index must reference a hashed stylesheet"
+
+    bundle = anon_client.get(script.group(1))
+    assert bundle.status_code == 200
+    assert bundle.headers["content-type"].split(";")[0] == "text/javascript"
+
+    stylesheet = anon_client.get(styles.group(1))
+    assert stylesheet.status_code == 200
+    assert stylesheet.headers["content-type"].split(";")[0] == "text/css"
 
 
 def test_artifact_upload_and_download(client: TestClient) -> None:

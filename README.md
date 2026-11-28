@@ -6,8 +6,9 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0 走通骨架**。已有 Python CLI 启动器；尚未接入模型，尚未实现
-Agent 循环、工具权限、数据出机策略、分层记忆、检查点恢复和桌面 `.exe` 启动器。
+当前阶段：**M0.2**。已有 Python CLI 启动器与 React + TypeScript Web UI；尚未接入
+模型，尚未实现 Agent 循环、工具权限、数据出机策略、分层记忆、检查点恢复和
+桌面 `.exe` 启动器。
 
 ## 当前可用
 
@@ -19,11 +20,13 @@ Agent 循环、工具权限、数据出机策略、分层记忆、检查点恢�
 - 每任务一份 append-only JSONL 事件日志（fsync，行号即 seq）。
 - SQLite（WAL）索引；内容寻址产物（SHA-256）。
 - SSE 实时事件流。
-- 占位 Web UI（原生 HTML/JS，M1 迁移到 React + TypeScript）。
+- React 19 + TypeScript 5.9 + Vite 7 Web UI：任务登记、状态更新、事件时间线、
+  人工备注与 SSE 实时追加；构建产物随包分发，运行时不依赖 Node。
 
 ## 快速开始
 
-前置：Python 3.11+（本机用 Anaconda base 3.13.18）。M0 不需要 Node。
+前置：Python 3.11+（本机用 Anaconda base 3.13.18）。运行产品不需要 Node；
+只有修改 `frontend/` 并重新构建静态资源时才需要 Node 20.19+。
 
 ```powershell
 # 在 Harness 仓库根目录执行
@@ -51,16 +54,35 @@ python -m venv .venv
 
 环境变量：`HARNESS_HOME` 覆盖状态目录（测试用）。
 
+## 前端开发
+
+修改 UI 时使用 `frontend/`（Node 20.19+）：
+
+```powershell
+cd frontend
+npm install
+npm run test    # Vitest + jsdom
+npm run build   # tsc --noEmit + vite build，输出到 ../src/harness/web
+```
+
+构建产物由 Python 后台直接挂载，运行产品不需要 Node。`npm run dev` 未配置 API
+代理，不作为验收路径。
+
 ## 验证
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\python.exe -m mypy
+
+cd frontend
+npm run test
+npm run build
 ```
 
-2026-11-29 基线：**45 passed**；Ruff 全绿；mypy strict 无问题。
-真实进程、启动器与过期 runtime 恢复证据见 [docs/STATUS.md](docs/STATUS.md)。
+2026-11-29 基线：Python **45 passed**；前端 **4 passed**；Ruff 全绿；mypy strict
+无问题。真实进程、启动器、过期 runtime 恢复与浏览器交互证据见
+[docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
 
@@ -86,8 +108,10 @@ Python 后台（FastAPI，127.0.0.1）
 ## 目录
 
 ```text
-src/harness/          后台、存储、事件、产物、占位 UI
-tests/                单元与集成测试
+src/harness/          后台、存储、事件、产物
+src/harness/web/      Vite 构建后的静态资源（由前端构建生成）
+frontend/             React + TypeScript UI 源码
+tests/                Python 单元与集成测试
 docs/                 STATUS、WORKBOARD、协作纪律、TDR
 AGENTS.md             agent 强制入口
 CHANGELOG.md          变更记录

@@ -1,0 +1,186 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "./App";
+import type { Event, Health, Run } from "./types";
+
+const HEALTH: Health = {
+  status: "ok",
+  version: "0.0.1",
+  pid: 4242,
+  port: 4276,
+  started_at: "2026-11-29T00:00:00.000+00:00",
+};
+
+const RUN: Run = {
+  id: "run-1",
+  title: "实验作业2 · 基线复跑",
+  project: "University studies/机器学习/实验作业2",
+  model: "deepseek-chat",
+  metadata: { ui: "react" },
+  status: "created",
+  created_at: "2026-11-29T00:00:00.000+00:00",
+  updated_at: "2026-11-29T00:00:00.000+00:00",
+};
+
+const FIRST_EVENT: Event = {
+  seq: 1,
+  run_id: "run-1",
+  ts: "2026-11-29T00:00:01.000+00:00",
+  type: "run.created",
+  payload: { title: RUN.title },
+};
+
+class FakeEventSource {
+  static CLOSED = 2;
+  static instances: FakeEventSource[] = [];
+
+  readonly url: string;
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onmessage: ((message: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  constructor(url: string, init?: { withCredentials?: boolean }) {
+    this.url = url;
+    expect(init?.withCredentials).toBe(true);
+    FakeEventSource.instances.push(this);
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+
+  emit(event: Event): void {
+    this.onmessage?.({ data: JSON.stringify(event) });
+  }
+
+  close(): void {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  const text = JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 200 ? "OK" : "ERROR",
+    headers: { get: () => "application/json" },
+    json: async () => JSON.parse(text) as unknown,
+    text: async () => text,
+  } as unknown as Response;
+}
+
+type Handler = () => Response;
+
+function installFetch(routes: Record<string, Handler>) {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, init });
+      const handler = routes[`${init.method ?? "GET"} ${url}`];
+      if (!handler) {
+        throw new Error(`unexpected request: ${init.method ?? "GET"} ${url}`);
+      }
+      return handler();
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return calls;
+}
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+});
+
+describe("App", () => {
+  it("lists runs, loads detail, and appends live SSE events", async () => {
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([RUN]),
+      "GET /api/runs/run-1": () => jsonResponse(RUN),
+      "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /实验作业2 · 基线复跑/ }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: RUN.title }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("#1")).toBeInTheDocument();
+
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    const source = FakeEventSource.instances[0];
+    expect(source.url).toBe("/api/runs/run-1/stream?after=1");
+
+    await act(async () => source.open());
+    expect(await screen.findByText("实时连接")).toBeInTheDocument();
+
+    await act(async () =>
+      source.emit({
+        seq: 2,
+        run_id: "run-1",
+        ts: "2026-11-29T00:00:02.000+00:00",
+        type: "note",
+        payload: { text: "实时追加" },
+      }),
+    );
+
+    expect(await screen.findByText("#2")).toBeInTheDocument();
+    expect(await screen.findByText(/实时追加/)).toBeInTheDocument();
+  });
+
+  it("creates a run from the form and selects it", async () => {
+    const created: Run = {
+      ...RUN,
+      id: "run-new",
+      title: "新实验 · 冒烟",
+      project: null,
+      model: null,
+    };
+    const createdEvent: Event = {
+      ...FIRST_EVENT,
+      run_id: "run-new",
+      payload: { title: created.title },
+    };
+    const calls = installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "POST /api/runs": () => jsonResponse(created, 201),
+      "GET /api/runs/run-new": () => jsonResponse(created),
+      "GET /api/runs/run-new/events": () => jsonResponse([createdEvent]),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("还没有任务。先在左侧登记一条。");
+    await user.type(screen.getByLabelText("标题"), "新实验 · 冒烟");
+    await user.click(screen.getByRole("button", { name: "登记任务" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "新实验 · 冒烟" }),
+    ).toBeInTheDocument();
+
+    const post = calls.find(
+      (call) => call.url === "/api/runs" && call.init.method === "POST",
+    );
+    expect(post).toBeDefined();
+    expect(JSON.parse(String(post?.init.body))).toEqual({
+      title: "新实验 · 冒烟",
+      project: null,
+      model: null,
+      metadata: { ui: "react" },
+    });
+  });
+});

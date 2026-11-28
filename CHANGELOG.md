@@ -19,6 +19,14 @@ All notable changes to Harness are documented in this file.
   `.gitignore` 同步忽略 `backend.lock`、`launcher.lock` 与 `logs/`。
 - 新增 16 个启动器、运行时与跨进程锁测试，测试总数 **45 passed**；真实进程冒烟
   覆盖启动、复用、强制终止后的过期恢复、并发启动与重复后台退出码 2。
+- 新增 T-002 React 19 + TypeScript 5.9 + Vite 7 前端（`frontend/`），替换原生占位页；
+  构建输出到 `src/harness/web`，资源带内容哈希；保留任务登记、状态更新、事件时间线、
+  人工备注与 SSE 实时追加，新增 401 引导与详情失败重试。
+- 新增前端 Vitest 测试 4 项（事件合并 2、主流程 2）；`npm run build` 通过
+  （tsc --noEmit + Vite，37 modules）。应用内浏览器实测：表单创建任务（POST 201），
+  UI 连续追加备注均经 SSE 实时出现，控制台无 error/warn；全页截图
+  `data/evidence/t002-ui-verified.png`，AX/网络记录
+  `data/evidence/t002-browser-2026-11-29.txt`。
 - 2026-11-29 将 `AGENTS.md` 重写为 Harness 专属 0.2 契约，随后按用户确认升级到 0.3：
   产品边界、跨平台约束、Git 授权、密钥收口、GUI 开发纪律与完成定义均按本项目重写。
 - 新增 `docs/decisions/TDR-003-credential-storage.md`：跨平台凭证存储方案 C 已获用户批准。
@@ -34,6 +42,8 @@ All notable changes to Harness are documented in this file.
   例外逐次批准；产品运行期桌面控制另立 TDR。
 - 用户批准 TDR-003 方案 C：OS 凭证库抽象，允许 CI 临时环境变量与多 profile；
   无头 Ubuntu vault 暂不实现。
+- 前端构建资源纳入包数据（`web/assets/*`）；Python 静态资源测试改为解析 Vite
+  `index.html` 中的哈希 JS/CSS 并校验 MIME，不再依赖旧的 `/app.js`、`/styles.css`。
 
 ### Fixed
 
@@ -50,7 +60,7 @@ All notable changes to Harness are documented in this file.
 - 启动器超时清理依赖 `runtime.json` 中的真实 PID（Windows venv 的 `python.exe`
   是 redirector），该失败路径未构造独立回归测试。
 - SSE 未处理 `Last-Event-ID`，客户端按 seq 去重。
-- Web UI 为原生 HTML/JS 占位实现，M1 迁移到 React + TypeScript。
+- 前端真实浏览器 E2E 未自动化；当前为 Vitest + jsdom 组件测试与手工验收。
 - 凭证存储方案已批准，但尚未实现或验证。
 - 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
 - `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。
