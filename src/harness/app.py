@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -22,8 +23,27 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import __version__
 from .artifacts import ArtifactError, ArtifactStore
 from .config import SESSION_COOKIE, Settings
+from .credentials import (
+    CredentialBackend,
+    CredentialError,
+    CredentialNotFoundError,
+    CredentialStore,
+    CredentialUnavailableError,
+    CredentialValidationError,
+    KeyringBackend,
+)
 from .events import EventLog, EventLogError
-from .models import Artifact, ArtifactIn, Event, EventIn, Run, RunCreate, RunStatusUpdate
+from .models import (
+    Artifact,
+    ArtifactIn,
+    Credential,
+    CredentialSave,
+    Event,
+    EventIn,
+    Run,
+    RunCreate,
+    RunStatusUpdate,
+)
 from .store import RunStore
 
 # Windows resolves some extensions through the registry and may report
@@ -39,12 +59,32 @@ for _suffix, _media_type in (
     mimetypes.add_type(_media_type, _suffix)
 
 
-def create_app(settings: Settings) -> FastAPI:
+def _credential_http_error(exc: CredentialError) -> HTTPException:
+    """Map credential failures to safe HTTP responses without secret text."""
+    if isinstance(exc, CredentialValidationError):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, CredentialNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, CredentialUnavailableError):
+        return HTTPException(status_code=503, detail=str(exc))
+    return HTTPException(status_code=500, detail=str(exc))
+
+
+def create_app(
+    settings: Settings,
+    *,
+    credential_backend: CredentialBackend | None = None,
+) -> FastAPI:
     """Build the app with explicit stores so tests can use a temporary home."""
     settings.ensure_dirs()
     store = RunStore(settings.db_path)
     event_log = EventLog(settings.runs_dir)
     artifacts = ArtifactStore(settings.artifacts_dir)
+    credentials = CredentialStore(
+        settings.db_path,
+        settings.audit_path,
+        credential_backend or KeyringBackend(),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -59,6 +99,20 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.store = store
     app.state.event_log = event_log
     app.state.artifacts = artifacts
+    app.state.credentials = credentials
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(
+        _: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        # FastAPI includes the submitted value under "input" by default. A
+        # credential request must never echo the key back, even on a 422.
+        errors = [
+            {key: value for key, value in error.items() if key not in {"input", "ctx"}}
+            for error in exc.errors()
+        ]
+        return JSONResponse({"detail": errors}, status_code=422)
 
     @app.middleware("http")
     async def origin_guard(
@@ -224,6 +278,34 @@ def create_app(settings: Settings) -> FastAPI:
         if meta is None or data_path is None:
             raise HTTPException(status_code=404, detail="artifact not found")
         return FileResponse(data_path, media_type=meta.media_type, filename=meta.name)
+
+    @app.get("/api/credentials", dependencies=[Depends(require_session)])
+    def list_credentials() -> list[Credential]:
+        return [credentials.to_model(record) for record in credentials.list()]
+
+    @app.put(
+        "/api/credentials/{provider}/{profile}",
+        response_model=Credential,
+        dependencies=[Depends(require_session)],
+    )
+    def save_credential(provider: str, profile: str, data: CredentialSave) -> Credential:
+        try:
+            record = credentials.save(provider, profile, data.key, data.display_name)
+        except CredentialError as exc:
+            raise _credential_http_error(exc) from exc
+        return credentials.to_model(record)
+
+    @app.delete(
+        "/api/credentials/{provider}/{profile}",
+        status_code=204,
+        dependencies=[Depends(require_session)],
+    )
+    def delete_credential(provider: str, profile: str) -> Response:
+        try:
+            credentials.delete(provider, profile)
+        except CredentialError as exc:
+            raise _credential_http_error(exc) from exc
+        return Response(status_code=204)
 
     web_dir = Path(__file__).parent / "web"
     if web_dir.is_dir():

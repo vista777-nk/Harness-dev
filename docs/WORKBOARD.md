@@ -19,15 +19,15 @@
 | ID | 优先级 | 任务 | 域 | Owner | 状态 | 验收命令 | 证据 |
 |---|---|---|---|---|---|---|---|
 | T-000 | P0 | 治理基线与 M0 走通骨架 | core | Qoder | Done（2026-11-29 用户验收） | `pytest`；`ruff check .`；`mypy`；真实进程冒烟 | 见第 3 节 |
-| T-001 | P0 | 启动器 + 过期 runtime 检测 + 单实例保护 | launcher | Qoder | Done（2026-11-29 用户验收；改动未提交） | 杀进程后重启不误接旧端口；双开不产生两个后台 | 见第 3.1 节 |
-| T-002 | P0 | React + TypeScript UI 替换占位页 | ui | Qoder | Review（2026-11-29，待用户验收） | 浏览器创建任务并实时看到事件；截图留证 | 见第 3.2 节 |
+| T-001 | P0 | 启动器 + 过期 runtime 检测 + 单实例保护 | launcher | Qoder | Done（2026-11-29 用户验收；已手动提交 9d37966） | 杀进程后重启不误接旧端口；双开不产生两个后台 | 见第 3.1 节 |
+| T-002 | P0 | React + TypeScript UI 替换占位页 | ui | Qoder | Done（2026-11-29 用户验收；已手动提交 bade6ee） | 浏览器创建任务并实时看到事件；截图留证 | 见第 3.2 节 |
 | T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | 待认领 | Proposed | 一次真实调用；记录模型标识、参数、用量与错误 | 需 T-009 完成与真实 key |
 | T-004 | P1 | 项目策略文件与数据出机收口 | policy | 待认领 | Proposed | 禁止出机项目被拦截并写入审计事件 | — |
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | 待认领 | Proposed | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | — |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | 待认领 | Proposed | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | — |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
-| T-009 | P1 | 跨平台凭证存储与密钥录入 | security | 待认领 | Proposed（TDR-003 已批准，可认领） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 密钥由用户在本机 UI 输入 |
+| T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Review（2026-11-29 本机验证完成，待用户复核） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 
 ## 3. T-000 验证记录
 
@@ -68,7 +68,7 @@
 - 证据：`data/evidence/t001-smoke-2026-11-29.log`（仓库忽略）；冒烟使用本机临时
   目录中的 `harness-t001-smoke-20261129` 与 `harness-t001-entry-20261129`，结束后已删除。
 - 未验证：启动器自动打开系统浏览器未实机点击；Ubuntu、桌面 `.exe` 启动器未实现。
-- 2026-11-29 用户验收通过，状态转 `Done`；源码、测试与文档仍在工作区，待用户提交。
+- 2026-11-29 用户验收通过，状态转 `Done`；源码、测试与文档由用户手动提交为 `9d37966`。
 
 ### 3.2 T-002 验证记录（2026-11-29）
 
@@ -91,23 +91,56 @@
   `data/evidence/t002-browser-2026-11-29.txt`（网络与 AX 记录，仓库忽略）。
 - 未验证：真实浏览器端到端自动化（当前仅 Vitest + jsdom 组件测试与本次手工验收）；
   Ubuntu 未运行。
-- 状态：`Review`，待用户验收；未提交。
+- 状态：`Done`（2026-11-29 用户验收）；源码、测试与文档由用户手动提交为 `bade6ee`。
+
+### 3.3 T-009 验证记录（2026-11-29）
+
+- 实现：`src/harness/credentials.py`（`CredentialBackend` 协议、`KeyringBackend`、
+  `CredentialStore`、SQLite 元数据表、JSONL 审计、掩码与 SHA-256 指纹、fail closed）；
+  `pyproject.toml` 加入 `keyring>=25.0,<26.0`；`app.py` 增加
+  `GET/PUT/DELETE /api/credentials`，可注入假后端；`models.py` 增加凭证模型；
+  前端新增「模型凭证」面板（provider/profile/显示名/密钥、保存/轮换/删除、
+  仅显示掩码与指纹）；422 校验错误统一移除 `input`/`ctx`，避免回显密钥。
+- 安全边界：密钥只写入 OS 凭证库（`harness:<provider>:<profile>` + 固定用户名
+  `harness`），SQLite 无密钥列；审计只记 provider/profile/指纹/动作/结果；
+  凭证库不可用时返回 503 且不写明文；API 任何响应不回传完整密钥。
+- 测试：Python **57 passed**；新增 12 个凭证测试（假后端、API、fail closed、
+  422 不回显、元数据无密钥列、metadata 写失败回滚、null backend 拒绝）。Ruff
+  **All checks passed**；mypy strict **no issues in 12 source files**；前端 Vitest
+  **6 passed**（3 文件）；`npm run build` 通过（38 modules，JS 237.35 kB / CSS 7.68 kB）。
+- Windows 实机验收（2026-11-29）：keyring **25.7.0**，真实后端
+  `keyring.backends.Windows.WinVaultKeyring`；测试 home `data/t009-live-r2`，
+  后台 pid 20032；在应用内浏览器保存合成凭证 → `****0003` / `16eceec0cba1`；
+  轮换 → `****0004` / `8b8cba8d6a73` 且显示名保留；删除后 UI 回到空列表。
+  `keyring.get_password` 在删除前与最新合成值一致、删除后为 None；审计为
+  create/rotate/delete 三条；两条合成值未出现在审计、后台日志或 SQLite。
+  网络：PUT 200 ×2、DELETE 204、GET 200；控制台 0 error/warn。
+- 证据：`data/evidence/t009-credentials-verified.png`（截图，仅掩码/指纹）、
+  `data/evidence/t009-live-2026-11-29.txt`（本机验收记录）、
+  `data/evidence/t009-backend-r2.log`（后台日志，仓库忽略）。
+- 未验证：Ubuntu / Secret Service 未运行，按 TDR-003 写“未验证”；CI 临时环境变量
+  key 路径未实现（等模型适配器任务）；未使用真实模型 key。
+- 状态：`Review`，等待用户复核；不自行转 `Done`。
 
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000/T-001 验收通过；`AGENTS.md` §6 测试基线更新为 45 passed。
+T-000/T-001/T-002 验收通过；`AGENTS.md` §6 原测试基线为 45 passed。
 
 待用户决策：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
+4. 是否批准把 `AGENTS.md` §6 的测试基线由 **45 passed** 更新为当前
+   **57 passed**（前端 **6 passed**）；该文件修改需用户批准。
 
 ## 5. 下一步建议
 
-- T-002 已转 `Review`，等待用户验收；之后按 T-009 凭证存储 + T-004 出机收口 →
-  T-003 模型适配推进。
-- T-009 已解锁：先做凭证存储与出机收口（T-004），再接 T-003 云模型；
-  到需要真实 DeepSeek key 时提前通知用户，由用户在本机 UI 输入。
+- T-009 已完成实现与 Windows 本机验证，状态 `Review`，等待用户复核；复核通过后
+  再做 T-004 出机收口，之后接 T-003 云模型适配。
+- T-009 使用已批准的 TDR-003 方案 C：`keyring` OS 凭证库、`harness:<provider>:<profile>`
+  凭证 ID、本机 UI 录入、掩码与指纹、fail closed、审计日志不含密钥。
+- 进入 T-003 前通知用户，由用户在本机「模型凭证」面板输入真实 DeepSeek key；
+  key 不进入聊天、仓库或日志。Ubuntu / Secret Service 仍属未验证。

@@ -1,4 +1,6 @@
 import type {
+  Credential,
+  CredentialSaveInput,
   Event,
   Health,
   Run,
@@ -86,6 +88,26 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+
+  listCredentials: () => request<Credential[]>("/api/credentials"),
+
+  saveCredential: (input: CredentialSaveInput) =>
+    request<Credential>(
+      `/api/credentials/${encodeURIComponent(input.provider)}/${encodeURIComponent(input.profile)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          key: input.key,
+          display_name: input.display_name,
+        }),
+      },
+    ),
+
+  deleteCredential: (provider: string, profile: string) =>
+    request<void>(
+      `/api/credentials/${encodeURIComponent(provider)}/${encodeURIComponent(profile)}`,
+      { method: "DELETE" },
+    ),
 };
 
 export function streamUrl(runId: string, after: number): string {

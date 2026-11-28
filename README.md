@@ -6,9 +6,9 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0.2**。已有 Python CLI 启动器与 React + TypeScript Web UI；尚未接入
-模型，尚未实现 Agent 循环、工具权限、数据出机策略、分层记忆、检查点恢复和
-桌面 `.exe` 启动器。
+当前阶段：**M0.2**。已有 Python CLI 启动器、React + TypeScript Web UI 与
+Windows Credential Manager 凭证存储；尚未接入模型，尚未实现 Agent 循环、工具权限、
+数据出机策略、分层记忆、检查点恢复和桌面 `.exe` 启动器。
 
 ## 当前可用
 
@@ -22,6 +22,9 @@
 - SSE 实时事件流。
 - React 19 + TypeScript 5.9 + Vite 7 Web UI：任务登记、状态更新、事件时间线、
   人工备注与 SSE 实时追加；构建产物随包分发，运行时不依赖 Node。
+- 模型凭证：本机 UI 录入/轮换/删除；密钥写入操作系统凭证库（Windows Credential
+  Manager；Ubuntu Secret Service 未验证），SQLite 只存 provider/profile、掩码与
+  SHA-256 指纹；API 不回传完整密钥，审计日志不含密钥。
 
 ## 快速开始
 
@@ -54,6 +57,17 @@ python -m venv .venv
 
 环境变量：`HARNESS_HOME` 覆盖状态目录（测试用）。
 
+## 模型凭证
+
+启动后在左侧「模型凭证」面板填写 provider、profile 与密钥（例如
+`deepseek` / `default`），点击「保存到系统凭证库」。密钥只写入操作系统凭证库，
+页面和 API 只显示末四位掩码与 SHA-256 指纹；轮换使用同一 provider/profile 再保存，
+删除使用列表中的「删除」。密钥不会进入 SQLite、事件日志、审计或 API 响应。
+凭证库不可用时保存会明确失败（503），不会回退到明文文件。
+
+当前只在 Windows Credential Manager 上验证；Ubuntu 的 Secret Service 尚未验证。
+真实模型 key 由用户在本机输入，不通过聊天传递。
+
 ## 前端开发
 
 修改 UI 时使用 `frontend/`（Node 20.19+）：
@@ -80,8 +94,8 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **45 passed**；前端 **4 passed**；Ruff 全绿；mypy strict
-无问题。真实进程、启动器、过期 runtime 恢复与浏览器交互证据见
+2026-11-29 基线：Python **57 passed**；前端 **6 passed**；Ruff 全绿；mypy strict
+无问题。真实进程、启动器、过期 runtime 恢复、浏览器交互与 Windows 凭证库证据见
 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
@@ -95,6 +109,7 @@ Python 后台（FastAPI，127.0.0.1）
    ├── 任务索引（SQLite WAL）
    ├── 事件日志（每任务 JSONL，append-only）
    ├── 产物（SHA-256 内容寻址）
+   ├── 凭证（OS 凭证库；SQLite 只存元数据与指纹）
    └── SSE ──► 系统浏览器 Web UI
 ```
 

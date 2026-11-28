@@ -30,6 +30,19 @@ All notable changes to Harness are documented in this file.
 - 2026-11-29 将 `AGENTS.md` 重写为 Harness 专属 0.2 契约，随后按用户确认升级到 0.3：
   产品边界、跨平台约束、Git 授权、密钥收口、GUI 开发纪律与完成定义均按本项目重写。
 - 新增 `docs/decisions/TDR-003-credential-storage.md`：跨平台凭证存储方案 C 已获用户批准。
+- 新增 T-009 跨平台凭证存储：`keyring>=25.0,<26.0`（Windows Credential Manager；
+  Ubuntu Secret Service 留给后续验证）；`CredentialStore` 只把 provider、profile、
+  显示名、掩码与 SHA-256 指纹写入 SQLite，密钥存入 OS 凭证库，凭证 ID 为
+  `harness:<provider>:<profile>`；审计写入 `data/audit.jsonl`，不含密钥；凭证库
+  不可用时 fail closed（503），不回退明文。
+- 新增凭证 API `GET/PUT/DELETE /api/credentials` 与 React「模型凭证」面板：
+  本机录入、轮换、删除；界面只显示掩码与指纹，任何 API 响应不回传完整密钥；
+  422 校验错误移除 `input`/`ctx`，避免错误回显密钥。
+- 新增 12 个 Python 凭证测试（假后端、API、fail closed、422 不回显、元数据无密钥列、
+  metadata 写失败回滚、null backend 拒绝）与 2 个前端凭证面板测试；Python 总数
+  **57 passed**，前端 **6 passed**。Windows 实机验收使用合成值完成保存/轮换/删除，真实
+  `keyring.get_password` 删除后为 None；截图 `data/evidence/t009-credentials-verified.png`，
+  记录 `data/evidence/t009-live-2026-11-29.txt`（仓库忽略）。
 
 ### Changed
 
@@ -44,6 +57,9 @@ All notable changes to Harness are documented in this file.
   无头 Ubuntu vault 暂不实现。
 - 前端构建资源纳入包数据（`web/assets/*`）；Python 静态资源测试改为解析 Vite
   `index.html` 中的哈希 JS/CSS 并校验 MIME，不再依赖旧的 `/app.js`、`/styles.css`。
+- `create_app` 支持注入凭证后端以便测试；`Settings` 增加 `audit_path`；
+  `pyproject.toml` 声明 `keyring` 运行时依赖（本机安装 25.7.0）。
+- 凭证轮换时若未提供新显示名，保留已有显示名，不再回退为 provider。
 
 ### Fixed
 
@@ -51,6 +67,8 @@ All notable changes to Harness are documented in this file.
   `text/plain`、导致 ES module 被浏览器拒绝、UI 无法加载的问题；新增对应测试。
 - 浏览器实测确认任务详情、事件回放与 SSE 实时追加均正常（截图
   `data/evidence/m0-ui-verified.png`）。
+- 凭证 API 的请求校验失败统一移除 `input`/`ctx`，防止 FastAPI 默认 422 响应把
+  提交的密钥回显给客户端；新增回归测试。
 
 ### Known issues
 
@@ -61,7 +79,9 @@ All notable changes to Harness are documented in this file.
   是 redirector），该失败路径未构造独立回归测试。
 - SSE 未处理 `Last-Event-ID`，客户端按 seq 去重。
 - 前端真实浏览器 E2E 未自动化；当前为 Vitest + jsdom 组件测试与手工验收。
-- 凭证存储方案已批准，但尚未实现或验证。
+- 凭证存储仅在 Windows Credential Manager 上验证；Ubuntu Secret Service 未验证，
+  CI 临时环境变量 key 路径未实现；同一 OS 用户下的其他进程仍可读取该用户凭证。
+- `AGENTS.md` §6 的测试基线仍写 45 passed，当前已为 57 passed；修改需用户批准。
 - 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
 - `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。
 - 正式名称与许可证未定。

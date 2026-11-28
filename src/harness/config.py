@@ -69,6 +69,10 @@ class Settings:
         return self.data_dir / "harness.db"
 
     @property
+    def audit_path(self) -> Path:
+        return self.data_dir / "audit.jsonl"
+
+    @property
     def runtime_path(self) -> Path:
         return self.home / "runtime.json"
 

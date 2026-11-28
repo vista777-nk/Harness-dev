@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, streamUrl } from "./api";
 import { CreateRunForm } from "./components/CreateRunForm";
+import { CredentialPanel } from "./components/CredentialPanel";
 import { RunDetail } from "./components/RunDetail";
 import { RunList } from "./components/RunList";
 import { TopBar } from "./components/TopBar";
 import { mergeEvent } from "./lib/events";
 import type {
+  Credential,
+  CredentialSaveInput,
   Event,
   Health,
   Run,
@@ -29,6 +32,10 @@ export default function App() {
   const [streamState, setStreamState] = useState<StreamState>("idle");
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<Credential[]>([]);
+  const [credentialsLoading, setCredentialsLoading] = useState(true);
+  const [credentialBusy, setCredentialBusy] = useState(false);
+  const [credentialError, setCredentialError] = useState<string | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
 
   const reportError = useCallback((error: unknown) => {
@@ -64,12 +71,28 @@ export default function App() {
     }
   }, [reportError]);
 
+  const loadCredentials = useCallback(async () => {
+    setCredentialsLoading(true);
+    try {
+      setCredentials(await api.listCredentials());
+      setCredentialError(null);
+    } catch (error) {
+      setCredentialError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+    } finally {
+      setCredentialsLoading(false);
+    }
+  }, [reportError]);
+
   useEffect(() => {
     void loadHealth();
     void loadRuns();
+    void loadCredentials();
     const timer = window.setInterval(() => void loadHealth(), 15_000);
     return () => window.clearInterval(timer);
-  }, [loadHealth, loadRuns]);
+  }, [loadHealth, loadRuns, loadCredentials]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -187,6 +210,38 @@ export default function App() {
     }
   }
 
+  async function saveCredential(input: CredentialSaveInput): Promise<boolean> {
+    setCredentialBusy(true);
+    try {
+      await api.saveCredential(input);
+      await loadCredentials();
+      return true;
+    } catch (error) {
+      setCredentialError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      return false;
+    } finally {
+      setCredentialBusy(false);
+    }
+  }
+
+  async function deleteCredential(credential: Credential): Promise<void> {
+    setCredentialBusy(true);
+    try {
+      await api.deleteCredential(credential.provider, credential.profile);
+      await loadCredentials();
+    } catch (error) {
+      setCredentialError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+    } finally {
+      setCredentialBusy(false);
+    }
+  }
+
   return (
     <div className="app-shell">
       <TopBar health={health} unreachable={unreachable} />
@@ -208,6 +263,15 @@ export default function App() {
       <main className="workspace">
         <aside className="panel sidebar">
           <CreateRunForm busy={busy} onCreate={createRun} />
+          <CredentialPanel
+            credentials={credentials}
+            loading={credentialsLoading}
+            busy={credentialBusy}
+            error={credentialError}
+            onSave={saveCredential}
+            onDelete={deleteCredential}
+            onRefresh={() => void loadCredentials()}
+          />
           <RunList
             runs={runs}
             selectedId={selectedId}

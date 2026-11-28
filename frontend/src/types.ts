@@ -39,6 +39,22 @@ export interface RunCreateInput {
   model: string | null;
 }
 
+export interface Credential {
+  provider: string;
+  profile: string;
+  display_name: string;
+  masked: string;
+  fingerprint: string;
+  updated_at: string;
+}
+
+export interface CredentialSaveInput {
+  provider: string;
+  profile: string;
+  display_name: string | null;
+  key: string;
+}
+
 export type StreamState =
   | "idle"
   | "connecting"

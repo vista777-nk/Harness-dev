@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 RunStatus = Literal["created", "running", "succeeded", "failed", "cancelled", "unknown"]
 
@@ -63,3 +63,33 @@ class Artifact(BaseModel):
     size: int
     media_type: str
     name: str
+
+
+class CredentialSave(BaseModel):
+    """A key supplied by the local UI; it is never echoed back."""
+
+    key: str = Field(min_length=8, max_length=4096)
+    display_name: str | None = Field(default=None, max_length=100)
+
+    @field_validator("key")
+    @classmethod
+    def _reject_control_characters(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 8:
+            raise ValueError("key must be at least 8 characters")
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("key must not contain control characters")
+        return value
+
+
+class Credential(BaseModel):
+    """Credential metadata safe to return; contains no secret material."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: str
+    profile: str
+    display_name: str
+    masked: str
+    fingerprint: str
+    updated_at: str

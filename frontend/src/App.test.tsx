@@ -103,6 +103,7 @@ describe("App", () => {
     installFetch({
       "GET /api/health": () => jsonResponse(HEALTH),
       "GET /api/runs": () => jsonResponse([RUN]),
+      "GET /api/credentials": () => jsonResponse([]),
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
     });
@@ -156,6 +157,7 @@ describe("App", () => {
     const calls = installFetch({
       "GET /api/health": () => jsonResponse(HEALTH),
       "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
       "POST /api/runs": () => jsonResponse(created, 201),
       "GET /api/runs/run-new": () => jsonResponse(created),
       "GET /api/runs/run-new/events": () => jsonResponse([createdEvent]),

@@ -61,9 +61,22 @@ Harness 现在运行在 Windows 11，未来计划扩展到 Windows 桌面应用�
 
 ## 决策状态
 
-方案 C 已获批准，无待决事项；实施阶段的密钥录入由用户在本机 UI 完成，密钥不进入聊天。
+方案 C 已获批准并已实现于 Windows；Ubuntu 仍属未验证。实施阶段的密钥录入由用户
+在本机 UI 完成，密钥不进入聊天。
 
 ## 证据状态
 
-- 2026-11-29：用户批准方案 C；`keyring` 尚未加入依赖，未做真实凭证库读写。
-- 因此本 TDR 的能力声明为“已决策、未实现、未验证”，不得在 UI 或文档中宣称已支持。
+- 2026-11-29：用户批准方案 C。
+- 2026-11-29：加入 `keyring>=25.0,<26.0`（本机 25.7.0），实现
+  `CredentialBackend` 协议、`KeyringBackend`、`CredentialStore`、SQLite 元数据表、
+  `data/audit.jsonl` 审计、掩码与 SHA-256 指纹、凭证 API 与 Web UI 面板。
+- Windows 11 实机（2026-11-29）：真实后端 `keyring.backends.Windows.WinVaultKeyring`；
+  合成凭证 `harness:t009:live` 通过本机 UI 完成保存、轮换、删除；删除前
+  `keyring.get_password` 与最新值一致，删除后为 None；审计记录
+  create/rotate/delete；合成值未出现在审计、后台日志或 SQLite；422 校验错误不回显
+  密钥。截图 `data/evidence/t009-credentials-verified.png`，记录
+  `data/evidence/t009-live-2026-11-29.txt`（仓库忽略）。
+- 安全边界：API 任何响应不返回完整密钥；SQLite 无密钥列；凭证库不可用时 503，
+  不回退明文；同一 OS 用户下的其他进程仍可读取该用户凭证。
+- 未实现/未验证：Ubuntu Secret Service 未运行；CI 临时环境变量 key 路径未实现，
+  留待模型适配器任务；无凭证使用历史或轮换记录。因此 Ubuntu 能力只能写“未验证”。
