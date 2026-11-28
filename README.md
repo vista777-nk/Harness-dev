@@ -71,7 +71,7 @@ Python 后台（FastAPI，127.0.0.1）
 
 - [TDR-001 技术栈](docs/decisions/TDR-001-tech-stack.md)
 - [TDR-002 回环端口与会话](docs/decisions/TDR-002-loopback-port.md)
-- [TDR-003 跨平台凭证存储（提案）](docs/decisions/TDR-003-credential-storage.md)
+- [TDR-003 跨平台凭证存储](docs/decisions/TDR-003-credential-storage.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

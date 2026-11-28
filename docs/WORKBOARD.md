@@ -18,21 +18,22 @@
 
 | ID | 优先级 | 任务 | 域 | Owner | 状态 | 验收命令 | 证据 |
 |---|---|---|---|---|---|---|---|
-| T-000 | P0 | 治理基线与 M0 走通骨架 | core | Qoder | Review（2026-11-29，初始提交已由用户推送；本次文档改动待提交） | `pytest`；`ruff check .`；`mypy`；真实进程冒烟 | 见第 3 节 |
+| T-000 | P0 | 治理基线与 M0 走通骨架 | core | Qoder | Review（用户已提交 `5ccaf27`；决策落档改动待提交） | `pytest`；`ruff check .`；`mypy`；真实进程冒烟 | 见第 3 节 |
 | T-001 | P0 | 启动器 + 过期 runtime 检测 + 单实例保护 | launcher | 待认领 | Proposed | 杀进程后重启不误接旧端口；双开不产生两个后台 | — |
 | T-002 | P0 | React + TypeScript UI 替换占位页 | ui | 待认领 | Proposed | 浏览器创建任务并实时看到事件；截图留证 | — |
-| T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | 待认领 | Proposed | 一次真实调用；记录模型标识、参数、用量与错误 | 需 TDR-003 批准与 key |
+| T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | 待认领 | Proposed | 一次真实调用；记录模型标识、参数、用量与错误 | 需 T-009 完成与真实 key |
 | T-004 | P1 | 项目策略文件与数据出机收口 | policy | 待认领 | Proposed | 禁止出机项目被拦截并写入审计事件 | — |
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | 待认领 | Proposed | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | — |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | 待认领 | Proposed | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | — |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
-| T-009 | P1 | 跨平台凭证存储与密钥录入 | security | 待认领 | Proposed（依赖 TDR-003 批准） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | — |
+| T-009 | P1 | 跨平台凭证存储与密钥录入 | security | 待认领 | Proposed（TDR-003 已批准，可认领） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 密钥由用户在本机 UI 输入 |
 
 ## 3. T-000 验证记录
 
 - 建立 `AGENTS.md`、`docs/COLLABORATION.md`、`docs/STATUS.md`、本任务板与 TDR。
-  2026-11-29 将 `AGENTS.md` 重写为 Harness 专属 0.2 契约，新增 TDR-003 凭证存储提案。
+  2026-11-29 将 `AGENTS.md` 重写为 Harness 专属契约（0.2，随后按确认升 0.3），
+  新增并批准 TDR-003 凭证存储方案 C。
 - 建立 Python 包与 `.venv`（Anaconda base Python 3.13.18，不使用 uv）。
 - 实现：回环端口选择与运行时文件、会话 bootstrap、任务登记、状态更新、
   JSONL 事件日志、SSE、SQLite 索引、内容寻址产物、静态占位 UI。
@@ -44,25 +45,25 @@
   事件 #2 经 SSE 实时出现。截图 `data/evidence/m0-ui-verified.png`。
 - 证据路径：`%TEMP%\harness-smoke\`（临时目录，不属于仓库）；
   命令与输出摘要见 [STATUS.md](STATUS.md) 第 2 节。
-- 仓库：用户已初始化 GitHub 并推送 `main`；初始提交 `a675fda`，无 `Agent` trailer。
-  本次 MIME 修复与文档改动仍在工作区，未提交、未推送。
+- 仓库：用户已初始化 GitHub 并推送 `main`；初始提交 `a675fda`，后续提交 `5ccaf27`，
+  均由用户手工完成、无 `Agent` trailer。决策确认后的落档改动仍在工作区，未提交。
 - 未验证：真实模型、硬件、`.exe` 启动器；浏览器行为仅手工验收，未自动化。状态保持
-  `Review`，待用户审阅本次改动并满足 DoD 后转 `Done`。
+  `Review`，待用户审阅本次决策落档并满足 DoD 后转 `Done`。
 
 ## 4. 已确认与待用户决策
 
-已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`。
+已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
+（OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案。
 
 待用户决策：
 
 1. 正式名称与许可证。
-2. TDR-003 凭证方案：是否批准方案 C；CI 环境变量；无头 Ubuntu vault；多 profile。
-3. GUI 自动化纪律：`AGENTS.md` 第 3 节第 7 条默认口径是否确认。
-4. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
-5. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
+2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
+3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
 
 ## 5. 下一步建议
 
 - 先做 T-001：没有启动器与过期检测，M0 的“可重新打开工作台”还不成立。
 - 再做 T-002：把占位页换成 TypeScript UI，才能验证真实交互与后续事件协议。
-- T-009 与 T-004 是接云模型的前置：先有凭证收口与出机策略，再接 T-003，避免先通后补。
+- T-009 已解锁：先做凭证存储与出机收口（T-004），再接 T-003 云模型；
+  到需要真实 DeepSeek key 时提前通知用户，由用户在本机 UI 输入。

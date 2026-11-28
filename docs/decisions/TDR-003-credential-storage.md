@@ -1,6 +1,6 @@
 # TDR-003：跨平台凭证存储
 
-> **状态**：提案（待用户批准）
+> **状态**：已接受（2026-11-29 用户确认方案 C）
 > **日期**：2026-11-29
 > **提案**：Qoder
 > **决策者**：用户
@@ -30,20 +30,25 @@ Harness 现在运行在 Windows 11，未来计划扩展到 Windows 桌面应用�
 | D. 应用自管加密库 | 用户口令派生主密钥，加密本地 vault | 可离线、可移植 | 主密钥恢复与加密实现负担；口令丢失即不可恢复 |
 | E. 环境变量 | 启动时注入 | 适合 CI | 不适合日常持久化；易泄漏到进程环境 |
 
-## 提案（推荐 C）
+## 决策（2026-11-29 用户批准）
 
-1. 定义 `CredentialStore` 接口，默认实现使用 Python `keyring`；核心业务不直接调用
-   Windows API。Windows 使用 Credential Manager；Ubuntu 使用 Secret Service。
-2. 凭证 ID 采用 `harness:<provider>:<profile>`，例如 `harness:deepseek:default`。
+用户表示“API key 提案完全同意”。据此确定：
+
+1. 采用 **方案 C：OS 凭证库抽象（Python `keyring`）**。Windows 使用
+   Credential Manager；Ubuntu 使用 Secret Service（GNOME Keyring / KWallet）。
+2. 定义 `CredentialStore` 接口，核心业务不直接调用 Windows API。
+3. 凭证 ID 采用 `harness:<provider>:<profile>`，例如 `harness:deepseek:default`。
    项目配置只保存 provider、profile、显示名与指纹，不保存密钥本身。
-3. 密钥通过本机回环 UI 录入、轮换、删除；后端写入凭证库后只返回掩码（末四位）
+4. 密钥通过本机回环 UI 录入、轮换、删除；后端写入凭证库后只返回掩码（末四位）
    与 SHA-256 指纹前缀，任何 API 都不回传完整密钥。
-4. 凭证库不可用时 **fail closed**：明确提示缺少的 OS 组件与修复方式，不自动写明文文件。
-5. 仅允许在 CI/自动化中通过显式环境变量注入临时 key；该路径不持久化，并在事件中
+5. 凭证库不可用时 **fail closed**：明确提示缺少的 OS 组件与修复方式，不自动写明文文件。
+6. 允许 CI/自动化通过显式环境变量注入临时 key；该路径不持久化，并在事件中
    记录“ephemeral credential”，不记录值。
-6. 日志、事件与错误信息只记录 provider、profile、指纹、操作与结果；异常文本需过滤。
-7. Ubuntu 支持以真实 Secret Service 后端验收为准；未验证前只写“未验证”。
-8. 单元测试使用假后端；live 验收在 Windows 与 Ubuntu 上分别执行。
+7. 日志、事件与错误信息只记录 provider、profile、指纹、操作与结果；异常文本需过滤。
+8. 允许数据模型保存多个 profile；首版 UI 可先暴露 `default`，多 profile 管理随 T-009 实现。
+9. 无头 Ubuntu 的口令加密 vault 暂不实现；未来确有需要时另立 TDR。
+10. Ubuntu 支持以真实 Secret Service 后端验收为准；未验证前只写“未验证”。
+11. 单元测试使用假后端；live 验收在 Windows 与 Ubuntu 上分别执行。
 
 ## 后果
 
@@ -54,14 +59,11 @@ Harness 现在运行在 Windows 11，未来计划扩展到 Windows 桌面应用�
   产品只能保证不主动泄漏、不写入低安全位置。
 - 运行方式：不要以管理员/root 运行 Harness，否则可能看到不同的凭证库作用域。
 
-## 待用户决定
+## 决策状态
 
-1. 是否批准方案 C（OS 凭证库抽象，推荐）。
-2. 是否允许 CI/自动化使用环境变量注入临时 key。
-3. 是否需要为无头 Ubuntu 增加方案 D（口令加密 vault）；如需要，另立 TDR。
-4. 是否允许同一 provider 保存多个 profile（例如 `default`、`project-a`）。
+方案 C 已获批准，无待决事项；实施阶段的密钥录入由用户在本机 UI 完成，密钥不进入聊天。
 
 ## 证据状态
 
-- 2026-11-29：仅完成方案分析与提案；`keyring` 尚未加入依赖，未做真实凭证库读写。
-- 因此本 TDR 的能力声明为“未实现、未验证”，不得在 UI 或文档中宣称已支持。
+- 2026-11-29：用户批准方案 C；`keyring` 尚未加入依赖，未做真实凭证库读写。
+- 因此本 TDR 的能力声明为“已决策、未实现、未验证”，不得在 UI 或文档中宣称已支持。

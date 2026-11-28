@@ -1,6 +1,6 @@
 # AGENTS.md — Harness agent 强制入口
 
-> 版本 0.2（2026-11-29）。工作名 **Harness**；正式名称、许可证与开源时间由用户决定。
+> 版本 0.3（2026-11-29）。工作名 **Harness**；正式名称、许可证与开源时间由用户决定。
 > 这是 Harness 专属契约，不沿用其他项目的纪律；修改必须由用户批准。
 > 当前实现 agent：Qoder。用户是唯一产品负责人、验收人与推送授权人。
 
@@ -13,8 +13,8 @@
 2. [docs/STATUS.md](docs/STATUS.md) — 当前能力、验证结果与工程债的唯一事实源。
 3. [docs/WORKBOARD.md](docs/WORKBOARD.md) — 任务、负责人、状态与证据。
 4. 与任务相关的决策：[TDR-001 技术栈](docs/decisions/TDR-001-tech-stack.md)、
-   [TDR-002 回环端口与会话](docs/decisions/TDR-002-loopback-port.md)；
-   凭证方案见 [TDR-003 提案](docs/decisions/TDR-003-credential-storage.md)。
+   [TDR-002 回环端口与会话](docs/decisions/TDR-002-loopback-port.md)、
+   [TDR-003 跨平台凭证存储](docs/decisions/TDR-003-credential-storage.md)。
 5. [docs/COLLABORATION.md](docs/COLLABORATION.md) — 通用协作细节；与本文冲突时以本文为准。
 6. [Harness项目搭建交接书.md](Harness项目搭建交接书.md) — 设计输入与需求样本，
    不是当前实现状态。
@@ -48,21 +48,20 @@ Windows 启动器 + 本机 Python 后台 + 系统浏览器 Web UI。后台只监
 5. **密钥与凭据不得落盘到仓库。** API key、令牌、cookie 不得进入源码、配置样例、
    SQLite、事件日志、截图、前端存储或提交历史。默认存入操作系统凭证库
    （Windows Credential Manager；Ubuntu 的 Secret Service），只把别名与指纹写入配置；
-   具体方案见 TDR-003。`runtime.json` 只存在于被忽略的本机运行目录。
+   具体方案见已批准的 TDR-003。`runtime.json` 只存在于被忽略的本机运行目录。
 6. **Git 操作必须授权。** 不推送、不改写已提交历史、不修改全局 Git 身份、
    不创建任务分支，除非用户明确要求。禁止 `force push`、`reset --hard`、
    `clean -f` 等可能破坏他人工作的操作。当前仓库只有 `main`；单人阶段在 `main`
    小步提交，不设 `dev` 分支。agent 默认只改工作区，由用户审阅后提交；
    用户明确要求代为提交时，提交信息必须含 `Agent: qoder` trailer。
-7. **开发期 GUI 自动化受控。** 产品运行期的桌面控制是未来的显式授权能力，
-   必须有权限范围、审计事件和停止手段，另立 TDR；未实现前不得宣称。
-   开发期默认禁止用 OS 级鼠标、键盘、UIA、窗口消息、AutoHotkey、
+7. **开发期 GUI 自动化受控（用户 2026-11-29 确认采用 B 方案）。** 产品运行期的
+   桌面控制是未来的显式授权能力，必须有权限范围、审计事件和停止手段，另立 TDR；
+   未实现前不得宣称。开发期默认禁止用 OS 级鼠标、键盘、UIA、窗口消息、AutoHotkey、
    PowerShell SendKeys 等自动化绕过 API、CLI 或测试来完成开发任务。
    允许使用应用内浏览器对本地回环 UI 做点击、截图与控制台检查，作为 UI 验收证据；
    但不得借此绕过登录、权限或数据出机策略。确需 OS 级桌面操作（安装器、
    系统对话框、厂商 GUI）时，先取得用户当次同意，在 `WORKBOARD` 记录目的、
    范围、时限与证据；禁止代输密码或密钥，禁止操作无关窗口。
-   *（本条暂按上述默认执行，待用户确认后定稿。）*
 8. **不得用占位实现冒充完成。** 读取、导出、仿真、静态页或 mock 不能替代明确要求的
    原生编辑、真实调用或实机能力；范围缩小必须由用户批准并写入 TDR。
 
