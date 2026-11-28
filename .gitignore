@@ -1,0 +1,52 @@
+# Harness — .gitignore
+# Python + VS Code + local runtime data
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+build/
+dist/
+*.whl
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.prof
+
+# === Virtual environments ===
+venv/
+.venv/
+.venv-*/
+env/
+.env/
+ENV/
+pip-log.txt
+
+# === Node / frontend ===
+node_modules/
+web-dist/
+
+# === IDE ===
+.vscode/
+.idea/
+*.iml
+*.code-workspace
+
+# === Local runtime (never commit) ===
+data/
+runtime.json
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# === OS ===
+Thumbs.db
+desktop.ini

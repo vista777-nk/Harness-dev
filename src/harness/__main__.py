@@ -1,0 +1,68 @@
+"""Start the local Harness backend and open the system browser."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import uvicorn
+
+from .app import create_app
+from .config import (
+    bind_server_socket,
+    clear_runtime,
+    new_settings,
+    write_runtime,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="harness",
+        description="Start the local Harness workbench backend.",
+    )
+    parser.add_argument("--home", type=Path, default=None, help="override the state directory")
+    parser.add_argument("--port", type=int, default=None, help="bind one explicit port")
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="do not open the system browser",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    settings = new_settings(home=args.home, open_browser=not args.no_browser)
+
+    if args.port is not None:
+        bound, port = bind_server_socket([args.port], settings.host, allow_ephemeral=False)
+    else:
+        bound, port = bind_server_socket(settings.preferred_ports, settings.host)
+
+    settings = replace(settings, port=port)
+    write_runtime(settings)
+    print(f"Harness backend: {settings.base_url}")
+    print(f"Runtime file:    {settings.runtime_path}")
+    print("Press Ctrl+C to stop.")
+
+    try:
+        app = create_app(settings)
+        server = uvicorn.Server(
+            uvicorn.Config(app, log_level="info", access_log=False, lifespan="on")
+        )
+        server.run(sockets=[bound])
+    except KeyboardInterrupt:  # pragma: no cover - interactive path
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            bound.close()
+        clear_runtime(settings)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

@@ -1,0 +1,232 @@
+"""FastAPI application: local API, SSE event stream, and static workbench."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import mimetypes
+import os
+import threading
+import webbrowser
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import __version__
+from .artifacts import ArtifactError, ArtifactStore
+from .config import SESSION_COOKIE, Settings
+from .events import EventLog, EventLogError
+from .models import Artifact, ArtifactIn, Event, EventIn, Run, RunCreate, RunStatusUpdate
+from .store import RunStore
+
+# Windows resolves some extensions through the registry and may report
+# text/plain for .js. ES modules are rejected unless the MIME type is a
+# JavaScript type, so pin the types the workbench actually serves.
+for _suffix, _media_type in (
+    (".js", "text/javascript"),
+    (".mjs", "text/javascript"),
+    (".css", "text/css"),
+    (".json", "application/json"),
+    (".svg", "image/svg+xml"),
+):
+    mimetypes.add_type(_media_type, _suffix)
+
+
+def create_app(settings: Settings) -> FastAPI:
+    """Build the app with explicit stores so tests can use a temporary home."""
+    settings.ensure_dirs()
+    store = RunStore(settings.db_path)
+    event_log = EventLog(settings.runs_dir)
+    artifacts = ArtifactStore(settings.artifacts_dir)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if settings.open_browser:
+            url = f"{settings.base_url}/bootstrap?token={quote(settings.token)}"
+            threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        yield
+
+    app = FastAPI(title="Harness", version=__version__, lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+    app.state.settings = settings
+    app.state.store = store
+    app.state.event_log = event_log
+    app.state.artifacts = artifacts
+
+    @app.middleware("http")
+    async def origin_guard(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        # State-changing browser requests must come from the workbench origin.
+        # Non-browser clients (curl, tests) may omit Origin entirely.
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin is not None and origin not in settings.allowed_origins:
+                return JSONResponse({"detail": "origin not allowed"}, status_code=403)
+        return await call_next(request)
+
+    def require_session(request: Request) -> None:
+        supplied = request.cookies.get(SESSION_COOKIE, "")
+        authorization = request.headers.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            supplied = authorization[7:].strip()
+        if not supplied or not hmac.compare_digest(supplied, settings.token):
+            raise HTTPException(status_code=401, detail="unauthorized")
+
+    @app.get("/api/health")
+    def health() -> dict[str, str | int]:
+        return {
+            "status": "ok",
+            "version": __version__,
+            "pid": os.getpid(),
+            "port": settings.port,
+            "started_at": settings.started_at,
+        }
+
+    @app.get("/bootstrap")
+    def bootstrap(token: str = "") -> Response:
+        if not hmac.compare_digest(token, settings.token):
+            raise HTTPException(status_code=401, detail="invalid token")
+        response = RedirectResponse(url="/", status_code=303)
+        response.set_cookie(
+            SESSION_COOKIE,
+            settings.token,
+            httponly=True,
+            samesite="strict",
+            path="/",
+        )
+        return response
+
+    @app.get("/api/runs", dependencies=[Depends(require_session)])
+    def list_runs(limit: int = 100) -> list[Run]:
+        return store.list_runs(limit=min(max(limit, 1), 500))
+
+    @app.post(
+        "/api/runs",
+        response_model=Run,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def create_run(data: RunCreate) -> Run:
+        run = store.create_run(data)
+        event_log.append(run.id, EventIn(type="run.created", payload=run.model_dump()))
+        return run
+
+    @app.get("/api/runs/{run_id}", dependencies=[Depends(require_session)])
+    def get_run(run_id: str) -> Run:
+        run = store.get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return run
+
+    @app.patch("/api/runs/{run_id}", dependencies=[Depends(require_session)])
+    def update_run(run_id: str, data: RunStatusUpdate) -> Run:
+        before = store.get_run(run_id)
+        if before is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        if before.status == data.status:
+            return before
+        updated = store.update_status(run_id, data.status)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        event_log.append(
+            run_id,
+            EventIn(
+                type="run.status_changed",
+                payload={"from": before.status, "to": data.status},
+            ),
+        )
+        return updated
+
+    @app.get("/api/runs/{run_id}/events", dependencies=[Depends(require_session)])
+    def list_events(run_id: str, after: int = 0) -> list[Event]:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return event_log.read(run_id, after=max(after, 0))
+
+    @app.post(
+        "/api/runs/{run_id}/events",
+        response_model=Event,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def append_event(run_id: str, data: EventIn) -> Event:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return event_log.append(run_id, data)
+
+    @app.get("/api/runs/{run_id}/stream", dependencies=[Depends(require_session)])
+    async def stream_events(run_id: str, request: Request, after: int = 0) -> StreamingResponse:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+
+        async def generate() -> AsyncIterator[str]:
+            cursor = max(after, 0)
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    batch = await asyncio.to_thread(event_log.read, run_id, cursor)
+                except EventLogError as exc:
+                    payload = json.dumps({"detail": str(exc)}, ensure_ascii=False)
+                    yield f"event: error\ndata: {payload}\n\n"
+                    break
+                for event in batch:
+                    cursor = event.seq
+                    payload = json.dumps(event.model_dump(), ensure_ascii=False)
+                    yield f"id: {event.seq}\ndata: {payload}\n\n"
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.post(
+        "/api/runs/{run_id}/artifacts",
+        response_model=Artifact,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def upload_artifact(run_id: str, data: ArtifactIn) -> Artifact:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        try:
+            artifact = artifacts.put_base64(
+                data.content_base64,
+                name=data.name,
+                media_type=data.media_type,
+            )
+        except ArtifactError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        event_log.append(
+            run_id,
+            EventIn(type="artifact.added", payload=artifact.model_dump()),
+        )
+        return artifact
+
+    @app.get("/api/artifacts/{sha256}", dependencies=[Depends(require_session)])
+    def download_artifact(sha256: str) -> FileResponse:
+        try:
+            meta = artifacts.get_meta(sha256)
+            data_path = artifacts.data_path(sha256)
+        except ArtifactError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if meta is None or data_path is None:
+            raise HTTPException(status_code=404, detail="artifact not found")
+        return FileResponse(data_path, media_type=meta.media_type, filename=meta.name)
+
+    web_dir = Path(__file__).parent / "web"
+    if web_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="web")
+
+    return app

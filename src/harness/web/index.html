@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Harness · 本地研究工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">H</span>
+        <div>
+          <h1>Harness</h1>
+          <p>本地研究工作台 · M0 走通骨架</p>
+        </div>
+      </div>
+      <div class="health">
+        <span id="health-dot" class="dot dot-wait"></span>
+        <span id="health-text">连接中</span>
+      </div>
+    </header>
+
+    <div id="auth-banner" class="banner" hidden>
+      当前页面没有会话凭据。请从启动器打开，或访问
+      <code>/bootstrap?token=&lt;runtime.json 中的 token&gt;</code>。
+    </div>
+
+    <main class="layout">
+      <aside class="panel sidebar">
+        <section>
+          <h2>新建任务</h2>
+          <form id="create-form" class="stack">
+            <label>
+              标题
+              <input id="run-title" name="title" required maxlength="200" placeholder="例如：实验作业2 · 基线复跑" />
+            </label>
+            <label>
+              项目
+              <input id="run-project" name="project" maxlength="500" placeholder="例如：University studies/机器学习/实验作业2" />
+            </label>
+            <label>
+              模型
+              <input id="run-model" name="model" maxlength="200" placeholder="例如：deepseek-chat（可留空）" />
+            </label>
+            <button type="submit">登记任务</button>
+          </form>
+        </section>
+
+        <section class="runs-section">
+          <div class="section-head">
+            <h2>任务</h2>
+            <button id="refresh-runs" class="ghost" type="button">刷新</button>
+          </div>
+          <ul id="run-list" class="run-list"></ul>
+          <p id="empty-runs" class="muted">还没有任务。</p>
+        </section>
+      </aside>
+
+      <section class="panel detail">
+        <div id="detail-empty" class="empty">
+          <h2>选择一个任务</h2>
+          <p>左侧任务会显示事件时间线；后台写入的事件会通过 SSE 实时到达。</p>
+        </div>
+
+        <div id="detail-view" hidden>
+          <div class="detail-head">
+            <div>
+              <p class="eyebrow" id="run-id"></p>
+              <h2 id="run-title-view"></h2>
+              <p class="muted" id="run-meta"></p>
+            </div>
+            <span id="run-status" class="status"></span>
+          </div>
+
+          <div class="actions">
+            <button data-status="running" class="ghost" type="button">标为运行中</button>
+            <button data-status="succeeded" class="ghost" type="button">标为成功</button>
+            <button data-status="failed" class="ghost" type="button">标为失败</button>
+            <button data-status="unknown" class="ghost" type="button">标为状态不明</button>
+          </div>
+
+          <section class="events">
+            <div class="section-head">
+              <h2>事件时间线</h2>
+              <span id="stream-state" class="muted">未连接</span>
+            </div>
+            <form id="note-form" class="note-form">
+              <input id="note-text" required maxlength="2000" placeholder="追加一条人工备注，写入同一事件日志" />
+              <button type="submit">追加</button>
+            </form>
+            <ol id="event-list" class="event-list"></ol>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>M0：Python 核心 + JSONL 事件 + SQLite 索引 + 内容寻址产物；Web UI 为可替换占位实现。</span>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
