@@ -12,6 +12,13 @@ All notable changes to Harness are documented in this file.
   `docs/WORKBOARD.md`、TDR-001（技术栈）与 TDR-002（回环端口与会话）。
 - 建立占位 Web UI：任务列表、创建、状态按钮、事件时间线与实时 SSE。
 - 建立测试与质量基线：29 个测试；Ruff 全绿；mypy strict 无问题。
+- 新增 T-001 Python CLI 启动器：复用健康后台；用 PID、端口、`started_at` 与
+  `/api/health` 校验身份；清理过期/损坏 `runtime.json`；`launcher.lock` 与
+  `backend.lock` 双层单实例保护；后台输出写入 `logs/backend.log`；超时清理。
+  `harness-launcher` 控制台入口与 `python -m harness.launcher` 均可用。
+  `.gitignore` 同步忽略 `backend.lock`、`launcher.lock` 与 `logs/`。
+- 新增 16 个启动器、运行时与跨进程锁测试，测试总数 **45 passed**；真实进程冒烟
+  覆盖启动、复用、强制终止后的过期恢复、并发启动与重复后台退出码 2。
 - 2026-11-29 将 `AGENTS.md` 重写为 Harness 专属 0.2 契约，随后按用户确认升级到 0.3：
   产品边界、跨平台约束、Git 授权、密钥收口、GUI 开发纪律与完成定义均按本项目重写。
 - 新增 `docs/decisions/TDR-003-credential-storage.md`：跨平台凭证存储方案 C 已获用户批准。
@@ -37,7 +44,11 @@ All notable changes to Harness are documented in this file.
 
 ### Known issues
 
-- 强制终止后台会留下过期 `runtime.json`；启动器必须校验 PID 与 `/api/health`。
+- 强制终止后台仍会留下过期 `runtime.json`；Python 启动器会校验 PID 与 `/api/health`
+  并清理，直接运行后台不会；桌面 `.exe` 启动器尚未实现。
+- 启动器自动打开系统浏览器只有单元测试，未做实机点击验收。
+- 启动器超时清理依赖 `runtime.json` 中的真实 PID（Windows venv 的 `python.exe`
+  是 redirector），该失败路径未构造独立回归测试。
 - SSE 未处理 `Last-Event-ID`，客户端按 seq 去重。
 - Web UI 为原生 HTML/JS 占位实现，M1 迁移到 React + TypeScript。
 - 凭证存储方案已批准，但尚未实现或验证。

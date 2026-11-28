@@ -6,12 +6,14 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0 走通骨架**。尚未接入模型，尚未实现 Agent 循环、工具权限、
-数据出机策略、分层记忆、检查点恢复和 `.exe` 启动器。
+当前阶段：**M0 走通骨架**。已有 Python CLI 启动器；尚未接入模型，尚未实现
+Agent 循环、工具权限、数据出机策略、分层记忆、检查点恢复和桌面 `.exe` 启动器。
 
 ## 当前可用
 
 - `127.0.0.1` 本机后台，优先端口 `4276`，占用时自动回退。
+- Python CLI 启动器：复用健康后台；校验 PID 与 `/api/health`；清理过期
+  `runtime.json`；同一状态目录只允许一个后台。
 - 启动令牌 + bootstrap 会话 + Host/Origin 校验。
 - 任务登记、状态流转、事件时间线。
 - 每任务一份 append-only JSONL 事件日志（fsync，行号即 seq）。
@@ -27,16 +29,23 @@
 # 在 Harness 仓库根目录执行
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
+# 推荐：启动器；已在运行时复用后台并打开浏览器
+.\.venv\Scripts\harness-launcher.exe
+
+# 仅启动后台（在前台控制台运行）
 .\.venv\Scripts\python.exe -m harness
 ```
 
-启动后会自动打开系统浏览器；也可以手动读取
-`%LOCALAPPDATA%\Harness\runtime.json` 中的 `port` 与 `token`，
-访问 `http://127.0.0.1:<port>/bootstrap?token=<token>`。
+启动器在后台拉起 Python 后台，日志写入 `%LOCALAPPDATA%\Harness\logs\backend.log`；
+强制终止后留下的过期 `runtime.json` 会在下次启动时校验并清理。启动后会自动打开
+系统浏览器；也可以手动读取 `%LOCALAPPDATA%\Harness\runtime.json` 中的 `port` 与
+`token`，访问 `http://127.0.0.1:<port>/bootstrap?token=<token>`。
 
 无浏览器启动：
 
 ```powershell
+.\.venv\Scripts\harness-launcher.exe --no-browser
 .\.venv\Scripts\python.exe -m harness --no-browser
 ```
 
@@ -50,14 +59,14 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m mypy
 ```
 
-2026-11-29 基线：**29 passed**；Ruff 全绿；mypy strict 无问题。
-真实进程冒烟与重启恢复证据见 [docs/STATUS.md](docs/STATUS.md)。
+2026-11-29 基线：**45 passed**；Ruff 全绿；mypy strict 无问题。
+真实进程、启动器与过期 runtime 恢复证据见 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
 
 ```text
-Windows 启动器（后续）
-        │  读取 runtime.json / 健康检查
+Python CLI 启动器（桌面 .exe 后续）
+        │  锁 / 读取 runtime.json / PID + 健康检查
         ▼
 Python 后台（FastAPI，127.0.0.1）
    ├── 会话与来源校验

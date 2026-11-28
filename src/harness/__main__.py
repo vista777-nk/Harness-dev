@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import socket
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -17,6 +18,7 @@ from .config import (
     new_settings,
     write_runtime,
 )
+from .instance import InstanceLock, InstanceLockError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,30 +39,45 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings = new_settings(home=args.home, open_browser=not args.no_browser)
-
-    if args.port is not None:
-        bound, port = bind_server_socket([args.port], settings.host, allow_ephemeral=False)
-    else:
-        bound, port = bind_server_socket(settings.preferred_ports, settings.host)
-
-    settings = replace(settings, port=port)
-    write_runtime(settings)
-    print(f"Harness backend: {settings.base_url}")
-    print(f"Runtime file:    {settings.runtime_path}")
-    print("Press Ctrl+C to stop.")
-
+    instance_lock = InstanceLock(settings.home / "backend.lock", timeout=0.0)
     try:
-        app = create_app(settings)
-        server = uvicorn.Server(
-            uvicorn.Config(app, log_level="info", access_log=False, lifespan="on")
+        instance_lock.acquire()
+    except InstanceLockError:
+        print(
+            f"Harness backend is already running for this home: {settings.home}",
+            file=sys.stderr,
         )
-        server.run(sockets=[bound])
-    except KeyboardInterrupt:  # pragma: no cover - interactive path
-        pass
+        return 2
+
+    bound: socket.socket | None = None
+    try:
+        if args.port is not None:
+            bound, port = bind_server_socket(
+                [args.port], settings.host, allow_ephemeral=False
+            )
+        else:
+            bound, port = bind_server_socket(settings.preferred_ports, settings.host)
+
+        settings = replace(settings, port=port)
+        write_runtime(settings)
+        print(f"Harness backend: {settings.base_url}")
+        print(f"Runtime file:    {settings.runtime_path}")
+        print("Press Ctrl+C to stop.")
+
+        try:
+            app = create_app(settings)
+            server = uvicorn.Server(
+                uvicorn.Config(app, log_level="info", access_log=False, lifespan="on")
+            )
+            server.run(sockets=[bound])
+        except KeyboardInterrupt:  # pragma: no cover - interactive path
+            pass
     finally:
-        with contextlib.suppress(OSError):
-            bound.close()
+        if bound is not None:
+            with contextlib.suppress(OSError):
+                bound.close()
         clear_runtime(settings)
+        instance_lock.release()
     return 0
 
 

@@ -42,6 +42,9 @@ web-dist/
 # === Local runtime (never commit) ===
 data/
 runtime.json
+backend.lock
+launcher.lock
+logs/
 *.db
 *.db-wal
 *.db-shm
