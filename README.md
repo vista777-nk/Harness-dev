@@ -3,7 +3,8 @@
 > 本机优先的个人 Agent 工作台。工作名 **Harness**；正式名称与许可证待定。
 
 目标：隔天换一个模型，仍能找到昨天用的工程、数据、参数、工具版本和验证结果，
-并从合适的位置继续。只在这台 Windows 11 电脑上运行，后台只监听回环地址。
+并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
+未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
 当前阶段：**M0 走通骨架**。尚未接入模型，尚未实现 Agent 循环、工具权限、
 数据出机策略、分层记忆、检查点恢复和 `.exe` 启动器。
@@ -23,8 +24,8 @@
 前置：Python 3.11+（本机用 Anaconda base 3.13.18）。M0 不需要 Node。
 
 ```powershell
-cd F:\linux\Documents\Harness
-E:\anaconda3\python.exe -m venv .venv
+# 在 Harness 仓库根目录执行
+python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m harness
 ```
@@ -49,7 +50,7 @@ E:\anaconda3\python.exe -m venv .venv
 .\.venv\Scripts\python.exe -m mypy
 ```
 
-2026-11-29 基线：**28 passed**；Ruff 全绿；mypy strict 无问题。
+2026-11-29 基线：**29 passed**；Ruff 全绿；mypy strict 无问题。
 真实进程冒烟与重启恢复证据见 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
@@ -70,6 +71,7 @@ Python 后台（FastAPI，127.0.0.1）
 
 - [TDR-001 技术栈](docs/decisions/TDR-001-tech-stack.md)
 - [TDR-002 回环端口与会话](docs/decisions/TDR-002-loopback-port.md)
+- [TDR-003 跨平台凭证存储（提案）](docs/decisions/TDR-003-credential-storage.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

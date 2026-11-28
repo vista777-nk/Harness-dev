@@ -12,6 +12,10 @@ bootstrap 会话、任务登记、状态更新、JSONL 事件日志、SSE 事件
 内容寻址产物、静态占位 UI。**尚未接入任何模型，尚未实现 Agent 循环、工具权限、
 数据出机策略、分层记忆、检查点恢复、React 前端和 `.exe` 启动器。**
 
+仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
+`4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
+当前只有 Windows 11 实机验证，Ubuntu 与桌面打包均未实现。
+
 ## 2. 当天验证事实
 
 | 项目 | 结果 | 命令 / 证据 |
@@ -19,26 +23,28 @@ bootstrap 会话、任务登记、状态更新、JSONL 事件日志、SSE 事件
 | 单元与集成测试 | **29 passed**，1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
 | mypy strict | **no issues found in 8 source files** | `.\.venv\Scripts\python.exe -m mypy` |
-| 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | `%LOCALAPPDATA%` 之外的临时 home：`F:\Temp\harness-smoke\runtime.json` |
+| 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
 | 静态资源 MIME | `/app.js` 返回 `text/javascript`，`/styles.css` 返回 `text/css`；修复 Windows 注册表把 `.js` 猜成 `text/plain`、导致 ES module 被浏览器拒绝的问题 | 新增测试 `test_static_assets_have_javascript_mime_type`；浏览器强制无缓存重载 |
 | 浏览器 UI | 通过 | UI 显示 `v0.0.1 · 4276 · pid 49496`；任务列表 2 条；选择任务后出现事件 #1；在 UI 提交备注后事件 #2 经 SSE 实时出现，无需刷新 | 应用内浏览器（Chromium）；截图 `data/evidence/m0-ui-verified.png` |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
+| 仓库复检 | `main...origin/main` 同步；1 个提交 `a675fda`；工作区在本次文档修改前干净；提交由用户手工完成，无 `Agent` trailer；未发现 API key/令牌模式；README/STATUS/WORKBOARD 含本机绝对路径（本轮已清理我方文档） | `git status --short --branch`、`git log -1`、`git ls-files`、模式扫描（2026-11-29） |
 
 ## 3. 环境事实（本机）
 
 | 项目 | 值 |
 |---|---|
 | OS | Windows 11 10.0.26100，x64 |
-| Shell | Git Bash（`E:\Git\bin\bash.exe`） |
-| 系统 Python | 3.14.7（`C:\Python314\python.exe`） |
-| Anaconda | 26.10.0，`E:\anaconda3`，base Python 3.13.18 |
+| Shell | Git Bash |
+| 系统 Python | 3.14.7 |
+| Anaconda | 26.10.0，base Python 3.13.18 |
 | 项目环境 | `.venv`，由 Anaconda base 创建，Python 3.13.18 |
 | Node / npm | 20.20.2 / 10.8.2 |
 | Git | 2.50.1.windows.1 |
+| GitHub | `origin` 指向 `Harness-dev`；工作分支 `main` |
 | uv / Ollama | 均未安装（用户暂不使用 uv；Ollama 尚未安装） |
-| 磁盘 | F: 剩余约 638 GB |
+| 磁盘 | 开发盘剩余约 638 GB |
 | TCP 动态端口 | **1024–59999**（启动端口 1024，端口数 58977） |
 | 排除端口段 | 10323–10922、25876–25975、50000–50059 |
 
@@ -59,6 +65,7 @@ bootstrap 会话、任务登记、状态更新、JSONL 事件日志、SSE 事件
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | 启动器 / 打包 | ❌ | — | 无 `.exe`、无托盘、无更新 |
 | Bifrost 桥接 | ❌ | — | 未接 stdio MCP |
+| Windows 桌面 / Ubuntu | ❌ | — | 仅为设计约束；无桌面打包、无 Ubuntu 实机运行 |
 
 ## 5. 已知工程债
 
@@ -73,21 +80,33 @@ bootstrap 会话、任务登记、状态更新、JSONL 事件日志、SSE 事件
 6. **依赖提示**：Starlette 1.10 对 `httpx` 的 TestClient 给出 httpx2 迁移警告；测试通过。
 7. **Windows MIME 注册表**：`.js` 可能被系统猜成 `text/plain`；应用启动时已显式固定
    `.js/.mjs/.css/.json/.svg` 的媒体类型，并由测试守护。
-8. **未决事项**：正式名称、许可证、仓库公开时间、GUI 自动化纪律适配条款。
-9. **控制台编码**：Git Bash 以 GBK 显示中文；API 与文件为 UTF-8。不得据此误判数据损坏。
+8. **本机路径与历史**：README/STATUS/WORKBOARD 中的我方本机路径已改为占位符；
+   交接书与已提交历史仍含本机路径。开源前需用户决定是否改写历史。
+9. **凭证存储未实现**：TDR-003 仅完成方案提案；`keyring` 未加入依赖，未做真实读写。
+   UI、日志与配置不得提前宣称已支持密钥管理。
+10. **跨平台未验证**：核心虽按跨平台约束编写，但 Ubuntu 与 Windows 桌面打包均未运行。
+11. **未决纪律**：GUI 自动化条款仍按默认口径试运行，待用户确认后定稿。
+12. **控制台编码**：Git Bash 以 GBK 显示中文；API 与文件为 UTF-8。不得据此误判数据损坏。
 
 ## 6. 下一步优先级
 
 1. M0.1：启动器 + 过期 runtime 检测 + 单实例保护；验收：杀进程后重启不误接旧端口。
 2. M0.2：React + TypeScript UI 替换占位页；验收：浏览器创建任务并实时看到事件。
-3. M1：DeepSeek / OpenAI 兼容适配器与能力探测；验收：一次真实调用，记录模型标识、用量与错误。
-4. M1：项目策略文件 + 数据出机收口；验收：禁止出机项目被拦截并留下审计事件。
+3. M1 前置：TDR-003 凭证存储 + 项目策略文件与数据出机收口；验收：真实 OS 凭证库
+   可写入/轮换/删除，禁止出机项目被拦截并留下审计事件。
+4. M1：DeepSeek / OpenAI 兼容适配器与能力探测；验收：一次真实调用，记录模型标识、
+   参数、用量与错误（密钥不进入日志）。
 5. M2：验收 A（实验作业2 跨模型续跑）与验收 B（BITONE 数据边界）。
 
-## 7. 待用户决策
+## 7. 已确认与待用户决策
+
+已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`。
+
+待用户决策：
 
 1. 正式名称与许可证（开源前必须确定）。
-2. 是否现在 `git init`、首次提交、以及是否推送远端。
-3. 端口默认值是否保持 4276–4279。
-4. DeepSeek API key 的存放方式（建议 Windows Credential Manager，不进 `.env`）。
-5. GUI 自动化纪律适配条款（见 `AGENTS.md` 第 3 节第 7 条）是否确认。
+2. TDR-003 凭证方案：是否批准方案 C（OS 凭证库抽象，推荐）；是否允许 CI 用环境变量；
+   是否需要无头 Ubuntu 的口令加密 vault；是否允许多 profile。
+3. GUI 自动化纪律：`AGENTS.md` 第 3 节第 7 条的默认口径是否确认（详见本轮说明）。
+4. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
+5. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人 `main` 模式。

@@ -44,7 +44,7 @@
 
 ## 证据
 
-- `.\.venv\Scripts\python.exe -m pytest` → 28 passed（2026-11-29）。
+- `.\.venv\Scripts\python.exe -m pytest` → 29 passed（2026-11-29 复检；新增 MIME 回归测试）。
 - `.\.venv\Scripts\ruff.exe check .` → All checks passed。
 - `.\.venv\Scripts\python.exe -m mypy` → no issues found in 8 source files。
 - 真实进程冒烟与重启恢复结果见 [STATUS.md](../STATUS.md) 第 2 节。

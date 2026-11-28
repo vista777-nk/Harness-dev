@@ -12,12 +12,17 @@ All notable changes to Harness are documented in this file.
   `docs/WORKBOARD.md`、TDR-001（技术栈）与 TDR-002（回环端口与会话）。
 - 建立占位 Web UI：任务列表、创建、状态按钮、事件时间线与实时 SSE。
 - 建立测试与质量基线：29 个测试；Ruff 全绿；mypy strict 无问题。
+- 2026-11-29 将 `AGENTS.md` 重写为 Harness 专属 0.2 契约：产品边界、跨平台约束、
+  Git 授权、密钥收口、GUI 开发纪律与完成定义均按本项目重写。
+- 新增 `docs/decisions/TDR-003-credential-storage.md`：跨平台凭证存储提案（待批准）。
 
 ### Changed
 
-- 默认端口选定 4276（HARN 九宫格映射），候选 4276–4279，全部占用时回退到系统分配；
-  实际端口与启动令牌写入 `runtime.json`。
+- 默认端口选定 4276（HARN 九宫格映射），候选 4276–4279，用户已确认保持该范围；
+  全部占用时回退到系统分配；实际端口与启动令牌写入 `runtime.json`。
 - 任务排序改为 SQLite `rowid`，避免同一秒创建时排序不确定。
+- README、STATUS、WORKBOARD 移除我方本机绝对路径；交接书与已提交历史中的路径待用户决定。
+- 分支口径与当前仓库对齐：单人阶段在 `main` 小步提交，agent 默认不自动提交或推送。
 
 ### Fixed
 
@@ -31,4 +36,7 @@ All notable changes to Harness are documented in this file.
 - 强制终止后台会留下过期 `runtime.json`；启动器必须校验 PID 与 `/api/health`。
 - SSE 未处理 `Last-Event-ID`，客户端按 seq 去重。
 - Web UI 为原生 HTML/JS 占位实现，M1 迁移到 React + TypeScript。
+- 凭证存储仅有 TDR-003 提案，尚未实现或验证。
+- 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
+- `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。
 - 正式名称与许可证未定。
