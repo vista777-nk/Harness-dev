@@ -24,10 +24,12 @@
 | T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | Qoder | Done（2026-11-29 用户验收；已手动提交 bb0cd16） | 一次真实调用；记录模型标识、参数、用量与错误 | 见第 3.5 节 |
 | T-004 | P1 | 项目策略文件与数据出机收口 | policy | Qoder | Done（2026-11-29 用户验收；已手动提交 bca7b17） | 禁止出机项目被拦截并写入审计事件 | 见第 3.4 节 |
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | Qoder | Done（2026-11-29 用户验收；记录已提交 378d120） | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | 见第 3.6 节 |
-| T-006 | P2 | 长任务检查点与恢复语义 | runtime | Qoder | Review（2026-11-29 本机进程与 UI 接回通过，待用户验收） | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | 见第 3.7 节 |
-| T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
+| T-006 | P2 | 长任务检查点与恢复语义 | runtime | Qoder | Done（2026-11-29 用户同意关闭；记录已提交 8a8a711） | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | 见第 3.7 节 |
+| T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Deferred（等本机动作协议稳定） | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
+| T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Review（2026-11-29；API、重启与 UI 验收完成，等待用户复核） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
+| T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | 待认领 | Proposed（依赖 T-010） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | — |
 
 ## 3. T-000 验证记录
 
@@ -293,7 +295,64 @@
   `runtime.json` 中的 token，但未在操作中打印，也未写入证据。未引入新依赖。
 - 未验证：Ubuntu；外部进程探活；从历史检查点恢复/回滚；检查点删除与保留策略；
   自动重放、自动重试；真实浏览器 E2E 自动化。
-- 状态：`Review`，等待用户复核第 3.7 节与 TDR-006，并决定是否验收与提交。
+- 状态：`Done`（2026-11-29 用户同意关闭；记录提交 `8a8a711`）。TDR-006 随验收
+  关闭，不再等待复核。
+
+### 3.8 T-010 验证记录（2026-11-29）
+
+- 范围：项目根登记、`run_command` 白名单、逐次审批与单独执行、超时/退出码/
+  stdout/stderr 产物、本地策略预检、后台重启中断。**不是沙箱**：命令以当前
+  Windows 用户权限运行，可读写项目根以外文件并可自行联网；v0 不自动重试、不重放、
+  不探活原进程。
+- 实现：`src/harness/projects.py`（`home/projects.json` 严格校验：32 位十六进制
+  id、绝对根路径、名与根路径唯一、未知字段与损坏 JSON 显式失败）；
+  `src/harness/actions.py`（动作存储与生命周期、`argv`/cwd/可执行文件解析、
+  已知密钥形态的 argv 拒绝、策略预检、输出采集与每流 1 MiB 上限、内容寻址产物、
+  审批/执行/取消/重启中断）；`app.py` 增加 `GET /api/tools`、
+  `GET/POST /api/projects`、`GET/POST /api/runs/{id}/actions`、
+  `GET /api/actions/{id}` 与 `POST /api/actions/{id}/{approve|reject|execute|cancel}`；
+  `config.py` 增加 `projects_path`；前端新增 `ProjectPanel` 与 `ActionPanel`，
+  `action.*` 事件经 SSE 触发动作列表刷新。
+- 安全边界：提议只落库，不启动进程；未批准执行返回 **409**；同一任务已有动作
+  运行时再次执行返回 409；cwd 与相对可执行文件必须留在项目根内；裸命令经
+  `shutil.which` 解析；argv 中已知密钥形态直接 **400**；未配置策略记录
+  `mode=unconfigured`，不触发云出机；事件与产物只保存命令元数据，不保存环境变量。
+  命令输出若自行打印密钥，Harness 无法识别。
+- 自动化：Python **110 passed**（新增 `tests/test_projects.py` 与
+  `tests/test_actions.py`；含取消保留 `cancel_requested`/`cancel_note` 的回归）；
+  Ruff **All checks passed**；mypy strict **no issues in 18 source files**；
+  前端 Vitest **20 passed**（7 文件，新增 ActionPanel 4 项）；`npm run build`
+  通过（45 modules，JS 269.45 kB / CSS 15.10 kB）。
+- 真实 API 验收（临时 home `data/t010-live/home`，端口 4281，后台 pid 141860）：
+  run `b29e817b9fec40f288d7fd52e12c69cb`；项目 `t010-live` 登记 201；未批准执行
+  **409**；批准后执行 202。冒烟动作 `13d2a455710c4735ac74327a52513fa6`
+  `succeeded`，exit 0、71 ms，stdout 40 字节（sha256 `27a8653e…`）、stderr
+  18 字节（`10b8f97f…`），下载字节与摘要一致。超时动作 `timed_out`（2 s，
+  2036 ms，部分 stdout 21 字节）；取消动作 `cancelled` 且保留取消说明；意外退出 3
+  → `failed`（error_type=exit_code）；期望退出码 3 → `succeeded`；未配置策略记录
+  `unconfigured`；cwd 越界与 argv 密钥形态均 **400**；事件覆盖 requested/
+  approved/started 与 succeeded/timed_out/cancel_requested/cancelled/failed。
+- 重启验收：后台 pid 141860 被 `taskkill //F` 终止（health 000，子进程 121536
+  仍在运行）；同一 home 重启后 pid 142852，动作
+  `0ef92992f6eb4c9290237b526015880f` 变为 `interrupted`
+  （error_type=`backend_restart`），事件 seq 27 `run.interrupted`、seq 28
+  `action.interrupted`；未探活、未重放、未接管原进程，随后人工终止 121536。
+- UI 验收（应用内浏览器，端口 4281）：UI 创建任务
+  `3b85e94ba3184192933269729ee88d9b` 并进入运行中；项目 `t010-live` 可见；
+  填写动作表单（`.venv\Scripts\python.exe smoke.py`，cwd `.`，超时 300，期望 0，
+  目的“UI 验收：本机动作审批与执行”）→ 提议后为“待批准”，说明为空时批准/拒绝
+  禁用；填写审批说明后批准 → “已批准”；点击执行 → “成功”，53 ms，stdout 40 /
+  stderr 18 字节，预览与产物链接可见；事件 #1–#6 经 SSE 实时出现；当前页面会话
+  控制台 0 error/warn。截图 `data/evidence/t010-ui-2026-11-29.png`，记录
+  `data/evidence/t010-ui-2026-11-29.txt`。
+- 证据：`data/evidence/t010-live-2026-11-29.json`（API 全量检查与动作记录）、
+  `data/evidence/t010-backend.log`、`data/evidence/t010-backend-restart.log`；
+  `data/t010-live/home`（含 `projects.json`、SQLite、事件与产物；仓库忽略）。
+- 未验证 / 限制：无沙箱、无网络隔离、无命令级资源限制；超时/取消只终止直接子进程，
+  孙进程可能存活；强制杀死后台后不探活、不接管；输出与环境不做密钥内容扫描；
+  文件读写工具、进程树终止、多命令会话、Ubuntu 均未实现或未验证。
+- 状态：`Review`，等待用户复核本记录与 TDR-010；代码、测试、构建产物与文档仍在
+  工作区，未提交、未推送。
 
 ## 4. 已确认与待用户决策
 
@@ -303,8 +362,9 @@ T-000/T-001/T-002/T-003/T-004/T-005/T-009 验收通过；T-005 记录由用户�
 `378d120`；TDR-004 随 T-004 一并接受，TDR-005 随 T-003 一并接受。验收用真实
 DeepSeek key 经用户确认保留（Windows Credential Manager，`Harness-dev`）。
 
-T-006 本机进程与 UI 接回验收已通过，状态 `Review`；TDR-006 状态 `Review`，等待
-用户复核。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 93 / 16
+T-006 已由用户同意关闭（记录提交 `8a8a711`）。T-010 本机动作运行时 v0 已完成
+API、强杀重启与应用内浏览器验收，状态 `Review`；TDR-010 状态 `Review`，等待用户
+复核与验收。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 110 / 20
 不一致；修改该契约需用户明确批准。
 
 待用户决定或授权的还有：
@@ -312,12 +372,14 @@ T-006 本机进程与 UI 接回验收已通过，状态 `Review`；TDR-006 状�
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-006 代码、测试、构建产物与文档仍在工作区；是否验收、是否提交、由谁提交。
-5. 是否批准把 `AGENTS.md` §6 测试基线更新为 93 passed（前端 16 passed）。
+4. T-010 代码、测试、构建产物与文档仍在工作区；是否验收、是否提交、由谁提交。
+5. 是否批准把 `AGENTS.md` §6 测试基线更新为 110 passed（前端 20 passed）。
 
 ## 5. 下一步建议
 
-- T-006 已完成本机进程重启、`409` 绕过防护、检查点恢复与 UI 深链接回实测，
-  证据见第 3.7 节；请用户复核 TDR-006 后决定验收与提交。
-- 验收后建议转 T-007（Bifrost stdio MCP 桥接）；验收 B（BITONE 数据边界）、
-  Ubuntu / Secret Service、OpenAI 真实调用、流式与工具循环仍未验证。
+- T-010 已完成本机 API、强杀重启与 UI 验收，证据见第 3.8 节；请用户复核 TDR-010
+  后决定验收与提交。
+- 验收后按既定顺序转 T-011（Agent 循环 v0：模型只在白名单内提议工具调用，
+  Harness 负责审批、执行与步数/token 上限）；T-007 继续等动作协议稳定后再做。
+- 验收 B（BITONE 数据边界）、Ubuntu / Secret Service、OpenAI 真实调用、流式与
+  文件读写工具仍未验证。

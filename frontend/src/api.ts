@@ -1,4 +1,6 @@
 import type {
+  ActionCreateInput,
+  ActionView,
   Checkpoint,
   CheckpointCreateInput,
   Credential,
@@ -12,10 +14,13 @@ import type {
   ModelProbeInput,
   ModelProbeResult,
   PolicySummary,
+  Project,
+  ProjectCreateInput,
   ResumeInput,
   Run,
   RunCreateInput,
   RunStatus,
+  ToolInfo,
 } from "./types";
 
 export class ApiError extends Error {
@@ -132,6 +137,49 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+
+  listTools: () => request<ToolInfo[]>("/api/tools"),
+
+  listProjects: () => request<Project[]>("/api/projects"),
+
+  createProject: (input: ProjectCreateInput) =>
+    request<Project>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listActions: (runId: string) =>
+    request<ActionView[]>(`/api/runs/${encodeURIComponent(runId)}/actions`),
+
+  createAction: (runId: string, input: ActionCreateInput) =>
+    request<ActionView>(`/api/runs/${encodeURIComponent(runId)}/actions`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  approveAction: (actionId: string, note: string) =>
+    request<ActionView>(
+      `/api/actions/${encodeURIComponent(actionId)}/approve`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+
+  rejectAction: (actionId: string, note: string) =>
+    request<ActionView>(`/api/actions/${encodeURIComponent(actionId)}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    }),
+
+  cancelAction: (actionId: string, note: string) =>
+    request<ActionView>(`/api/actions/${encodeURIComponent(actionId)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    }),
+
+  executeAction: (actionId: string) =>
+    request<ActionView>(
+      `/api/actions/${encodeURIComponent(actionId)}/execute`,
+      { method: "POST" },
+    ),
 
   listCredentials: () => request<Credential[]>("/api/credentials"),
 

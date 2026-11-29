@@ -70,6 +70,100 @@ export interface ResumeInput {
   note: string;
 }
 
+export interface Artifact {
+  sha256: string;
+  size: number;
+  media_type: string;
+  name: string;
+}
+
+export type ActionTool = "run_command";
+
+export type ActionStatus =
+  | "pending_approval"
+  | "approved"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "timed_out"
+  | "cancelled"
+  | "rejected"
+  | "interrupted";
+
+export interface Project {
+  id: string;
+  name: string;
+  root: string;
+  allowed_tools: ActionTool[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectCreateInput {
+  name: string;
+  root: string;
+  allowed_tools: ActionTool[];
+}
+
+export interface ToolInfo {
+  name: ActionTool;
+  description: string;
+  approval_required: boolean;
+  command_scoped: boolean;
+}
+
+export interface ActionCreateInput {
+  project_id: string;
+  tool: ActionTool;
+  argv: string[];
+  cwd: string;
+  timeout_seconds: number;
+  expected_exit_code: number;
+  purpose: string;
+}
+
+export interface Action {
+  id: string;
+  run_id: string;
+  project_id: string;
+  project_name: string;
+  tool: ActionTool;
+  argv: string[];
+  resolved_executable: string;
+  cwd: string;
+  timeout_seconds: number;
+  expected_exit_code: number;
+  purpose: string;
+  status: ActionStatus;
+  created_at: string;
+  updated_at: string;
+  approved_at: string | null;
+  approval_note: string;
+  cancel_note: string;
+  started_at: string | null;
+  finished_at: string | null;
+  pid: number | null;
+  exit_code: number | null;
+  duration_ms: number | null;
+  timed_out: boolean;
+  cancel_requested: boolean;
+  stdout_artifact: Artifact | null;
+  stderr_artifact: Artifact | null;
+  stdout_bytes: number;
+  stderr_bytes: number;
+  stdout_truncated: boolean;
+  stderr_truncated: boolean;
+  error_type: string;
+  error_detail: string;
+  policy_mode: string;
+  policy_fingerprint: string;
+}
+
+export interface ActionView extends Action {
+  stdout_preview: string;
+  stderr_preview: string;
+}
+
 export interface Credential {
   provider: string;
   profile: string;

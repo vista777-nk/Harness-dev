@@ -110,6 +110,30 @@ All notable changes to Harness are documented in this file.
   并恢复后标为成功。证据 `data/evidence/t006-live-2026-11-29.{json,txt}`、
   `data/evidence/t006-ui-2026-11-29.png`、`data/evidence/t006-ui-2026-11-29.txt`
   （仓库忽略）；未验证 Ubuntu、外部进程探活、自动重放/重试与检查点回滚。
+- 新增 T-010 本机动作运行时 v0：`home/projects.json` 项目根登记（严格校验 32 位
+  十六进制 id、绝对根路径、名称与根路径唯一、未知字段与损坏 JSON 显式失败）；
+  仅 `run_command` 工具白名单；提议与审批/执行分离，未批准执行返回 409；cwd 与
+  相对可执行文件限制在项目根，裸命令经 `shutil.which`；argv 中已知密钥形态拒绝；
+  策略预检（未配置记 `unconfigured`）；超时/取消只终止直接子进程；stdout/stderr
+  各 1 MiB 上限并保存为内容寻址产物；后台重启把残留 `running` 动作标为
+  `interrupted`，不探活、不重放。
+- 新增动作 API `GET /api/tools`、`GET/POST /api/projects`、
+  `GET/POST /api/runs/{id}/actions`、`GET /api/actions/{id}` 与
+  `POST /api/actions/{id}/{approve|reject|execute|cancel}`；新增 React「项目」
+  与「本机动作」面板，`action.*` SSE 事件触发动作列表刷新。
+- 新增 17 个 Python 项目/动作测试与 4 个前端动作面板测试；Python **110 passed**，
+  前端 **20 passed**（7 文件），mypy strict **18 source files**，构建 45 modules
+  （JS 269.45 kB / CSS 15.10 kB）。
+- Windows 实机验收（2026-11-29）：临时 home `data/t010-live/home`、端口 4281。
+  未批准执行 **409**；冒烟动作成功（exit 0、71 ms、stdout 40 / stderr 18 字节，
+  产物 SHA-256 与下载字节一致）；超时 2 s 后 `timed_out`（2036 ms，部分 stdout
+  21 字节）；取消保留取消说明；意外退出 3 → `failed`、期望退出码 3 → `succeeded`；
+  cwd 越界与 argv 密钥形态 **400**。强制终止后台后重启，动作 `0ef92992…` 变为
+  `interrupted`（`backend_restart`），`run.interrupted`/`action.interrupted`
+  事件齐全，未重放。应用内浏览器完成提议 → 批准 → 执行，动作成功并显示产物链接，
+  事件 #1–#6 经 SSE 实时出现，控制台 0 error/warn。证据
+  `data/evidence/t010-live-2026-11-29.json`、`t010-ui-2026-11-29.{png,txt}`、
+  `t010-backend*.log`（仓库忽略）。
 
 ### Changed
 
@@ -134,13 +158,17 @@ All notable changes to Harness are documented in this file.
   （JS 249.36 kB / CSS 10.57 kB）。
 - T-006 前端构建产物更新为 43 modules（JS 257.38 kB / CSS 12.42 kB）；新增
   检查点面板、恢复确认、深链接回与按任务 ID 接回。
+- T-010 前端构建产物更新为 45 modules（JS 269.45 kB / CSS 15.10 kB）；新增项目
+  面板与本机动作面板，SSE `action.*` 事件触发动作刷新；`Settings` 增加
+  `projects_path`，`create_app` 挂载项目注册表与动作运行时。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
 - TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 于 2026-11-29
   通过用户验收，TDR-005 转为 Accepted；T-005 记录由用户提交为 `378d120`。
   验收用真实 DeepSeek key 经用户确认保留在 Windows Credential Manager
-  （`Harness-dev`）。T-006 代码、测试、构建产物与文档仍在工作区；`AGENTS.md`
-  §6 仍为 87 passed（前端 11 passed），更新基线需用户批准。
+  （`Harness-dev`）。T-006 已由用户验收关闭并提交为 `8a8a711`。T-010 代码、
+  测试、构建产物与文档仍在工作区；`AGENTS.md` §6 仍为 87 passed（前端
+  11 passed），更新基线需用户批准。
 
 ### Fixed
 
@@ -153,6 +181,11 @@ All notable changes to Harness are documented in this file.
 - 模型适配器改为 `trust_env=False` 直连：httpx 0.29 会把 `NO_PROXY` 中的 `[::1]`
   解析为非法端口并在发请求前抛 `InvalidURL`（真实探测先返回 500）；新增
   `test_adapter_client_ignores_malformed_proxy_environment` 守护。
+- 修复取消动作丢失取消元数据：执行监视线程原先用启动时的旧记录构造终态，导致
+  `cancel_requested`/`cancel_note` 被覆盖；改为以存储中的最新记录为基础，并新增
+  回归断言。
+- 动作监视线程增加兜底失败记录：未预期异常不再让动作永久停留在 `running`，
+  而是写入 `failed` / `monitor_error` 并打印 traceback。
 
 ### Known issues
 
@@ -181,6 +214,12 @@ All notable changes to Harness are documented in this file.
 - T-006 恢复只支持最新检查点；不探活外部进程、不自动重放/重试、不校验产物；
   无检查点分支、回滚、删除或保留策略；损坏检查点事件显式失败（API 500），
   尚无隔离/修复工具。Ubuntu 未验证。
-- `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 93 / 16；
+- 本机动作运行时不是沙箱：命令以当前 Windows 用户权限运行，可读写项目根以外的
+  文件并自行联网；无网络/资源隔离；超时/取消只终止直接子进程，孙进程可能存活；
+  强制杀死后台后不探活、不接管；argv 密钥检查只是形态启发，输出与环境不扫描；
+  无自动重试、文件读写工具或 Agent 工具循环。
+- T-010 动作运行时、前端面板、构建产物与 TDR-010 仍在工作区，等待用户复核与验收；
+  验收临时数据在 `data/t010-live`（仓库忽略）。
+- `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 110 / 20；
   修改该契约需用户批准。
 - 正式名称与许可证未定。

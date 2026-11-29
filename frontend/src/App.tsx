@@ -5,11 +5,14 @@ import { CreateRunForm } from "./components/CreateRunForm";
 import { CredentialPanel } from "./components/CredentialPanel";
 import { ModelPanel } from "./components/ModelPanel";
 import { PolicyPanel } from "./components/PolicyPanel";
+import { ProjectPanel } from "./components/ProjectPanel";
 import { RunDetail } from "./components/RunDetail";
 import { RunList } from "./components/RunList";
 import { TopBar } from "./components/TopBar";
 import { mergeEvent } from "./lib/events";
 import type {
+  ActionCreateInput,
+  ActionView,
   CheckpointCreateInput,
   Credential,
   CredentialSaveInput,
@@ -22,6 +25,8 @@ import type {
   ModelProbeInput,
   ModelProbeResult,
   PolicySummary,
+  Project,
+  ProjectCreateInput,
   ResumeInput,
   Run,
   RunCreateInput,
@@ -83,6 +88,14 @@ export default function App() {
   const [policies, setPolicies] = useState<PolicySummary | null>(null);
   const [policiesLoading, setPoliciesLoading] = useState(true);
   const [policiesError, setPoliciesError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [actions, setActions] = useState<ActionView[]>([]);
+  const [actionsLoading, setActionsLoading] = useState(false);
+  const [actionsError, setActionsError] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const sourceRef = useRef<EventSource | null>(null);
 
   const reportError = useCallback((error: unknown) => {
@@ -148,14 +161,58 @@ export default function App() {
     }
   }, [reportError]);
 
+  const loadProjects = useCallback(async () => {
+    setProjectsLoading(true);
+    try {
+      setProjects(await api.listProjects());
+      setProjectsError(null);
+    } catch (error) {
+      setProjectsError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, [reportError]);
+
+  const loadActions = useCallback(
+    async (runId: string) => {
+      setActionsLoading(true);
+      try {
+        setActions(await api.listActions(runId));
+        setActionsError(null);
+      } catch (error) {
+        setActionsError(error instanceof Error ? error.message : String(error));
+        if (error instanceof ApiError && error.status === 401) {
+          reportError(error);
+        }
+      } finally {
+        setActionsLoading(false);
+      }
+    },
+    [reportError],
+  );
+
   useEffect(() => {
     void loadHealth();
     void loadRuns();
     void loadCredentials();
     void loadPolicies();
+    void loadProjects();
     const timer = window.setInterval(() => void loadHealth(), 15_000);
     return () => window.clearInterval(timer);
-  }, [loadHealth, loadRuns, loadCredentials, loadPolicies]);
+  }, [loadHealth, loadRuns, loadCredentials, loadPolicies, loadProjects]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setActions([]);
+      setActionsError(null);
+      setActionsLoading(false);
+      return;
+    }
+    void loadActions(selectedId);
+  }, [selectedId, loadActions, reloadToken]);
 
   useEffect(() => {
     // Keep the selected run in the URL so a reopened tab can attach by ID.
@@ -228,6 +285,9 @@ export default function App() {
                 ),
               );
             }
+            if (event.type.startsWith("action.")) {
+              void loadActions(event.run_id);
+            }
           } catch (error) {
             console.error("无法解析 SSE 事件", error);
           }
@@ -255,7 +315,7 @@ export default function App() {
       sourceRef.current?.close();
       sourceRef.current = null;
     };
-  }, [selectedId, reportError, reloadToken]);
+  }, [selectedId, reportError, reloadToken, loadActions]);
 
   async function createRun(input: RunCreateInput): Promise<boolean> {
     setBusy(true);
@@ -326,6 +386,73 @@ export default function App() {
       reportError(error);
       return false;
     }
+  }
+
+  async function createProject(input: ProjectCreateInput): Promise<boolean> {
+    setProjectBusy(true);
+    try {
+      await api.createProject(input);
+      await loadProjects();
+      return true;
+    } catch (error) {
+      setProjectsError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      return false;
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function runActionMutation(
+    mutation: () => Promise<ActionView>,
+  ): Promise<boolean> {
+    if (!current) return false;
+    setActionBusy(true);
+    try {
+      await mutation();
+      await loadActions(current.id);
+      return true;
+    } catch (error) {
+      setActionsError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      return false;
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function createAction(input: ActionCreateInput): Promise<boolean> {
+    if (!current) return false;
+    return runActionMutation(() => api.createAction(current.id, input));
+  }
+
+  async function approveAction(
+    actionId: string,
+    note: string,
+  ): Promise<boolean> {
+    return runActionMutation(() => api.approveAction(actionId, note));
+  }
+
+  async function rejectAction(
+    actionId: string,
+    note: string,
+  ): Promise<boolean> {
+    return runActionMutation(() => api.rejectAction(actionId, note));
+  }
+
+  async function cancelAction(
+    actionId: string,
+    note: string,
+  ): Promise<boolean> {
+    return runActionMutation(() => api.cancelAction(actionId, note));
+  }
+
+  async function executeAction(actionId: string): Promise<boolean> {
+    return runActionMutation(() => api.executeAction(actionId));
   }
 
   async function saveCredential(input: CredentialSaveInput): Promise<boolean> {
@@ -417,6 +544,14 @@ export default function App() {
       <main className="workspace">
         <aside className="panel sidebar">
           <CreateRunForm busy={busy} onCreate={createRun} />
+          <ProjectPanel
+            projects={projects}
+            loading={projectsLoading}
+            error={projectsError}
+            busy={projectBusy}
+            onCreate={createProject}
+            onRefresh={() => void loadProjects()}
+          />
           <CredentialPanel
             credentials={credentials}
             loading={credentialsLoading}
@@ -476,6 +611,17 @@ export default function App() {
               onAddNote={addNote}
               onCreateCheckpoint={createCheckpoint}
               onResume={resumeRun}
+              projects={projects}
+              actions={actions}
+              actionsLoading={actionsLoading}
+              actionsError={actionsError}
+              actionBusy={actionBusy}
+              onCreateAction={createAction}
+              onApproveAction={approveAction}
+              onRejectAction={rejectAction}
+              onCancelAction={cancelAction}
+              onExecuteAction={executeAction}
+              onRefreshActions={() => void loadActions(current.id)}
             />
           ) : (
             <div className="center-state">

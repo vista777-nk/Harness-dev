@@ -6,17 +6,19 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0.2 + M1 前置**。已有 Python CLI 启动器、React + TypeScript Web UI、
-Windows Credential Manager 凭证存储、项目级数据出机策略与审计、DeepSeek /
-OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，OpenAI 未真测），以及长任务
-检查点与显式恢复（T-006 本机进程与 UI 接回已验证，待用户验收）；尚未实现
-Agent 循环、工具权限、分层记忆和桌面 `.exe` 启动器。
+当前阶段：**M0.2 + M1 前置 + 本机动作 v0**。已有 Python CLI 启动器、React +
+TypeScript Web UI、Windows Credential Manager 凭证存储、项目级数据出机策略与审计、
+DeepSeek / OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，OpenAI 未真测）、
+长任务检查点与显式恢复（T-006 已用户验收关闭），以及本机动作运行时 v0（项目根
+登记、`run_command` 白名单、逐次审批与单独执行、输出产物、重启中断；T-010 本机
+API、强杀重启与 UI 验收通过，待用户验收）；尚未实现 Agent 循环、文件读写工具、
+分层记忆、沙箱/网络隔离和桌面 `.exe` 启动器。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
-执行，Harness 当前只记录与展示，不执行命令；尚无自动恢复与重试。T-006 已实现
-后台重启后的 `interrupted` 检测、检查点、显式核实恢复与按任务 ID 接回，本机
-进程与 UI 验收通过，等待用户复核。
+执行；T-010 起 Harness 已能按审批执行 `run_command`，但仍不是沙箱。T-006 已实现
+后台重启后的 `interrupted` 检测、检查点、显式核实恢复与按任务 ID 接回，并已由
+用户验收关闭（`8a8a711`）。T-010 实现与本机验收完成，等待用户复核。
 
 ## 当前可用
 
@@ -43,6 +45,11 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
 - 模型调用：按已登记任务发起 DeepSeek / OpenAI 兼容单轮对话；发送前强制经过
   项目策略，拒绝时不读取密钥、不发请求；支持模型列表探测；事件只记录模型、参数、
   usage、延迟、request id 与错误，不记录提示词/回复；密钥只从 OS 凭证库读取。
+- 本机动作 v0：登记项目根后，只能提议 `run_command`（argv 数组，不经 shell）；
+  提议不执行，必须逐次批准后再单独执行；cwd 与相对可执行文件限制在项目根；
+  stdout/stderr 保存为内容寻址产物；超时/取消只终止直接子进程；后台重启把残留
+  运行中动作标为“中断”，不探活、不重放。**不是沙箱**：命令以当前 Windows 用户
+  权限运行，可读写项目根以外的文件并自行联网，详见下文边界。
 
 ## 快速开始
 
@@ -116,6 +123,20 @@ python -m venv .venv
 2026-11-29 DeepSeek 实测模型为 `deepseek-flash`、`deepseek-v4-pro`；策略必须使用
 探测返回的精确 ID，供应商改名后需重新探测并更新策略。OpenAI 真实调用未验证。
 
+## 本机动作（v0）
+
+先在左侧「项目」面板登记项目根与允许工具（当前仅 `run_command`），再在任务详情的
+「本机动作」面板填写可执行文件、每行一个参数、cwd（相对项目根）、超时与期望退出
+码。提议只会创建“待批准”记录，不会启动进程；审批说明必填，批准后需再点“执行”。
+结果展示退出码、耗时、stdout/stderr 产物链接与预览；同一任务同一时刻只允许一个
+运行中动作，退出码等于期望值才算成功，不自动重试。
+
+v0 的边界：**不是沙箱**。命令以当前 Windows 用户权限运行，可读写项目根以外的文件
+并自行联网；超时/取消只终止直接子进程，不保证清理孙进程；后台被强制终止后不探活、
+不接管原进程，重启只把动作标为“中断”；argv 中的已知密钥形态会被拒绝，但命令输出
+与环境不做密钥扫描；无文件读写工具、无网络/资源隔离。项目根只约束 cwd 与相对
+可执行文件解析，不能阻止命令访问其他路径。
+
 ## 前端开发
 
 修改 UI 时使用 `frontend/`（Node 20.19+）：
@@ -142,9 +163,10 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **93 passed**；前端 **16 passed**；Ruff 全绿；mypy strict
-无问题（16 个源文件）。真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows
-凭证库、数据出机策略、真实 DeepSeek 调用与 T-006 检查点/恢复证据见
+2026-11-29 基线：Python **110 passed**；前端 **20 passed**；Ruff 全绿；mypy strict
+无问题（18 个源文件）；构建 45 modules（JS 269.45 kB / CSS 15.10 kB）。真实进程、
+启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、真实
+DeepSeek 调用、T-006 检查点/恢复与 T-010 本机动作证据见
 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
@@ -161,6 +183,7 @@ Python 后台（FastAPI，127.0.0.1）
    ├── 凭证（OS 凭证库；SQLite 只存元数据与指纹）
    ├── 数据出机策略（本机 TOML，默认拒绝；发送前检查 + 审计）
    ├── 模型适配（DeepSeek / OpenAI 兼容；策略前置；事件仅元数据）
+   ├── 项目与动作（项目根、`run_command` 白名单、逐次审批、执行与输出产物）
    └── SSE ──► 系统浏览器 Web UI
 ```
 
@@ -172,6 +195,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-004 数据出机策略](docs/decisions/TDR-004-data-egress-policy.md)
 - [TDR-005 模型适配器与真实调用边界](docs/decisions/TDR-005-model-adapter.md)
 - [TDR-006 长任务检查点与恢复语义](docs/decisions/TDR-006-checkpoint-recovery.md)
+- [TDR-010 本机动作运行时 v0](docs/decisions/TDR-010-local-action-runtime.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

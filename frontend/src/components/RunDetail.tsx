@@ -9,13 +9,17 @@ import {
   streamLabel,
 } from "../lib/format";
 import type {
+  ActionCreateInput,
+  ActionView,
   CheckpointCreateInput,
   Event,
+  Project,
   ResumeInput,
   Run,
   RunStatus,
   StreamState,
 } from "../types";
+import { ActionPanel } from "./ActionPanel";
 import { CheckpointPanel } from "./CheckpointPanel";
 import { StatusBadge } from "./StatusBadge";
 
@@ -34,6 +38,17 @@ interface Props {
   onAddNote: (text: string) => Promise<boolean>;
   onCreateCheckpoint: (input: CheckpointCreateInput) => Promise<boolean>;
   onResume: (input: ResumeInput) => Promise<boolean>;
+  projects: Project[];
+  actions: ActionView[];
+  actionsLoading: boolean;
+  actionsError: string | null;
+  actionBusy: boolean;
+  onCreateAction: (input: ActionCreateInput) => Promise<boolean>;
+  onApproveAction: (actionId: string, note: string) => Promise<boolean>;
+  onRejectAction: (actionId: string, note: string) => Promise<boolean>;
+  onCancelAction: (actionId: string, note: string) => Promise<boolean>;
+  onExecuteAction: (actionId: string) => Promise<boolean>;
+  onRefreshActions: () => void;
 }
 
 export function RunDetail({
@@ -44,6 +59,17 @@ export function RunDetail({
   onAddNote,
   onCreateCheckpoint,
   onResume,
+  projects,
+  actions,
+  actionsLoading,
+  actionsError,
+  actionBusy,
+  onCreateAction,
+  onApproveAction,
+  onRejectAction,
+  onCancelAction,
+  onExecuteAction,
+  onRefreshActions,
 }: Props) {
   const [note, setNote] = useState("");
   const eventListRef = useRef<HTMLOListElement>(null);
@@ -105,6 +131,21 @@ export function RunDetail({
         invalidSeqs={invalidSeqs}
         onCreate={onCreateCheckpoint}
         onResume={onResume}
+      />
+
+      <ActionPanel
+        run={run}
+        projects={projects}
+        actions={actions}
+        loading={actionsLoading}
+        error={actionsError}
+        busy={actionBusy}
+        onCreate={onCreateAction}
+        onApprove={onApproveAction}
+        onReject={onRejectAction}
+        onCancel={onCancelAction}
+        onExecute={onExecuteAction}
+        onRefresh={onRefreshActions}
       />
 
       <section className="events" aria-labelledby="events-heading">

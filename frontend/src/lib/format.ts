@@ -1,4 +1,4 @@
-import type { RunStatus, StreamState } from "../types";
+import type { ActionStatus, RunStatus, StreamState } from "../types";
 
 const STATUS_LABELS: Record<RunStatus, string> = {
   created: "已登记",
@@ -18,8 +18,24 @@ const STREAM_LABELS: Record<StreamState, string> = {
   closed: "连接已断开",
 };
 
+const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
+  pending_approval: "待批准",
+  approved: "已批准",
+  running: "运行中",
+  succeeded: "成功",
+  failed: "失败",
+  timed_out: "超时",
+  cancelled: "已取消",
+  rejected: "已拒绝",
+  interrupted: "已中断",
+};
+
 export function statusLabel(status: RunStatus): string {
   return STATUS_LABELS[status];
+}
+
+export function actionStatusLabel(status: ActionStatus): string {
+  return ACTION_STATUS_LABELS[status];
 }
 
 export function streamLabel(state: StreamState): string {

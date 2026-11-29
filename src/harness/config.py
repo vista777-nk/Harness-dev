@@ -77,6 +77,10 @@ class Settings:
         return self.home / "policies.toml"
 
     @property
+    def projects_path(self) -> Path:
+        return self.home / "projects.json"
+
+    @property
     def runtime_path(self) -> Path:
         return self.home / "runtime.json"
 

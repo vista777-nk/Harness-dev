@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import type { Event, Health, PolicySummary, Run } from "./types";
+import type { ActionView, Event, Health, PolicySummary, Project, Run } from "./types";
 
 const HEALTH: Health = {
   status: "ok",
@@ -39,6 +39,54 @@ const FIRST_EVENT: Event = {
   ts: "2026-11-29T00:00:01.000+00:00",
   type: "run.created",
   payload: { title: RUN.title },
+};
+
+const PROJECT: Project = {
+  id: "prj-1",
+  name: "demo",
+  root: "F:\\linux\\Documents\\demo",
+  allowed_tools: ["run_command"],
+  created_at: "2026-11-29T00:00:00.000+00:00",
+  updated_at: "2026-11-29T00:00:00.000+00:00",
+};
+
+const PENDING_ACTION: ActionView = {
+  id: "act-1",
+  run_id: "run-1",
+  project_id: PROJECT.id,
+  project_name: PROJECT.name,
+  tool: "run_command",
+  argv: ["python", "-c", "print(1)"],
+  resolved_executable: "C:\\Python313\\python.exe",
+  cwd: ".",
+  timeout_seconds: 30,
+  expected_exit_code: 0,
+  purpose: "只读冒烟",
+  status: "pending_approval",
+  created_at: "2026-11-29T00:02:00.000+00:00",
+  updated_at: "2026-11-29T00:02:00.000+00:00",
+  approved_at: null,
+  approval_note: "",
+  cancel_note: "",
+  started_at: null,
+  finished_at: null,
+  pid: null,
+  exit_code: null,
+  duration_ms: null,
+  timed_out: false,
+  cancel_requested: false,
+  stdout_artifact: null,
+  stderr_artifact: null,
+  stdout_bytes: 0,
+  stderr_bytes: 0,
+  stdout_truncated: false,
+  stderr_truncated: false,
+  error_type: "",
+  error_detail: "",
+  policy_mode: "unconfigured",
+  policy_fingerprint: "",
+  stdout_preview: "",
+  stderr_preview: "",
 };
 
 class FakeEventSource {
@@ -115,8 +163,10 @@ describe("App", () => {
       "GET /api/runs": () => jsonResponse([RUN]),
       "GET /api/credentials": () => jsonResponse([]),
       "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([PROJECT]),
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+      "GET /api/runs/run-1/actions": () => jsonResponse([PENDING_ACTION]),
     });
 
     const user = userEvent.setup();
@@ -130,6 +180,10 @@ describe("App", () => {
       await screen.findByRole("heading", { name: RUN.title }),
     ).toBeInTheDocument();
     expect(await screen.findByText("#1")).toBeInTheDocument();
+    expect(await screen.findByText("待批准")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "批准" }),
+    ).toBeDisabled();
 
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const source = FakeEventSource.instances[0];
@@ -159,8 +213,10 @@ describe("App", () => {
       "GET /api/runs": () => jsonResponse([RUN]),
       "GET /api/credentials": () => jsonResponse([]),
       "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([PROJECT]),
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+      "GET /api/runs/run-1/actions": () => jsonResponse([]),
     });
 
     render(<App />);
@@ -178,8 +234,10 @@ describe("App", () => {
       "GET /api/runs": () => jsonResponse([RUN]),
       "GET /api/credentials": () => jsonResponse([]),
       "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([PROJECT]),
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+      "GET /api/runs/run-1/actions": () => jsonResponse([]),
     });
 
     const user = userEvent.setup();
@@ -212,9 +270,11 @@ describe("App", () => {
       "GET /api/runs": () => jsonResponse([]),
       "GET /api/credentials": () => jsonResponse([]),
       "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([]),
       "POST /api/runs": () => jsonResponse(created, 201),
       "GET /api/runs/run-new": () => jsonResponse(created),
       "GET /api/runs/run-new/events": () => jsonResponse([createdEvent]),
+      "GET /api/runs/run-new/actions": () => jsonResponse([]),
     });
 
     const user = userEvent.setup();

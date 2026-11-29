@@ -23,6 +23,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
+from .actions import (
+    ActionError,
+    ActionRuntime,
+    ActionStore,
+    list_tool_infos,
+)
 from .artifacts import ArtifactError, ArtifactStore
 from .config import SESSION_COOKIE, Settings
 from .credentials import (
@@ -37,6 +43,10 @@ from .credentials import (
 from .events import EventLog, EventLogError
 from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
 from .models import (
+    ActionApproval,
+    ActionCancel,
+    ActionCreate,
+    ActionView,
     Artifact,
     ArtifactIn,
     Checkpoint,
@@ -53,12 +63,16 @@ from .models import (
     PolicyIssueView,
     PolicyProjectView,
     PolicySummary,
+    Project,
+    ProjectCreate,
     ResumeRequest,
     Run,
     RunCreate,
     RunStatusUpdate,
+    ToolInfo,
 )
 from .policy import CloudEgressGate
+from .projects import ProjectRegistry, ProjectRegistryError
 from .recovery import (
     RecoveryError,
     checkpoint_from_event,
@@ -91,6 +105,14 @@ def _credential_http_error(exc: CredentialError) -> HTTPException:
     return HTTPException(status_code=500, detail=str(exc))
 
 
+def _project_http_error(exc: ProjectRegistryError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail=exc.message)
+
+
+def _action_http_error(exc: ActionError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail=exc.message)
+
+
 def create_app(
     settings: Settings,
     *,
@@ -115,17 +137,31 @@ def create_app(
         egress_gate,
         ModelAdapter(transport=model_transport),
     )
+    project_registry = ProjectRegistry(settings.projects_path)
+    action_store = ActionStore(settings.db_path)
+    action_runtime = ActionRuntime(
+        store,
+        action_store,
+        event_log,
+        project_registry,
+        artifacts,
+        settings.policies_path,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        # A previous backend may have died while a run said "running". Mark it
-        # interrupted, but never replay the external action or inspect its
-        # process from here; the user must verify external state explicitly.
+        # A previous backend may have died while a run or action said "running".
+        # Mark both interrupted, but never replay the external action or inspect
+        # its process from here; the user must verify external state explicitly.
         app.state.recovered_run_ids = recover_interrupted_runs(store, event_log)
+        app.state.recovered_action_ids = action_runtime.recover()
         if settings.open_browser:
             url = f"{settings.base_url}/bootstrap?token={quote(settings.token)}"
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
-        yield
+        try:
+            yield
+        finally:
+            action_runtime.shutdown()
 
     app = FastAPI(title="Harness", version=__version__, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
@@ -136,7 +172,11 @@ def create_app(
     app.state.credentials = credentials
     app.state.egress_gate = egress_gate
     app.state.model_gateway = model_gateway
+    app.state.projects = project_registry
+    app.state.action_store = action_store
+    app.state.action_runtime = action_runtime
     app.state.recovered_run_ids = []
+    app.state.recovered_action_ids = []
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -497,6 +537,107 @@ def create_app(
         except ModelAdapterError as exc:
             raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
         return JSONResponse(result.model_dump(mode="json"), status_code=200)
+
+    @app.get("/api/tools", response_model=list[ToolInfo], dependencies=[Depends(require_session)])
+    def list_tools() -> list[ToolInfo]:
+        return list_tool_infos()
+
+    @app.get("/api/projects", response_model=list[Project], dependencies=[Depends(require_session)])
+    def list_projects() -> list[Project]:
+        try:
+            return project_registry.list()
+        except ProjectRegistryError as exc:
+            raise _project_http_error(exc) from exc
+
+    @app.post(
+        "/api/projects",
+        response_model=Project,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def create_project(data: ProjectCreate) -> Project:
+        try:
+            return project_registry.create(data)
+        except ProjectRegistryError as exc:
+            raise _project_http_error(exc) from exc
+
+    @app.get(
+        "/api/runs/{run_id}/actions",
+        response_model=list[ActionView],
+        dependencies=[Depends(require_session)],
+    )
+    def list_actions(run_id: str) -> list[ActionView]:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return action_runtime.list_views(run_id)
+
+    @app.post(
+        "/api/runs/{run_id}/actions",
+        response_model=ActionView,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def create_action(run_id: str, data: ActionCreate) -> ActionView:
+        try:
+            return action_runtime.create(run_id, data)
+        except ActionError as exc:
+            raise _action_http_error(exc) from exc
+
+    @app.get(
+        "/api/actions/{action_id}",
+        response_model=ActionView,
+        dependencies=[Depends(require_session)],
+    )
+    def get_action(action_id: str) -> ActionView:
+        try:
+            return action_runtime.get_view(action_id)
+        except ActionError as exc:
+            raise _action_http_error(exc) from exc
+
+    @app.post(
+        "/api/actions/{action_id}/approve",
+        response_model=ActionView,
+        dependencies=[Depends(require_session)],
+    )
+    def approve_action(action_id: str, data: ActionApproval) -> ActionView:
+        try:
+            return action_runtime.approve(action_id, data)
+        except ActionError as exc:
+            raise _action_http_error(exc) from exc
+
+    @app.post(
+        "/api/actions/{action_id}/reject",
+        response_model=ActionView,
+        dependencies=[Depends(require_session)],
+    )
+    def reject_action(action_id: str, data: ActionApproval) -> ActionView:
+        try:
+            return action_runtime.reject(action_id, data)
+        except ActionError as exc:
+            raise _action_http_error(exc) from exc
+
+    @app.post(
+        "/api/actions/{action_id}/cancel",
+        response_model=ActionView,
+        dependencies=[Depends(require_session)],
+    )
+    def cancel_action(action_id: str, data: ActionCancel) -> ActionView:
+        try:
+            return action_runtime.cancel(action_id, data)
+        except ActionError as exc:
+            raise _action_http_error(exc) from exc
+
+    @app.post(
+        "/api/actions/{action_id}/execute",
+        response_model=ActionView,
+        status_code=202,
+        dependencies=[Depends(require_session)],
+    )
+    def execute_action(action_id: str) -> ActionView:
+        try:
+            return action_runtime.execute(action_id)
+        except ActionError as exc:
+            raise _action_http_error(exc) from exc
 
     web_dir = Path(__file__).parent / "web"
     if web_dir.is_dir():

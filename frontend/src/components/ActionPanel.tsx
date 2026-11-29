@@ -1,0 +1,406 @@
+import { useEffect, useState, type FormEvent } from "react";
+
+import { actionStatusLabel, formatTime } from "../lib/format";
+import type {
+  ActionCreateInput,
+  ActionView,
+  Project,
+  Run,
+} from "../types";
+
+interface Props {
+  run: Run;
+  projects: Project[];
+  actions: ActionView[];
+  loading: boolean;
+  error: string | null;
+  busy: boolean;
+  onCreate: (input: ActionCreateInput) => Promise<boolean>;
+  onApprove: (actionId: string, note: string) => Promise<boolean>;
+  onReject: (actionId: string, note: string) => Promise<boolean>;
+  onCancel: (actionId: string, note: string) => Promise<boolean>;
+  onExecute: (actionId: string) => Promise<boolean>;
+  onRefresh: () => void;
+}
+
+function ArtifactLink({
+  label,
+  artifact,
+}: {
+  label: string;
+  artifact: ActionView["stdout_artifact"];
+}) {
+  if (!artifact) return null;
+  return (
+    <a
+      className="artifact-link"
+      href={`/api/artifacts/${artifact.sha256}`}
+      download={artifact.name}
+    >
+      {label}（{artifact.size} 字节）
+    </a>
+  );
+}
+
+function durationLabel(durationMs: number | null): string {
+  if (durationMs === null) return "—";
+  return durationMs >= 1000
+    ? `${(durationMs / 1000).toFixed(1)} 秒`
+    : `${durationMs} 毫秒`;
+}
+
+export function ActionPanel({
+  run,
+  projects,
+  actions,
+  loading,
+  error,
+  busy,
+  onCreate,
+  onApprove,
+  onReject,
+  onCancel,
+  onExecute,
+  onRefresh,
+}: Props) {
+  const [projectId, setProjectId] = useState("");
+  const [executable, setExecutable] = useState("");
+  const [argsText, setArgsText] = useState("");
+  const [cwd, setCwd] = useState(".");
+  const [timeoutSeconds, setTimeoutSeconds] = useState("300");
+  const [expectedExitCode, setExpectedExitCode] = useState("0");
+  const [purpose, setPurpose] = useState("");
+  const [decisionNote, setDecisionNote] = useState("");
+
+  const commandProjects = projects.filter((project) =>
+    project.allowed_tools.includes("run_command"),
+  );
+
+  useEffect(() => {
+    const selected = projects.find((project) => project.id === projectId);
+    if (selected && selected.allowed_tools.includes("run_command")) return;
+    const preferred = commandProjects.find(
+      (project) => project.name === run.project,
+    );
+    setProjectId((preferred ?? commandProjects[0])?.id ?? "");
+    // commandProjects is derived from projects; depend on the stable inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, run.project, projectId]);
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const command = executable.trim();
+    if (!projectId || !command || !purpose.trim()) return;
+    const args = argsText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const timeout = Number.parseInt(timeoutSeconds, 10);
+    const expected = Number.parseInt(expectedExitCode, 10);
+    if (!Number.isFinite(timeout) || !Number.isFinite(expected)) return;
+    const ok = await onCreate({
+      project_id: projectId,
+      tool: "run_command",
+      argv: [command, ...args],
+      cwd: cwd.trim() || ".",
+      timeout_seconds: timeout,
+      expected_exit_code: expected,
+      purpose: purpose.trim(),
+    });
+    if (ok) {
+      setExecutable("");
+      setArgsText("");
+      setPurpose("");
+    }
+  }
+
+  async function decide(
+    actionId: string,
+    mode: "approve" | "reject" | "cancel",
+  ): Promise<void> {
+    const note = decisionNote.trim();
+    if (!note) return;
+    const ok =
+      mode === "approve"
+        ? await onApprove(actionId, note)
+        : mode === "reject"
+          ? await onReject(actionId, note)
+          : await onCancel(actionId, note);
+    if (ok) setDecisionNote("");
+  }
+
+  return (
+    <section className="action-panel" aria-labelledby="actions-heading">
+      <div className="section-head">
+        <h2 id="actions-heading">本机动作</h2>
+        <button
+          type="button"
+          className="ghost compact"
+          onClick={onRefresh}
+          disabled={loading}
+        >
+          刷新
+        </button>
+      </div>
+
+      <p className="hint">
+        命令以当前 Windows 用户权限运行，<strong>没有沙箱或网络隔离</strong>；
+        argv 会写入事件日志，请勿在参数中放密钥。创建只登记提议，必须逐次批准，
+        再单独执行。超时或取消只终止直接子进程。
+      </p>
+
+      {error ? (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {commandProjects.length === 0 ? (
+        <p className="muted">
+          没有启用 <span className="mono">run_command</span> 的项目；请先在左侧
+          「本机项目」登记项目根并启用工具。
+        </p>
+      ) : (
+        <form className="stack action-form" onSubmit={handleCreate}>
+          <div className="field-row">
+            <label>
+              项目
+              <select
+                value={projectId}
+                onChange={(event) => setProjectId(event.target.value)}
+              >
+                {commandProjects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              工作目录（相对项目根）
+              <input
+                value={cwd}
+                onChange={(event) => setCwd(event.target.value)}
+                maxLength={1000}
+                placeholder="."
+              />
+            </label>
+          </div>
+          <label>
+            可执行文件
+            <input
+              value={executable}
+              onChange={(event) => setExecutable(event.target.value)}
+              required
+              maxLength={1000}
+              placeholder="例如：E:\\anaconda3\\python.exe 或 python"
+              autoComplete="off"
+            />
+          </label>
+          <label>
+            参数（每行一个，不经 shell）
+            <textarea
+              value={argsText}
+              onChange={(event) => setArgsText(event.target.value)}
+              rows={3}
+              maxLength={8000}
+              placeholder={"-m\nexp.verify_numbers"}
+            />
+          </label>
+          <div className="field-row">
+            <label>
+              超时（秒）
+              <input
+                type="number"
+                min={1}
+                max={3600}
+                value={timeoutSeconds}
+                onChange={(event) => setTimeoutSeconds(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              期望退出码
+              <input
+                type="number"
+                min={-255}
+                max={255}
+                value={expectedExitCode}
+                onChange={(event) => setExpectedExitCode(event.target.value)}
+                required
+              />
+            </label>
+          </div>
+          <label>
+            目的（写入事件日志）
+            <input
+              value={purpose}
+              onChange={(event) => setPurpose(event.target.value)}
+              required
+              maxLength={1000}
+              placeholder="例如：复跑只读数值一致性检查"
+            />
+          </label>
+          <button
+            type="submit"
+            className="ghost"
+            disabled={
+              busy ||
+              !projectId ||
+              !executable.trim() ||
+              !purpose.trim() ||
+              !Number.isFinite(Number.parseInt(timeoutSeconds, 10)) ||
+              !Number.isFinite(Number.parseInt(expectedExitCode, 10))
+            }
+          >
+            {busy ? "提交中…" : "提议动作（不执行）"}
+          </button>
+        </form>
+      )}
+
+      <label className="stack action-decision">
+        审批/取消说明（批准、拒绝或取消时必填）
+        <input
+          value={decisionNote}
+          onChange={(event) => setDecisionNote(event.target.value)}
+          maxLength={2000}
+          placeholder="例如：已核对路径与参数，允许执行"
+        />
+      </label>
+
+      {loading ? (
+        <p className="muted">正在读取动作…</p>
+      ) : actions.length === 0 ? (
+        <p className="muted">这条任务还没有本机动作。</p>
+      ) : (
+        <ol className="action-list" aria-label="本机动作列表">
+          {actions.map((action) => {
+            const terminal = [
+              "succeeded",
+              "failed",
+              "timed_out",
+              "cancelled",
+              "rejected",
+              "interrupted",
+            ].includes(action.status);
+            return (
+              <li className="action-item" key={action.id}>
+                <div className="action-head">
+                  <span className="mono action-id">{action.id}</span>
+                  <span className={`badge action-${action.status}`}>
+                    {actionStatusLabel(action.status)}
+                  </span>
+                </div>
+                <code className="action-command">{action.argv.join(" ")}</code>
+                <div className="action-meta">
+                  {action.project_name} · cwd {action.cwd} ·{" "}
+                  {action.timeout_seconds} 秒 · 期望退出码{" "}
+                  {action.expected_exit_code}
+                </div>
+                <p className="action-purpose">{action.purpose}</p>
+
+                {action.status === "pending_approval" ? (
+                  <div className="action-buttons">
+                    <button
+                      type="button"
+                      className="primary compact"
+                      disabled={busy || !decisionNote.trim()}
+                      onClick={() => void decide(action.id, "approve")}
+                    >
+                      批准
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busy || !decisionNote.trim()}
+                      onClick={() => void decide(action.id, "reject")}
+                    >
+                      拒绝
+                    </button>
+                  </div>
+                ) : null}
+
+                {action.status === "approved" ? (
+                  <div className="action-buttons">
+                    <button
+                      type="button"
+                      className="primary compact"
+                      disabled={busy || run.status !== "running"}
+                      title={
+                        run.status !== "running"
+                          ? "任务必须处于运行中"
+                          : undefined
+                      }
+                      onClick={() => void onExecute(action.id)}
+                    >
+                      执行
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busy || !decisionNote.trim()}
+                      onClick={() => void decide(action.id, "cancel")}
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : null}
+
+                {action.status === "running" ? (
+                  <div className="action-buttons">
+                    <span className="muted">
+                      pid {action.pid ?? "—"} · 已运行{" "}
+                      {formatTime(action.started_at ?? action.updated_at)}
+                    </span>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busy || !decisionNote.trim()}
+                      onClick={() => void decide(action.id, "cancel")}
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : null}
+
+                {terminal ? (
+                  <div className="action-result">
+                    <div className="action-meta">
+                      退出码 {action.exit_code ?? "—"} · 耗时{" "}
+                      {durationLabel(action.duration_ms)} · stdout{" "}
+                      {action.stdout_bytes} 字节
+                      {action.stdout_truncated ? "（已截断）" : ""} · stderr{" "}
+                      {action.stderr_bytes} 字节
+                      {action.stderr_truncated ? "（已截断）" : ""}
+                    </div>
+                    {action.error_detail ? (
+                      <p className="inline-error">{action.error_detail}</p>
+                    ) : null}
+                    <div className="action-artifacts">
+                      <ArtifactLink
+                        label="stdout"
+                        artifact={action.stdout_artifact}
+                      />
+                      <ArtifactLink
+                        label="stderr"
+                        artifact={action.stderr_artifact}
+                      />
+                    </div>
+                    {action.stdout_preview ? (
+                      <pre className="action-output">{action.stdout_preview}</pre>
+                    ) : null}
+                    {action.stderr_preview ? (
+                      <pre className="action-output action-output-error">
+                        {action.stderr_preview}
+                      </pre>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}

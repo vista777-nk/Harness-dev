@@ -8,6 +8,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from .policy import DataClass, PolicyMode
 
+ActionTool = Literal["run_command"]
+ActionStatus = Literal[
+    "pending_approval",
+    "approved",
+    "running",
+    "succeeded",
+    "failed",
+    "timed_out",
+    "cancelled",
+    "rejected",
+    "interrupted",
+]
+
 RunStatus = Literal[
     "created",
     "running",
@@ -99,6 +112,125 @@ class ResumeRequest(BaseModel):
         return value
 
 
+class ProjectCreate(BaseModel):
+    """Register one local project root and explicitly enabled tools."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    root: str = Field(min_length=1, max_length=1000)
+    allowed_tools: list[ActionTool] = Field(default_factory=list, max_length=8)
+
+    @field_validator("name", "root")
+    @classmethod
+    def _clean_project_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("project fields must not be blank")
+        if "\x00" in value:
+            raise ValueError("project fields must not contain NUL")
+        return value
+
+
+class Project(BaseModel):
+    """A registered project root; paths are canonical absolute paths."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    name: str
+    root: str
+    allowed_tools: list[ActionTool]
+    created_at: str
+    updated_at: str
+
+
+class ToolInfo(BaseModel):
+    """A tool visible to the local UI and, later, the Agent loop."""
+
+    name: ActionTool
+    description: str
+    approval_required: bool = True
+    command_scoped: bool = False
+
+
+class ActionCreate(BaseModel):
+    """A proposed local action. Creation never starts a process."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    tool: ActionTool = "run_command"
+    argv: list[str] = Field(min_length=1, max_length=64)
+    cwd: str = Field(default=".", min_length=1, max_length=1000)
+    timeout_seconds: int = Field(default=300, ge=1, le=3600)
+    expected_exit_code: int = Field(default=0, ge=-255, le=255)
+    purpose: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("argv")
+    @classmethod
+    def _clean_argv(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for index, item in enumerate(value, start=1):
+            item = item.strip()
+            if not item:
+                raise ValueError(f"argv item {index} must not be blank")
+            if len(item) > 1000:
+                raise ValueError(f"argv item {index} is too long")
+            if "\x00" in item:
+                raise ValueError(f"argv item {index} must not contain NUL")
+            cleaned.append(item)
+        if not cleaned:
+            raise ValueError("argv must contain an executable")
+        return cleaned
+
+    @field_validator("cwd", "purpose")
+    @classmethod
+    def _clean_action_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("action text must not be blank")
+        if "\x00" in value:
+            raise ValueError("action text must not contain NUL")
+        return value
+
+
+class ActionApproval(BaseModel):
+    """An explicit per-action approval or rejection note."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("approval note must not be blank")
+        if "\x00" in value:
+            raise ValueError("approval note must not contain NUL")
+        return value
+
+
+class ActionCancel(BaseModel):
+    """A request to stop an approved or running action."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("cancel note must not be blank")
+        if "\x00" in value:
+            raise ValueError("cancel note must not contain NUL")
+        return value
+
+
 class EventIn(BaseModel):
     """An event supplied by a caller."""
 
@@ -131,6 +263,54 @@ class Artifact(BaseModel):
     size: int
     media_type: str
     name: str
+
+
+class Action(BaseModel):
+    """Persisted action metadata; output bytes live in artifacts, not here."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    run_id: str
+    project_id: str
+    project_name: str
+    tool: ActionTool
+    argv: list[str]
+    resolved_executable: str
+    cwd: str
+    timeout_seconds: int
+    expected_exit_code: int
+    purpose: str
+    status: ActionStatus
+    created_at: str
+    updated_at: str
+    approved_at: str | None = None
+    approval_note: str = ""
+    cancel_note: str = ""
+    started_at: str | None = None
+    finished_at: str | None = None
+    pid: int | None = None
+    exit_code: int | None = None
+    duration_ms: int | None = None
+    timed_out: bool = False
+    cancel_requested: bool = False
+    stdout_artifact: Artifact | None = None
+    stderr_artifact: Artifact | None = None
+    stdout_bytes: int = 0
+    stderr_bytes: int = 0
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
+    error_type: str = ""
+    error_detail: str = ""
+    policy_mode: str = ""
+    policy_fingerprint: str = ""
+
+
+class ActionView(Action):
+    """Action metadata plus bounded text previews read from artifacts."""
+
+    stdout_preview: str = ""
+    stderr_preview: str = ""
 
 
 class CredentialSave(BaseModel):
