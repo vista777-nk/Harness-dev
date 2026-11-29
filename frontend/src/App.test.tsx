@@ -167,6 +167,7 @@ describe("App", () => {
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
       "GET /api/runs/run-1/actions": () => jsonResponse([PENDING_ACTION]),
+      "GET /api/runs/run-1/agent": () => jsonResponse(null),
     });
 
     const user = userEvent.setup();
@@ -217,6 +218,7 @@ describe("App", () => {
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
       "GET /api/runs/run-1/actions": () => jsonResponse([]),
+      "GET /api/runs/run-1/agent": () => jsonResponse(null),
     });
 
     render(<App />);
@@ -238,6 +240,7 @@ describe("App", () => {
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
       "GET /api/runs/run-1/actions": () => jsonResponse([]),
+      "GET /api/runs/run-1/agent": () => jsonResponse(null),
     });
 
     const user = userEvent.setup();
@@ -275,6 +278,7 @@ describe("App", () => {
       "GET /api/runs/run-new": () => jsonResponse(created),
       "GET /api/runs/run-new/events": () => jsonResponse([createdEvent]),
       "GET /api/runs/run-new/actions": () => jsonResponse([]),
+      "GET /api/runs/run-new/agent": () => jsonResponse(null),
     });
 
     const user = userEvent.setup();

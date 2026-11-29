@@ -11,6 +11,8 @@ import {
 import type {
   ActionCreateInput,
   ActionView,
+  AgentLoopCreateInput,
+  AgentLoopView,
   CheckpointCreateInput,
   Event,
   Project,
@@ -20,6 +22,7 @@ import type {
   StreamState,
 } from "../types";
 import { ActionPanel } from "./ActionPanel";
+import { AgentPanel } from "./AgentPanel";
 import { CheckpointPanel } from "./CheckpointPanel";
 import { StatusBadge } from "./StatusBadge";
 
@@ -49,6 +52,14 @@ interface Props {
   onCancelAction: (actionId: string, note: string) => Promise<boolean>;
   onExecuteAction: (actionId: string) => Promise<boolean>;
   onRefreshActions: () => void;
+  agentLoop: AgentLoopView | null;
+  agentLoading: boolean;
+  agentError: string | null;
+  agentBusy: boolean;
+  onStartAgent: (input: AgentLoopCreateInput) => Promise<boolean>;
+  onContinueAgent: () => Promise<boolean>;
+  onCancelAgent: (note: string) => Promise<boolean>;
+  onRefreshAgent: () => void;
 }
 
 export function RunDetail({
@@ -70,6 +81,14 @@ export function RunDetail({
   onCancelAction,
   onExecuteAction,
   onRefreshActions,
+  agentLoop,
+  agentLoading,
+  agentError,
+  agentBusy,
+  onStartAgent,
+  onContinueAgent,
+  onCancelAgent,
+  onRefreshAgent,
 }: Props) {
   const [note, setNote] = useState("");
   const eventListRef = useRef<HTMLOListElement>(null);
@@ -133,20 +152,35 @@ export function RunDetail({
         onResume={onResume}
       />
 
-      <ActionPanel
-        run={run}
-        projects={projects}
-        actions={actions}
-        loading={actionsLoading}
-        error={actionsError}
-        busy={actionBusy}
-        onCreate={onCreateAction}
-        onApprove={onApproveAction}
-        onReject={onRejectAction}
-        onCancel={onCancelAction}
-        onExecute={onExecuteAction}
-        onRefresh={onRefreshActions}
-      />
+      <div className="execution-panel">
+        <AgentPanel
+          run={run}
+          loop={agentLoop}
+          actions={actions}
+          loading={agentLoading}
+          error={agentError}
+          busy={agentBusy}
+          onStart={onStartAgent}
+          onContinue={onContinueAgent}
+          onCancel={onCancelAgent}
+          onRefresh={onRefreshAgent}
+        />
+
+        <ActionPanel
+          run={run}
+          projects={projects}
+          actions={actions}
+          loading={actionsLoading}
+          error={actionsError}
+          busy={actionBusy}
+          onCreate={onCreateAction}
+          onApprove={onApproveAction}
+          onReject={onRejectAction}
+          onCancel={onCancelAction}
+          onExecute={onExecuteAction}
+          onRefresh={onRefreshActions}
+        />
+      </div>
 
       <section className="events" aria-labelledby="events-heading">
         <div className="section-head">

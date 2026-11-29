@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -84,6 +84,15 @@ class ModelEgressDeniedError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    """One provider-native function call, arguments left as raw JSON text."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
 class ChatCompletion:
     content: str
     response_model: str
@@ -91,6 +100,7 @@ class ChatCompletion:
     finish_reason: str
     usage: ModelUsage
     latency_ms: int
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 def get_provider(name: str) -> ProviderSpec:
@@ -189,6 +199,63 @@ def _model_ids(response: httpx.Response) -> list[str]:
     return sorted(dict.fromkeys(model_ids))
 
 
+def _parse_tool_calls(value: object) -> tuple[ToolCall, ...]:
+    """Validate the native ``tool_calls`` array without trusting its content."""
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ModelAdapterError(
+            "上游响应 tool_calls 不是数组。",
+            stage="response",
+            error_type="invalid_tool_calls",
+        )
+    calls: list[ToolCall] = []
+    for index, item in enumerate(value, start=1):
+        if not isinstance(item, dict):
+            raise ModelAdapterError(
+                f"上游响应 tool_calls 第 {index} 项不是对象。",
+                stage="response",
+                error_type="invalid_tool_calls",
+            )
+        call_id = item.get("id")
+        kind = item.get("type")
+        function = item.get("function")
+        if not isinstance(call_id, str) or not call_id or len(call_id) > 100:
+            raise ModelAdapterError(
+                f"上游响应 tool_calls 第 {index} 项缺少有效 id。",
+                stage="response",
+                error_type="invalid_tool_calls",
+            )
+        if kind not in (None, "function"):
+            raise ModelAdapterError(
+                f"上游响应 tool_calls 第 {index} 项类型不受支持。",
+                stage="response",
+                error_type="invalid_tool_calls",
+            )
+        if not isinstance(function, dict):
+            raise ModelAdapterError(
+                f"上游响应 tool_calls 第 {index} 项缺少 function。",
+                stage="response",
+                error_type="invalid_tool_calls",
+            )
+        name = function.get("name")
+        arguments = function.get("arguments")
+        if not isinstance(name, str) or not name or len(name) > 100:
+            raise ModelAdapterError(
+                f"上游响应 tool_calls 第 {index} 项缺少有效名称。",
+                stage="response",
+                error_type="invalid_tool_calls",
+            )
+        if not isinstance(arguments, str) or len(arguments) > 100_000:
+            raise ModelAdapterError(
+                f"上游响应 tool_calls 第 {index} 项缺少有效参数。",
+                stage="response",
+                error_type="invalid_tool_calls",
+            )
+        calls.append(ToolCall(id=call_id, name=name, arguments=arguments))
+    return tuple(calls)
+
+
 class ModelAdapter:
     """HTTP layer for DeepSeek and OpenAI-compatible endpoints."""
 
@@ -253,22 +320,12 @@ class ModelAdapter:
             )
         return _model_ids(response), latency_ms
 
-    def chat(
+    def _post_chat(
         self,
         spec: ProviderSpec,
         key: str,
-        request: ModelChatRequest,
-    ) -> ChatCompletion:
-        payload: dict[str, Any] = {
-            "model": request.model,
-            "messages": [{"role": "user", "content": request.prompt}],
-            "stream": False,
-        }
-        if request.temperature is not None:
-            payload["temperature"] = request.temperature
-        if request.max_tokens is not None:
-            payload["max_tokens"] = request.max_tokens
-
+        payload: dict[str, Any],
+    ) -> tuple[httpx.Response, int]:
         started = time.monotonic()
         try:
             with self._client() as client:
@@ -300,7 +357,64 @@ class ModelAdapter:
                 status_code=response.status_code,
                 error_type=error_type,
             )
-        return self._parse_completion(response, fallback_model=request.model, latency_ms=latency_ms)
+        return response, latency_ms
+
+    def chat(
+        self,
+        spec: ProviderSpec,
+        key: str,
+        request: ModelChatRequest,
+    ) -> ChatCompletion:
+        payload: dict[str, Any] = {
+            "model": request.model,
+            "messages": [{"role": "user", "content": request.prompt}],
+            "stream": False,
+        }
+        if request.temperature is not None:
+            payload["temperature"] = request.temperature
+        if request.max_tokens is not None:
+            payload["max_tokens"] = request.max_tokens
+
+        response, latency_ms = self._post_chat(spec, key, payload)
+        return self._parse_completion(
+            response,
+            fallback_model=request.model,
+            latency_ms=latency_ms,
+            require_content=True,
+        )
+
+    def complete(
+        self,
+        spec: ProviderSpec,
+        key: str,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> ChatCompletion:
+        """Send a multi-message request, optionally offering native tools."""
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+
+        response, latency_ms = self._post_chat(spec, key, payload)
+        return self._parse_completion(
+            response,
+            fallback_model=model,
+            latency_ms=latency_ms,
+            require_content=False,
+        )
 
     @staticmethod
     def _parse_completion(
@@ -308,6 +422,7 @@ class ModelAdapter:
         *,
         fallback_model: str,
         latency_ms: int,
+        require_content: bool = True,
     ) -> ChatCompletion:
         data = _json_object(response, stage="response")
         choices = data.get("choices")
@@ -331,8 +446,25 @@ class ModelAdapter:
                 stage="response",
                 error_type="invalid_response",
             )
-        content = message.get("content")
-        if not isinstance(content, str):
+        content_value = message.get("content")
+        if content_value is None:
+            content = ""
+        elif isinstance(content_value, str):
+            content = content_value
+        else:
+            raise ModelAdapterError(
+                "上游响应 content 不是文本。",
+                stage="response",
+                error_type="invalid_response",
+            )
+        tool_calls = _parse_tool_calls(message.get("tool_calls"))
+        if not content and not tool_calls:
+            raise ModelAdapterError(
+                "上游响应缺少文本内容或工具调用。",
+                stage="response",
+                error_type="invalid_response",
+            )
+        if require_content and not content:
             raise ModelAdapterError(
                 "上游响应缺少文本内容。",
                 stage="response",
@@ -365,6 +497,7 @@ class ModelAdapter:
             finish_reason=finish_reason,
             usage=usage,
             latency_ms=latency_ms,
+            tool_calls=tool_calls,
         )
 
 
@@ -429,8 +562,33 @@ class ModelGateway:
             latency_ms=latency_ms,
         )
 
-    def chat(self, run_id: str, request: ModelChatRequest) -> ModelChatResult:
-        spec = get_provider(request.provider)
+    def preflight(
+        self,
+        project: str,
+        model: str,
+        data_classes: Iterable[str],
+    ) -> EgressDecision:
+        # The prompt is always part of any model payload, so it is always
+        # checked even when a caller omits it from the declared labels.
+        classes = tuple(dict.fromkeys([*data_classes, "prompt"]))
+        return self.gate.check(project, model, classes)
+
+    def complete(
+        self,
+        run_id: str,
+        *,
+        provider: str,
+        profile: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        data_classes: Iterable[str],
+        temperature: float | None,
+        max_tokens: int | None,
+        require_content: bool = False,
+    ) -> tuple[ChatCompletion, EgressDecision]:
+        """One gated, audited, multi-message model call."""
+        spec = get_provider(provider)
         run = self.store.get_run(run_id)
         if run is None:
             raise ModelAdapterError(
@@ -448,30 +606,34 @@ class ModelGateway:
                 error_type="project_missing",
             )
 
-        # The prompt is always part of the payload, so it is always checked
-        # even when a caller omits it from the declared labels.
-        classes = tuple(dict.fromkeys([*request.data_classes, "prompt"]))
-        decision = self.gate.check(project, request.model, classes)
+        decision = self.preflight(project, model, data_classes)
         if not decision.allowed:
             raise ModelEgressDeniedError(decision)
 
         started = time.monotonic()
+        prompt_chars = sum(
+            len(message["content"])
+            for message in messages
+            if isinstance(message.get("content"), str)
+        )
         self.events.append(
             run_id,
             EventIn(
                 type="model.requested",
                 payload={
-                    "provider": request.provider,
-                    "profile": request.profile,
-                    "model": request.model,
+                    "provider": provider,
+                    "profile": profile,
+                    "model": model,
                     "data_classes": list(decision.data_classes),
                     "policy_fingerprint": decision.policy_fingerprint,
-                    "prompt_chars": len(request.prompt),
+                    "prompt_chars": prompt_chars,
+                    "message_count": len(messages),
+                    "tool_count": len(tools or []),
                     "parameters": {
                         key: value
                         for key, value in (
-                            ("temperature", request.temperature),
-                            ("max_tokens", request.max_tokens),
+                            ("temperature", temperature),
+                            ("max_tokens", max_tokens),
                         )
                         if value is not None
                     },
@@ -480,13 +642,15 @@ class ModelGateway:
         )
 
         try:
-            key = self.credentials.get_secret(request.provider, request.profile)
+            key = self.credentials.get_secret(provider, profile)
         except CredentialError as exc:
             self._record_failure(
                 run_id,
-                request,
-                decision,
-                started,
+                provider=provider,
+                profile=profile,
+                model=model,
+                decision=decision,
+                started=started,
                 stage="credential",
                 error_type=type(exc).__name__,
                 detail=str(exc),
@@ -494,13 +658,23 @@ class ModelGateway:
             raise
 
         try:
-            completion = self.adapter.chat(spec, key, request)
+            completion = self.adapter.complete(
+                spec,
+                key,
+                model=model,
+                messages=messages,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
         except ModelAdapterError as exc:
             self._record_failure(
                 run_id,
-                request,
-                decision,
-                started,
+                provider=provider,
+                profile=profile,
+                model=model,
+                decision=decision,
+                started=started,
                 stage=exc.stage,
                 error_type=exc.error_type or type(exc).__name__,
                 detail=exc.message,
@@ -508,7 +682,40 @@ class ModelGateway:
             )
             raise
 
-        result = ModelChatResult(
+        self.events.append(
+            run_id,
+            EventIn(
+                type="model.responded",
+                payload={
+                    "provider": provider,
+                    "profile": profile,
+                    "model": model,
+                    "response_model": completion.response_model,
+                    "request_id": completion.request_id,
+                    "finish_reason": completion.finish_reason,
+                    "usage": completion.usage.model_dump(),
+                    "latency_ms": completion.latency_ms,
+                    "response_chars": len(completion.content),
+                    "tool_call_count": len(completion.tool_calls),
+                },
+            ),
+        )
+        return completion, decision
+
+    def chat(self, run_id: str, request: ModelChatRequest) -> ModelChatResult:
+        completion, decision = self.complete(
+            run_id,
+            provider=request.provider,
+            profile=request.profile,
+            model=request.model,
+            messages=[{"role": "user", "content": request.prompt}],
+            tools=None,
+            data_classes=request.data_classes,
+            temperature=request.temperature,
+            max_tokens=request.max_tokens,
+            require_content=True,
+        )
+        return ModelChatResult(
             run_id=run_id,
             provider=request.provider,
             profile=request.profile,
@@ -522,24 +729,6 @@ class ModelGateway:
             data_classes=[cast(DataClass, item) for item in decision.data_classes],
             policy_fingerprint=decision.policy_fingerprint,
         )
-        self.events.append(
-            run_id,
-            EventIn(
-                type="model.responded",
-                payload={
-                    "provider": request.provider,
-                    "profile": request.profile,
-                    "model": request.model,
-                    "response_model": completion.response_model,
-                    "request_id": completion.request_id,
-                    "finish_reason": completion.finish_reason,
-                    "usage": completion.usage.model_dump(),
-                    "latency_ms": completion.latency_ms,
-                    "response_chars": len(completion.content),
-                },
-            ),
-        )
-        return result
 
     def _audit_probe(
         self,
@@ -570,10 +759,12 @@ class ModelGateway:
     def _record_failure(
         self,
         run_id: str,
-        request: ModelChatRequest,
+        *,
+        provider: str,
+        profile: str,
+        model: str,
         decision: EgressDecision,
         started: float,
-        *,
         stage: str,
         error_type: str,
         detail: str,
@@ -584,9 +775,9 @@ class ModelGateway:
             EventIn(
                 type="model.failed",
                 payload={
-                    "provider": request.provider,
-                    "profile": request.profile,
-                    "model": request.model,
+                    "provider": provider,
+                    "profile": profile,
+                    "model": model,
                     "stage": stage,
                     "error_type": error_type,
                     "detail": detail[:500],

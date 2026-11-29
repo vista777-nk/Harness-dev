@@ -164,6 +164,74 @@ export interface ActionView extends Action {
   stderr_preview: string;
 }
 
+export type AgentStatus =
+  | "requesting"
+  | "waiting_action"
+  | "completed"
+  | "failed"
+  | "limit_reached"
+  | "cancelled"
+  | "interrupted";
+
+export interface AgentToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+export interface AgentMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  tool_calls: AgentToolCall[];
+  tool_call_id: string | null;
+}
+
+export interface AgentLoop {
+  id: string;
+  run_id: string;
+  project_id: string;
+  project_name: string;
+  provider: string;
+  profile: string;
+  model: string;
+  prompt: string;
+  data_classes: DataClass[];
+  allowed_tools: ActionTool[];
+  temperature: number | null;
+  max_tokens: number;
+  max_steps: number;
+  max_total_tokens: number;
+  status: AgentStatus;
+  steps: number;
+  tokens_used: number;
+  usage_unknown: boolean;
+  messages: AgentMessage[];
+  action_ids: string[];
+  last_action_id: string | null;
+  last_tool_call_id: string | null;
+  last_assistant_text: string;
+  error_type: string;
+  error_detail: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentLoopView extends AgentLoop {
+  last_action: ActionView | null;
+}
+
+export interface AgentLoopCreateInput {
+  provider: string;
+  profile: string;
+  model: string;
+  prompt: string;
+  data_classes: DataClass[];
+  temperature: number | null;
+  max_tokens: number;
+  max_steps: number;
+  max_total_tokens: number;
+}
+
 export interface Credential {
   provider: string;
   profile: string;

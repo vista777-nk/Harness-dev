@@ -762,16 +762,167 @@ p {
   accent-color: var(--accent);
 }
 
-/* ---------- local actions ---------- */
+/* ---------- agent loop and local actions ---------- */
 
-.action-panel {
+.execution-panel {
   flex-shrink: 0;
-  max-height: 42vh;
+  max-height: 46vh;
   margin-top: 12px;
   padding-top: 12px;
   padding-right: 4px;
   overflow-y: auto;
   border-top: 1px solid var(--line);
+}
+
+.agent-panel {
+  margin-bottom: 14px;
+}
+
+.agent-form {
+  margin-top: 8px;
+}
+
+.agent-form .field-row:last-of-type {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.agent-state {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.agent-state-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.agent-subhead {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.badge.agent-requesting,
+.badge.agent-waiting_action {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.badge.agent-completed {
+  background: #dcefe2;
+  color: #1f6a3c;
+}
+
+.badge.agent-failed,
+.badge.agent-cancelled {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.badge.agent-limit_reached,
+.badge.agent-interrupted {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.agent-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-message {
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  border-radius: 0 6px 6px 0;
+  background: #f7f5ee;
+  font-size: 13px;
+}
+
+.agent-message-user {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.agent-message-assistant {
+  border-left-color: #b9a26a;
+}
+
+.agent-message-tool {
+  border-left-color: #7a8b9a;
+  background: #eef1f3;
+}
+
+.agent-message p {
+  margin-top: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-role {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.agent-tool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-tool-id {
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-tool-proposal {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.agent-next {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.agent-actions {
+  margin-top: 6px;
+}
+
+.agent-cancel {
+  margin-top: 10px;
+}
+
+.agent-cancel input {
+  max-width: 420px;
+}
+
+.action-panel {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.execution-panel .agent-panel + .action-panel {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 
 .action-form {

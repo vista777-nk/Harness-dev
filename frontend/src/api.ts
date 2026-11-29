@@ -1,6 +1,8 @@
 import type {
   ActionCreateInput,
   ActionView,
+  AgentLoopCreateInput,
+  AgentLoopView,
   Checkpoint,
   CheckpointCreateInput,
   Credential,
@@ -179,6 +181,29 @@ export const api = {
     request<ActionView>(
       `/api/actions/${encodeURIComponent(actionId)}/execute`,
       { method: "POST" },
+    ),
+
+  getAgent: (runId: string) =>
+    request<AgentLoopView | null>(
+      `/api/runs/${encodeURIComponent(runId)}/agent`,
+    ),
+
+  startAgent: (runId: string, input: AgentLoopCreateInput) =>
+    request<AgentLoopView>(
+      `/api/runs/${encodeURIComponent(runId)}/agent/start`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  continueAgent: (runId: string) =>
+    request<AgentLoopView>(
+      `/api/runs/${encodeURIComponent(runId)}/agent/continue`,
+      { method: "POST" },
+    ),
+
+  cancelAgent: (runId: string, note: string) =>
+    request<AgentLoopView>(
+      `/api/runs/${encodeURIComponent(runId)}/agent/cancel`,
+      { method: "POST", body: JSON.stringify({ note }) },
     ),
 
   listCredentials: () => request<Credential[]>("/api/credentials"),

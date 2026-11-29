@@ -29,6 +29,7 @@ from .actions import (
     ActionStore,
     list_tool_infos,
 )
+from .agent import AgentError, AgentRuntime, AgentStore
 from .artifacts import ArtifactError, ArtifactStore
 from .config import SESSION_COOKIE, Settings
 from .credentials import (
@@ -47,6 +48,9 @@ from .models import (
     ActionCancel,
     ActionCreate,
     ActionView,
+    AgentCancel,
+    AgentLoopCreate,
+    AgentLoopView,
     Artifact,
     ArtifactIn,
     Checkpoint,
@@ -113,6 +117,10 @@ def _action_http_error(exc: ActionError) -> HTTPException:
     return HTTPException(status_code=exc.http_status, detail=exc.message)
 
 
+def _agent_http_error(exc: AgentError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail=exc.message)
+
+
 def create_app(
     settings: Settings,
     *,
@@ -147,6 +155,15 @@ def create_app(
         artifacts,
         settings.policies_path,
     )
+    agent_store = AgentStore(settings.db_path)
+    agent_runtime = AgentRuntime(
+        store,
+        agent_store,
+        event_log,
+        project_registry,
+        action_runtime,
+        model_gateway,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -155,6 +172,7 @@ def create_app(
         # its process from here; the user must verify external state explicitly.
         app.state.recovered_run_ids = recover_interrupted_runs(store, event_log)
         app.state.recovered_action_ids = action_runtime.recover()
+        app.state.recovered_agent_ids = agent_runtime.recover()
         if settings.open_browser:
             url = f"{settings.base_url}/bootstrap?token={quote(settings.token)}"
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
@@ -175,8 +193,11 @@ def create_app(
     app.state.projects = project_registry
     app.state.action_store = action_store
     app.state.action_runtime = action_runtime
+    app.state.agent_store = agent_store
+    app.state.agent_runtime = agent_runtime
     app.state.recovered_run_ids = []
     app.state.recovered_action_ids = []
+    app.state.recovered_agent_ids = []
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -638,6 +659,52 @@ def create_app(
             return action_runtime.execute(action_id)
         except ActionError as exc:
             raise _action_http_error(exc) from exc
+
+    @app.get(
+        "/api/runs/{run_id}/agent",
+        response_model=AgentLoopView | None,
+        dependencies=[Depends(require_session)],
+    )
+    def get_agent(run_id: str) -> AgentLoopView | None:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return agent_runtime.latest(run_id)
+
+    @app.post(
+        "/api/runs/{run_id}/agent/start",
+        response_model=AgentLoopView,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def start_agent(run_id: str, data: AgentLoopCreate) -> AgentLoopView:
+        try:
+            return agent_runtime.start(run_id, data)
+        except AgentError as exc:
+            raise _agent_http_error(exc) from exc
+        except ModelAdapterError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
+
+    @app.post(
+        "/api/runs/{run_id}/agent/continue",
+        response_model=AgentLoopView,
+        dependencies=[Depends(require_session)],
+    )
+    def continue_agent(run_id: str) -> AgentLoopView:
+        try:
+            return agent_runtime.continue_loop(run_id)
+        except AgentError as exc:
+            raise _agent_http_error(exc) from exc
+
+    @app.post(
+        "/api/runs/{run_id}/agent/cancel",
+        response_model=AgentLoopView,
+        dependencies=[Depends(require_session)],
+    )
+    def cancel_agent(run_id: str, data: AgentCancel) -> AgentLoopView:
+        try:
+            return agent_runtime.cancel(run_id, data)
+        except AgentError as exc:
+            raise _agent_http_error(exc) from exc
 
     web_dir = Path(__file__).parent / "web"
     if web_dir.is_dir():

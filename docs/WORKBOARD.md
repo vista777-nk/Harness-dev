@@ -28,8 +28,8 @@
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Deferred（等本机动作协议稳定） | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
-| T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Review（2026-11-29；API、重启与 UI 验收完成，等待用户复核） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
-| T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | 待认领 | Proposed（依赖 T-010） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | — |
+| T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
+| T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Review（实现与验收完成，待用户复核；未提交） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
 
 ## 3. T-000 验证记录
 
@@ -351,8 +351,69 @@
 - 未验证 / 限制：无沙箱、无网络隔离、无命令级资源限制；超时/取消只终止直接子进程，
   孙进程可能存活；强制杀死后台后不探活、不接管；输出与环境不做密钥内容扫描；
   文件读写工具、进程树终止、多命令会话、Ubuntu 均未实现或未验证。
-- 状态：`Review`，等待用户复核本记录与 TDR-010；代码、测试、构建产物与文档仍在
-  工作区，未提交、未推送。
+- 状态：`Done`（2026-11-29 用户验收）；源码、测试、构建产物与文档由用户手动提交为
+  `6922979`。
+
+### 3.9 T-011 验证记录（2026-11-29）
+
+- 范围：Agent 循环 v0。模型只使用 OpenAI 兼容 `tools` / `tool_calls` 提议至多一个
+  `run_command`；Harness 校验后创建普通待批准动作，循环不批准、不执行；用户批准并
+  执行后，手动「继续循环」把有界结果回填给模型；步数与 token 有上限；失败不自动
+  重试、不自动回退模型。**不是自主 Agent**：没有自动继续、多工具、并行工具或
+  文件读写工具。
+- 实现：`src/harness/agent.py`（循环存储于 SQLite `agent_loops`、transcript、
+  工具白名单校验、动作创建、有界结果回填、步数/token 上限、取消、重启中断、
+  `agent.*` 事件）；`app.py` 增加 `GET /api/runs/{id}/agent`、
+  `POST /api/runs/{id}/agent`、`/agent/continue`、`/agent/cancel`；
+  `llm.py` 增加原生 `tools` / `tool_calls` 与 `complete` 入口（`chat` 兼容保留）；
+  `models.py` 增加循环模型与预算约束；前端新增 `AgentPanel` 与 `RunDetail`
+  接线，`App.tsx` 在 SSE `agent.*` 时刷新循环；`AgentPanel` 与 `ActionPanel`
+  共用 46vh 滚动容器。
+- 安全边界：每步发送前都经过 `CloudEgressGate`；首步类别为 `prompt`，transcript
+  含工具结果后自动追加 `logs` + `metadata`；出机拒绝转 `failed` 且不读密钥、
+  不发请求。事件只记录模型、参数、usage、延迟、request id、消息/工具数与状态；
+  不记录提示词、回复正文、工具参数或工具输出。工具结果只回填 stdout/stderr 前
+  2 KiB 与元数据，完整输出仍保存在内容寻址产物。循环 transcript 存本机 SQLite，
+  含提示词与有界输出，不进入事件日志。
+- 自动化：Python **120 passed**（新增 `tests/test_agent.py`；覆盖非运行任务、
+  未登记项目、未启用工具、未知 provider、工具参数校验、多工具拒绝、出机类别
+  变化、动作终态前继续 409、步数/token 上限、重启中断、取消不改动作）；
+  Ruff **All checks passed**；mypy strict **no issues in 19 source files**；
+  前端 Vitest **27 passed**（8 文件，新增 AgentPanel 7 项）；`npm run build`
+  通过（46 modules，JS 279.25 kB / CSS 17.03 kB）。
+- 真实 API 验收（临时 home `data/t011-live/home`，端口 4282，后台 pid 167496）：
+  run `3a7c17d6d66c4f8f81b5ca9f98ac0b58`，项目 `t011-live`，策略仅允许
+  `deepseek-flash` 与 `prompt`/`metadata`/`logs`。真实模型 `deepseek-flash`
+  提议 `python -c print(open('marker.txt').read().strip())`；动作
+  `d2dd31a4e1bd465f9a66ee7f5c374504` 先为 `pending_approval`，未批准前无新进程；
+  批准后执行 `succeeded`（exit 0、36 ms、stdout 14 字节 `T011-TOOL-OK`）。
+  继续后第 2 步数据类别变为 `["prompt","logs","metadata"]`，模型返回中文总结，
+  循环 `completed`（2 步、1969 tokens）。事件 19 条：`agent.started` →
+  `agent.step_requested` → `model.requested` → `model.responded` →
+  `agent.step_responded` → `action.requested` → `agent.tool_proposed` →
+  `agent.waiting_action` → `action.approved` → `action.started` →
+  `action.succeeded` → `agent.continued` → 第 2 步 → `agent.completed`。
+  以提示词、工具输出与模型回复原文扫描事件日志，**0 命中**。证据
+  `data/evidence/t011-live-2026-11-29.json`（仓库忽略）。
+- UI 验收（应用内浏览器）：打开 `/?run=3a7c17d6d66c4f8f81b5ca9f98ac0b58`，
+  Agent 面板展示已完成的循环、transcript、工具结果与动作；随后在 UI 启动第二轮
+  循环：填写 `deepseek-flash` 与提示词 → 「开始新循环」→ 等待动作、动作待批准 →
+  在动作面板填写审批说明并「批准」→「执行」（pid 170672、exit 0、40 ms、
+  stdout 14 字节）→「继续循环」→ 循环已完成（2 步、2187/10000 tokens），中文
+  总结显示在页面。事件 20–27 覆盖第二轮完整序列，数据类别同上。当前页面会话
+  控制台 **0 error / 0 warn**。截图 `data/evidence/t011-ui-agent.png`、
+  `t011-ui-tool-result.png`、`t011-ui-summary.png`、`t011-ui-second-loop.png`；
+  AX 记录 `data/evidence/t011-ui-2026-11-29.txt`（仓库忽略）。验收后已终止
+  pid 167496，端口 428x 无 LISTENING；临时浏览器标签已关闭。
+- 证据：`data/evidence/t011-live-2026-11-29.json`、`t011-ui-2026-11-29.txt`
+  与上述截图；`data/t011-live/home`（含 `projects.json`、`policies.toml`、
+  SQLite、事件与产物；仓库忽略）。
+- 未验证 / 限制：无自动继续、自动执行、多工具、并行工具、流式、文件读写工具、
+  循环分支/回滚、成本控制与限流；token 上限依赖供应商返回 usage，未知时只按
+  步数限制；transcript 无保留策略与内容扫描；循环只能在 `running` 任务上启动；
+  Ubuntu、OpenAI 真实工具调用未验证。
+- 设计记录：`docs/decisions/TDR-011-agent-loop.md`，状态 `Review`，待用户复核。
+- 状态：`Review`（2026-11-29 实现与证据完成，待用户验收；未提交）。
 
 ## 4. 已确认与待用户决策
 
@@ -362,24 +423,24 @@ T-000/T-001/T-002/T-003/T-004/T-005/T-009 验收通过；T-005 记录由用户�
 `378d120`；TDR-004 随 T-004 一并接受，TDR-005 随 T-003 一并接受。验收用真实
 DeepSeek key 经用户确认保留（Windows Credential Manager，`Harness-dev`）。
 
-T-006 已由用户同意关闭（记录提交 `8a8a711`）。T-010 本机动作运行时 v0 已完成
-API、强杀重启与应用内浏览器验收，状态 `Review`；TDR-010 状态 `Review`，等待用户
-复核与验收。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 110 / 20
-不一致；修改该契约需用户明确批准。
+T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作运行时 v0 已由用户
+验收并提交为 `6922979`；TDR-010 转为 `Accepted`。T-011 Agent 循环 v0 已实现并
+完成自动化、真实 API 与应用内浏览器验收，现为 `Review`；TDR-011 待用户复核。
+`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 120 / 27 不一致；
+修改该契约需用户明确批准。
 
 待用户决定或授权的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-010 代码、测试、构建产物与文档仍在工作区；是否验收、是否提交、由谁提交。
-5. 是否批准把 `AGENTS.md` §6 测试基线更新为 110 passed（前端 20 passed）。
+4. 是否批准把 `AGENTS.md` §6 测试基线更新为 120 passed（前端 27 passed）。
 
 ## 5. 下一步建议
 
-- T-010 已完成本机 API、强杀重启与 UI 验收，证据见第 3.8 节；请用户复核 TDR-010
-  后决定验收与提交。
-- 验收后按既定顺序转 T-011（Agent 循环 v0：模型只在白名单内提议工具调用，
-  Harness 负责审批、执行与步数/token 上限）；T-007 继续等动作协议稳定后再做。
-- 验收 B（BITONE 数据边界）、Ubuntu / Secret Service、OpenAI 真实调用、流式与
-  文件读写工具仍未验证。
+- 等待用户复核 T-011 与 TDR-011；若通过，下一步做验收 B（BITONE 数据边界），
+  再评估 T-007 与 Ubuntu 验证的先后。
+- 仍未验证：验收 B、T-007 stdio MCP、Windows 桌面 `.exe` 打包、Ubuntu /
+  Secret Service、OpenAI 真实调用与工具调用、流式、文件读写工具。
+- T-011 明确不做自动继续或自动执行；未来若需要，必须新立 TDR 定义权限、审计与
+  停止条件。

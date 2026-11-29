@@ -13,6 +13,8 @@ import { mergeEvent } from "./lib/events";
 import type {
   ActionCreateInput,
   ActionView,
+  AgentLoopCreateInput,
+  AgentLoopView,
   CheckpointCreateInput,
   Credential,
   CredentialSaveInput,
@@ -96,6 +98,10 @@ export default function App() {
   const [actionsLoading, setActionsLoading] = useState(false);
   const [actionsError, setActionsError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [agentLoop, setAgentLoop] = useState<AgentLoopView | null>(null);
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentBusy, setAgentBusy] = useState(false);
   const sourceRef = useRef<EventSource | null>(null);
 
   const reportError = useCallback((error: unknown) => {
@@ -194,6 +200,24 @@ export default function App() {
     [reportError],
   );
 
+  const loadAgent = useCallback(
+    async (runId: string) => {
+      setAgentLoading(true);
+      try {
+        setAgentLoop(await api.getAgent(runId));
+        setAgentError(null);
+      } catch (error) {
+        setAgentError(error instanceof Error ? error.message : String(error));
+        if (error instanceof ApiError && error.status === 401) {
+          reportError(error);
+        }
+      } finally {
+        setAgentLoading(false);
+      }
+    },
+    [reportError],
+  );
+
   useEffect(() => {
     void loadHealth();
     void loadRuns();
@@ -209,10 +233,14 @@ export default function App() {
       setActions([]);
       setActionsError(null);
       setActionsLoading(false);
+      setAgentLoop(null);
+      setAgentError(null);
+      setAgentLoading(false);
       return;
     }
     void loadActions(selectedId);
-  }, [selectedId, loadActions, reloadToken]);
+    void loadAgent(selectedId);
+  }, [selectedId, loadActions, loadAgent, reloadToken]);
 
   useEffect(() => {
     // Keep the selected run in the URL so a reopened tab can attach by ID.
@@ -288,6 +316,9 @@ export default function App() {
             if (event.type.startsWith("action.")) {
               void loadActions(event.run_id);
             }
+            if (event.type.startsWith("agent.")) {
+              void loadAgent(event.run_id);
+            }
           } catch (error) {
             console.error("无法解析 SSE 事件", error);
           }
@@ -315,7 +346,7 @@ export default function App() {
       sourceRef.current?.close();
       sourceRef.current = null;
     };
-  }, [selectedId, reportError, reloadToken, loadActions]);
+  }, [selectedId, reportError, reloadToken, loadActions, loadAgent]);
 
   async function createRun(input: RunCreateInput): Promise<boolean> {
     setBusy(true);
@@ -453,6 +484,42 @@ export default function App() {
 
   async function executeAction(actionId: string): Promise<boolean> {
     return runActionMutation(() => api.executeAction(actionId));
+  }
+
+  async function runAgentMutation(
+    mutation: () => Promise<AgentLoopView>,
+  ): Promise<boolean> {
+    if (!current) return false;
+    setAgentBusy(true);
+    try {
+      setAgentLoop(await mutation());
+      setAgentError(null);
+      await loadActions(current.id);
+      return true;
+    } catch (error) {
+      setAgentError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      return false;
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
+  async function startAgent(input: AgentLoopCreateInput): Promise<boolean> {
+    if (!current) return false;
+    return runAgentMutation(() => api.startAgent(current.id, input));
+  }
+
+  async function continueAgent(): Promise<boolean> {
+    if (!current) return false;
+    return runAgentMutation(() => api.continueAgent(current.id));
+  }
+
+  async function cancelAgent(note: string): Promise<boolean> {
+    if (!current) return false;
+    return runAgentMutation(() => api.cancelAgent(current.id, note));
   }
 
   async function saveCredential(input: CredentialSaveInput): Promise<boolean> {
@@ -622,6 +689,14 @@ export default function App() {
               onCancelAction={cancelAction}
               onExecuteAction={executeAction}
               onRefreshActions={() => void loadActions(current.id)}
+              agentLoop={agentLoop}
+              agentLoading={agentLoading}
+              agentError={agentError}
+              agentBusy={agentBusy}
+              onStartAgent={startAgent}
+              onContinueAgent={continueAgent}
+              onCancelAgent={cancelAgent}
+              onRefreshAgent={() => void loadAgent(current.id)}
             />
           ) : (
             <div className="center-state">

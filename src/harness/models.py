@@ -459,3 +459,128 @@ class ModelChatResult(BaseModel):
     latency_ms: int
     data_classes: list[DataClass]
     policy_fingerprint: str
+
+
+AgentStatus = Literal[
+    "requesting",
+    "waiting_action",
+    "completed",
+    "failed",
+    "limit_reached",
+    "cancelled",
+    "interrupted",
+]
+AGENT_ACTIVE_STATUSES: frozenset[AgentStatus] = frozenset(
+    {"requesting", "waiting_action"}
+)
+AGENT_TERMINAL_STATUSES: frozenset[AgentStatus] = frozenset(
+    {"completed", "failed", "limit_reached", "cancelled", "interrupted"}
+)
+
+
+class AgentToolCall(BaseModel):
+    """One provider-native tool call kept in the local loop transcript."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=100)
+    arguments: str = Field(max_length=8000)
+
+
+class AgentMessage(BaseModel):
+    """One transcript message. Contents stay in SQLite, never in events."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    tool_calls: list[AgentToolCall] = Field(default_factory=list)
+    tool_call_id: str | None = Field(default=None, max_length=100)
+
+
+class AgentLoopCreate(BaseModel):
+    """Start one model loop scoped to a registered project."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    profile: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    model: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=20_000)
+    data_classes: list[DataClass] = Field(
+        default_factory=_default_data_classes,
+        max_length=8,
+    )
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=1024, ge=1, le=8192)
+    max_steps: int = Field(default=6, ge=1, le=12)
+    max_total_tokens: int = Field(default=20_000, ge=1, le=200_000)
+
+    @field_validator("prompt")
+    @classmethod
+    def _clean_agent_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("prompt must not be blank")
+        if "\x00" in value:
+            raise ValueError("prompt must not contain NUL")
+        return value
+
+
+class AgentCancel(BaseModel):
+    """Stop one waiting loop without touching its proposed action."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def _clean_agent_cancel_note(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("cancel note must not be blank")
+        if "\x00" in value:
+            raise ValueError("cancel note must not contain NUL")
+        return value
+
+
+class AgentLoop(BaseModel):
+    """Persisted loop state and transcript; the event log holds metadata only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    run_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    project_name: str
+    provider: str
+    profile: str
+    model: str
+    prompt: str
+    data_classes: list[DataClass]
+    allowed_tools: list[ActionTool]
+    temperature: float | None
+    max_tokens: int
+    max_steps: int
+    max_total_tokens: int
+    status: AgentStatus
+    steps: int = 0
+    tokens_used: int = 0
+    usage_unknown: bool = False
+    messages: list[AgentMessage] = Field(default_factory=list)
+    action_ids: list[str] = Field(default_factory=list)
+    last_action_id: str | None = None
+    last_tool_call_id: str | None = None
+    last_assistant_text: str = ""
+    error_type: str = ""
+    error_detail: str = ""
+    created_at: str
+    updated_at: str
+
+
+class AgentLoopView(AgentLoop):
+    """Loop state plus the most recent action, if it still exists."""
+
+    last_action: ActionView | None = None

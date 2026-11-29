@@ -6,19 +6,21 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0.2 + M1 前置 + 本机动作 v0**。已有 Python CLI 启动器、React +
-TypeScript Web UI、Windows Credential Manager 凭证存储、项目级数据出机策略与审计、
-DeepSeek / OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，OpenAI 未真测）、
-长任务检查点与显式恢复（T-006 已用户验收关闭），以及本机动作运行时 v0（项目根
-登记、`run_command` 白名单、逐次审批与单独执行、输出产物、重启中断；T-010 本机
-API、强杀重启与 UI 验收通过，待用户验收）；尚未实现 Agent 循环、文件读写工具、
-分层记忆、沙箱/网络隔离和桌面 `.exe` 启动器。
+当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0**。已有 Python CLI
+启动器、React + TypeScript Web UI、Windows Credential Manager 凭证存储、项目级
+数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，
+OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收关闭）、本机动作运行时
+v0（项目根登记、`run_command` 白名单、逐次审批与单独执行、输出产物、重启中断；
+T-010 已由用户验收，提交 `6922979`），以及 Agent 循环 v0（模型只能提议
+`run_command`，Harness 校验后创建待批准动作，人工批准执行后再手动继续；T-011
+实现与验收完成，现处 Review）；尚未实现自动继续、自动执行、文件读写工具、分层
+记忆、沙箱/网络隔离和桌面 `.exe` 启动器。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
 执行；T-010 起 Harness 已能按审批执行 `run_command`，但仍不是沙箱。T-006 已实现
 后台重启后的 `interrupted` 检测、检查点、显式核实恢复与按任务 ID 接回，并已由
-用户验收关闭（`8a8a711`）。T-010 实现与本机验收完成，等待用户复核。
+用户验收关闭（`8a8a711`）。T-010 已由用户验收并提交为 `6922979`。
 
 ## 当前可用
 
@@ -50,6 +52,11 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   stdout/stderr 保存为内容寻址产物；超时/取消只终止直接子进程；后台重启把残留
   运行中动作标为“中断”，不探活、不重放。**不是沙箱**：命令以当前 Windows 用户
   权限运行，可读写项目根以外的文件并自行联网，详见下文边界。
+- Agent 循环 v0：按 OpenAI 兼容 `tools` / `tool_calls` 让模型在项目白名单内
+  至多提议一个 `run_command`；提议只创建待批准动作，批准与执行仍分开；动作终态后
+  手动「继续循环」，把 stdout/stderr 前 2 KiB 与元数据回填给模型；步数、单次
+  token 与总 token 有上限；每步发送前都经过数据出机策略；失败不自动重试；
+  后台重启把请求中的循环标为“中断”，不重放该步。
 
 ## 快速开始
 
@@ -137,6 +144,26 @@ v0 的边界：**不是沙箱**。命令以当前 Windows 用户权限运行，�
 与环境不做密钥扫描；无文件读写工具、无网络/资源隔离。项目根只约束 cwd 与相对
 可执行文件解析，不能阻止命令访问其他路径。
 
+## Agent 循环（v0）
+
+任务处于“运行中”且项目已登记并启用 `run_command` 时，可在任务详情的「AGENT 循环」
+面板启动循环：填写 provider、profile、模型、提示词、最大步数、总 token 上限与
+单次 `max_tokens`。模型每步最多提议一个 `run_command`；Harness 校验工具名、参数、
+cwd 与项目根后，创建普通的“待批准”动作，**不会批准或执行**。到「本机动作」面板
+填写审批说明并批准、再单独执行；动作结束后回「AGENT 循环」点「继续循环」，把
+退出码、耗时、截断标志与 stdout/stderr 前 2 KiB 回填给模型。模型返回纯文本即完成。
+
+循环状态为 `requesting`、`waiting_action`、`completed`、`failed`、
+`limit_reached`、`cancelled` 或 `interrupted`。每步发送前都经过项目数据出机策略：
+首步只有 `prompt`，出现工具结果后自动追加 `logs` 与 `metadata`。事件只记录模型、
+参数、usage、延迟、request id、消息/工具数与状态，不记录提示词、回复正文、工具
+参数或工具输出；完整输出仍在内容寻址产物里。transcript 保存在本机 SQLite，包含
+提示词与有界工具输出，不进入事件日志。
+
+v0 是**人工逐步推进**，不是自主 Agent：没有自动继续、自动执行、多工具/并行工具、
+文件读写工具、流式或成本控制；token 上限依赖供应商返回 usage，未知时只按步数
+限制；同一任务同一时刻只允许一个活动循环。T-011 现处 Review，等待用户复核。
+
 ## 前端开发
 
 修改 UI 时使用 `frontend/`（Node 20.19+）：
@@ -163,10 +190,10 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **110 passed**；前端 **20 passed**；Ruff 全绿；mypy strict
-无问题（18 个源文件）；构建 45 modules（JS 269.45 kB / CSS 15.10 kB）。真实进程、
+2026-11-29 基线：Python **120 passed**；前端 **27 passed**；Ruff 全绿；mypy strict
+无问题（19 个源文件）；构建 46 modules（JS 279.25 kB / CSS 17.03 kB）。真实进程、
 启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、真实
-DeepSeek 调用、T-006 检查点/恢复与 T-010 本机动作证据见
+DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作与 T-011 Agent 循环证据见
 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
@@ -184,6 +211,7 @@ Python 后台（FastAPI，127.0.0.1）
    ├── 数据出机策略（本机 TOML，默认拒绝；发送前检查 + 审计）
    ├── 模型适配（DeepSeek / OpenAI 兼容；策略前置；事件仅元数据）
    ├── 项目与动作（项目根、`run_command` 白名单、逐次审批、执行与输出产物）
+   ├── Agent 循环（模型只提议；待批准动作；有界结果回填；步数/token 上限）
    └── SSE ──► 系统浏览器 Web UI
 ```
 
@@ -196,6 +224,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-005 模型适配器与真实调用边界](docs/decisions/TDR-005-model-adapter.md)
 - [TDR-006 长任务检查点与恢复语义](docs/decisions/TDR-006-checkpoint-recovery.md)
 - [TDR-010 本机动作运行时 v0](docs/decisions/TDR-010-local-action-runtime.md)
+- [TDR-011 Agent 循环 v0](docs/decisions/TDR-011-agent-loop.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

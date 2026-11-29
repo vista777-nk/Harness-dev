@@ -6,6 +6,39 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-011 Agent 循环 v0：`src/harness/agent.py` 使用 OpenAI 兼容
+  `tools` / `tool_calls`，模型每步至多提议一个 `run_command`；Harness 校验项目
+  白名单与参数后创建普通 `pending_approval` 动作，循环本身不批准、不执行。
+  用户批准并执行后，手动「继续循环」把 stdout/stderr 前 2 KiB、退出码、耗时、
+  截断标志与错误说明回填给模型；步数 1–12、单次 1–8192 tokens、总 token
+  1–200000，失败不自动重试、不自动回退模型。
+- 新增循环存储与 API：SQLite `agent_loops` 保存循环与 transcript；
+  `GET /api/runs/{id}/agent`、`POST /api/runs/{id}/agent`、
+  `/agent/continue`、`/agent/cancel`；同一任务只允许一个活动循环。
+- 新增 `agent.*` 事件：started、step_requested、step_responded、tool_proposed、
+  waiting_action、continued、completed、failed、limit_reached、cancelled、
+  interrupted，仅记录模型、参数、usage、延迟、request id、消息/工具数与状态，
+  不记录提示词、回复正文、工具参数或工具输出。
+- 出机策略接入每一步：首步类别为 `prompt`，transcript 含工具结果后自动追加
+  `logs` + `metadata`；拒绝转 `failed`，不读密钥、不发请求。
+- 后台重启把残留 `requesting` 循环标为 `interrupted` 并写事件，不重放该步。
+- 新增 React「AGENT 循环」面板：启动表单（provider/profile/model/prompt/
+  max_steps/max_total_tokens/max_tokens）、状态与预算、transcript、工具结果、
+  继续与必填说明的取消；`RunDetail` 接线，SSE `agent.*` 触发刷新；与「本机动作」
+  共用一个最大 46vh 的滚动容器。
+- 新增 10 个 Python Agent 测试与 7 个 AgentPanel 测试；Python 总数
+  **120 passed**，前端 **27 passed**（8 文件）；mypy **19 source files**；
+  构建 46 modules（JS 279.25 kB / CSS 17.03 kB）。
+- Windows 真实验收（2026-11-29）：`deepseek-flash` 在 run `3a7c17d6…` 提议
+  `python -c print(open('marker.txt').read().strip())`；动作先待批准，未批准前
+  无新进程；批准后执行 exit 0、36 ms、stdout 14 字节 `T011-TOOL-OK`；继续后
+  第 2 步类别为 `["prompt","logs","metadata"]`，循环完成（2 步、1969 tokens）。
+  应用内浏览器又完成一轮完整 UI 循环（2 步、2187/10000 tokens），控制台
+  0 error/warn。证据 `data/evidence/t011-live-2026-11-29.json`、
+  `data/evidence/t011-ui-*.png`、`data/evidence/t011-ui-2026-11-29.txt`
+  （仓库忽略）。
+- 新增 `docs/decisions/TDR-011-agent-loop.md`：Agent 循环 v0 的状态、预算、审批
+  分离、有界回填、出机与重启语义；状态 `Review`，待用户复核。
 - 建立 M0 本机纵切：FastAPI 回环后台、bootstrap 会话、任务登记、状态流转、
   JSONL 事件日志、SSE、SQLite 索引与 SHA-256 内容寻址产物。
 - 建立治理基线：`AGENTS.md`、`docs/COLLABORATION.md`、`docs/STATUS.md`、
@@ -161,14 +194,20 @@ All notable changes to Harness are documented in this file.
 - T-010 前端构建产物更新为 45 modules（JS 269.45 kB / CSS 15.10 kB）；新增项目
   面板与本机动作面板，SSE `action.*` 事件触发动作刷新；`Settings` 增加
   `projects_path`，`create_app` 挂载项目注册表与动作运行时。
+- `llm.py` 增加 OpenAI 兼容 `tools` / `tool_calls` 与 `complete` 入口；
+  `ModelGateway.chat` 保留并委托 `complete`，原有单轮调用行为不变。
+- `create_app` 挂载 Agent 循环运行时；T-011 前端构建产物更新为 46 modules
+  （JS 279.25 kB / CSS 17.03 kB），新增 Agent 面板并调整动作面板容器。
+- `AGENTS.md` §6 仍为 87 passed（前端 11 passed），当前实际为 120 / 27；
+  更新该契约需用户批准。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
 - TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 于 2026-11-29
   通过用户验收，TDR-005 转为 Accepted；T-005 记录由用户提交为 `378d120`。
   验收用真实 DeepSeek key 经用户确认保留在 Windows Credential Manager
-  （`Harness-dev`）。T-006 已由用户验收关闭并提交为 `8a8a711`。T-010 代码、
-  测试、构建产物与文档仍在工作区；`AGENTS.md` §6 仍为 87 passed（前端
-  11 passed），更新基线需用户批准。
+  （`Harness-dev`）。T-006 已由用户验收关闭并提交为 `8a8a711`。T-010 已由用户
+  验收并提交为 `6922979`，TDR-010 转为 Accepted；`AGENTS.md` §6 仍为 87 passed
+  （前端 11 passed），更新基线需用户批准。
 
 ### Fixed
 
@@ -218,8 +257,13 @@ All notable changes to Harness are documented in this file.
   文件并自行联网；无网络/资源隔离；超时/取消只终止直接子进程，孙进程可能存活；
   强制杀死后台后不探活、不接管；argv 密钥检查只是形态启发，输出与环境不扫描；
   无自动重试、文件读写工具或 Agent 工具循环。
-- T-010 动作运行时、前端面板、构建产物与 TDR-010 仍在工作区，等待用户复核与验收；
-  验收临时数据在 `data/t010-live`（仓库忽略）。
-- `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 110 / 20；
+- T-010 动作运行时已由用户验收并提交为 `6922979`；验收临时数据在
+  `data/t010-live`（仓库忽略）。
+- T-011 Agent 循环仍是人工逐步推进：无自动继续、自动执行、多工具/并行工具与
+  文件读写工具；token 上限依赖供应商 usage，未知时只按步数限制；transcript 存
+  本机 SQLite（含提示词与有界工具输出），无保留策略或内容扫描；同任务只允许
+  一个活动循环；Ubuntu 与 OpenAI 真实工具调用未验证。T-011 现为 `Review`，
+  验收临时数据在 `data/t011-live`（仓库忽略）。
+- `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 120 / 27；
   修改该契约需用户批准。
 - 正式名称与许可证未定。

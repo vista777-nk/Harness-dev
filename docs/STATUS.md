@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004、T-003、T-005、T-006 已用户验收；T-010 本机 API、强杀重启与 UI 验收通过，待用户验收**。
+> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004、T-003、T-005、T-006、T-010 已用户验收；T-011 待用户复核**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -16,7 +16,12 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
 单实例保护），以及长任务检查点与显式恢复（T-006 已由用户验收关闭）。T-010 新增
 **本机动作运行时 v0**：项目根登记、`run_command` 工具白名单、逐次审批与单独执行、
 超时/退出码/stdout/stderr 产物、本地策略预检与后台重启中断；真实 API、强杀重启与
-应用内浏览器验收通过，等待用户复核。**尚未实现 Agent 循环、文件读写工具、分层记忆、
+应用内浏览器验收通过，并已由用户验收（提交 `6922979`）。T-011 新增 **Agent 循环
+v0**：模型只能按 OpenAI 兼容 `tools` 提议至多一个 `run_command`，Harness 校验后
+创建普通待批准动作；用户批准并执行后，手动继续把有界结果回填给模型；步数与 token
+有上限，失败不自动重试；每步发送前都经过数据出机策略。真实 DeepSeek 工具循环、
+两轮 UI 驱动循环与真实动作执行均已验收，T-011 现处 **Review**，等待用户复核。
+**尚未实现自动继续、自动执行、多工具/并行工具、文件读写工具、流式、分层记忆、
 沙箱/网络隔离、进程树终止和桌面 `.exe` 启动器。**
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
@@ -27,11 +32,11 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **110 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **20 passed**（7 文件：事件合并 2、主流程 4、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（45 modules；JS 269.45 kB / CSS 15.10 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 单元与集成测试 | **120 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
+| 前端测试 | Vitest **27 passed**（8 文件：事件合并 2、主流程 4、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（46 modules；JS 279.25 kB / CSS 17.03 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
-| mypy strict | **no issues found in 18 source files** | `.\.venv\Scripts\python.exe -m mypy` |
+| mypy strict | **no issues found in 19 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
@@ -49,8 +54,10 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
 | 本机动作 API（T-010） | Windows 通过；Ubuntu、沙箱隔离未验证 | 临时 home `data/t010-live/home`、端口 4281，后台 pid 141860。项目 `t010-live` 登记 201；未批准执行 **409**；批准后执行 202。冒烟动作 `13d2a455…`：`succeeded`、exit 0、71 ms、stdout 40 字节（sha256 `27a8653e…`）/stderr 18 字节（`10b8f97f…`），下载字节与摘要一致。超时 `timed_out`（2 s，2036 ms，部分 stdout 21 字节）；取消 `cancelled` 且保留取消说明；意外退出 3 → `failed`（error_type=exit_code）；期望退出码 3 → `succeeded`；未配置策略 `unconfigured`；cwd 越界与 argv 密钥形态均 **400**；事件覆盖完整生命周期。证据 `data/evidence/t010-live-2026-11-29.json`、`data/evidence/t010-backend.log`（仓库忽略） |
 | 动作重启中断（T-010） | Windows 通过；不探活、不接管 | 后台 pid 141860 被 `taskkill //F` 终止（health 000，子进程 121536 仍存活）；同一 home 重启后 pid 142852，动作 `0ef92992…` 变为 `interrupted`（error_type=`backend_restart`），事件 seq 27 `run.interrupted`、28 `action.interrupted`；未重放、未接管，随后人工终止 121536。证据 `data/evidence/t010-backend-restart.log` |
 | 动作 UI（T-010） | Windows 通过；应用内浏览器；Ubuntu 未验证 | run `3b85e94ba3184192933269729ee88d9b`：UI 创建任务并运行；项目面板显示 `t010-live`；动作表单提议 `.venv\Scripts\python.exe smoke.py`（cwd `.`、超时 300、期望 0），说明为空时批准/拒绝禁用；填写审批说明后批准 → 已批准 → 执行 → **成功**（53 ms，stdout 40 / stderr 18 字节，预览与产物链接）；事件 #1–#6 经 SSE 实时出现；当前页面会话控制台 0 error/warn。截图 `data/evidence/t010-ui-2026-11-29.png`，记录 `data/evidence/t010-ui-2026-11-29.txt`（仓库忽略） |
+| Agent 循环 API（T-011） | Windows 通过；真实 DeepSeek 工具调用；Ubuntu、OpenAI 工具调用未验证 | 临时 home `data/t011-live/home`、端口 4282，后台 pid 167496；run `3a7c17d6d66c4f8f81b5ca9f98ac0b58`，项目 `t011-live`。`deepseek-flash` 提议 `python -c print(open('marker.txt').read().strip())`，动作 `d2dd31a4…` 先为 `pending_approval`，未批准前无新进程；批准后执行 **succeeded**（exit 0、36 ms、stdout 14 字节 `T011-TOOL-OK`）；继续后第 2 步类别 `["prompt","logs","metadata"]`，模型返回中文总结，循环 **completed**（2 步、1969 tokens）。19 条事件覆盖 started/step/request/action/continued/completed；提示词、工具输出与回复原文在事件日志中 **0 命中**。证据 `data/evidence/t011-live-2026-11-29.json`（仓库忽略） |
+| Agent 循环 UI（T-011） | Windows 通过；应用内浏览器；Ubuntu 未验证 | 同一 run 打开 `/?run=3a7c17d6…`：Agent 面板显示已完成循环、transcript、工具结果与动作。UI 再启动第二轮循环：填 `deepseek-flash` 与提示词 → 开始新循环 → 等待动作/待批准 → 填审批说明并批准 → 执行（pid 170672、exit 0、40 ms、stdout 14 字节）→ 继续 → **已完成**（2 步、2187/10000 tokens），中文总结显示；事件 20–27 覆盖完整序列；控制台 **0 error / 0 warn**。截图 `data/evidence/t011-ui-agent.png`、`t011-ui-tool-result.png`、`t011-ui-summary.png`、`t011-ui-second-loop.png`；AX 记录 `data/evidence/t011-ui-2026-11-29.txt`（仓库忽略）。验收后已终止 pid 167496，端口 428x 无 LISTENING |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；10 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee` → `5d7c435` → `bca7b17` → `bb0cd16` → `378d120` → `8a8a711`，均由用户手工完成、无 `Agent` trailer；T-006 已作为 `8a8a711` 提交；T-010 源码、测试、构建产物与文档仍在工作区，证据在忽略目录 `data/` | `git status --short --branch`、`git log -5 --oneline`（2026-11-29） |
+| 仓库复检 | `main...origin/main` 同步；11 个提交 `a675fda` → … → `8a8a711` → `6922979`，均由用户手工完成、无 `Agent` trailer；T-010 已作为 `6922979` 提交；T-011 与 T-010 文档更新仍在工作区未提交 | `git status --short --branch`、`git log -3 --oneline`（2026-11-29） |
 
 ## 3. 环境事实（本机）
 
@@ -80,15 +87,15 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
 | 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错；检查点事件严格解析，非法事件显式失败 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **20 项**（7 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **27 项**（8 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
-| 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证 | OpenAI 真实调用未验证；Ubuntu 未验证；无流式、工具、多轮上下文、响应持久化、重试、代理与成本控制 |
-| Agent 循环 / 工具 | ❌ Agent 循环；本机动作 v0 已有 | 仅 `run_command` 工具可经审批执行（T-010）；无模型驱动的工具循环、上下文组装与步数/token 上限 | 无文件读写工具、无工具结果回灌模型、无自动重试；T-011 待做 |
+| 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
+| Agent 循环 / 工具 | ✅ Windows 本机验收完成，待用户复核（T-011 Review） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
 | 数据出机策略 | ✅ Windows 基础 | 本机 `policies.toml`；未配置默认拒绝；`local_only` 禁止云模型；`cloud_allowed` 精确模型与数据类别白名单；发送前 `CloudEgressGate`；允许/拒绝写入 `audit.jsonl`；审计失败按拒绝处理；只读 UI 与检查表单；T-003 真实调用已强制经过同一检查，拒绝时 403 且不读密钥 | 数据类别由调用方声明，无内容扫描；策略文件依赖 OS 用户账户；无逐次发送确认；Ubuntu 未验证 |
 | 跨模型续跑验收 | ✅ 本机验收（T-005） | 同一 run 内记录外部实验命令的计划、失败、换模型分析、同命令修复复跑与续跑摘要；输入哈希、工具版本、事件、审计、产物可追溯 | 命令由验收驱动执行，Harness 不执行命令；无自动恢复/重试；仅本次实验项目；OpenAI/Ubuntu 未验证 |
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
-| 本机动作运行时（T-010） | ✅ Windows 本机验收通过，待用户验收 | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
+| 本机动作运行时（T-010） | ✅ Windows 本机验收通过（用户已验收，`6922979`） | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘 | 自动打开系统浏览器未单独手工验收；无托盘/停止入口；Ubuntu 未验证 |
 | 桌面打包 | ❌ | — | 无 `.exe`、无托盘、无更新；T-008 待做 |
@@ -152,9 +159,11 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
     不探活外部进程、不重放命令、不重试模型、不校验产物哈希；外部状态是人工声明。
     恢复只支持最新检查点，无分支、回滚、删除或保留策略；损坏检查点事件显式失败
     （API 500、UI 提示），尚无隔离/修复工具。Ubuntu 未验证。
-22. **T-010 待验收**：本机动作运行时、前端面板、构建产物与 TDR-010 仍在工作区，
-    等待用户复核与验收；TDR-010 状态 `Review`。验收用临时数据在 `data/t010-live`
-    （仓库忽略），未纳入 Git。
+22. **Agent 循环范围**：T-011 已实现模型提议、人工审批/执行与有界结果回填；仍是
+    人工逐步推进，没有自动继续、自动执行、多工具/并行工具或文件读写工具。token
+    上限依赖供应商返回 usage，未知时只按步数限制；transcript 存本机 SQLite，
+    含提示词与有界工具输出，尚无保留策略或内容扫描；同任务只能有一个活动循环。
+    验收 B（BITONE 数据边界）未开始。
 
 ## 6. 下一步优先级
 
@@ -170,23 +179,24 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
    `deepseek-v4-pro`）。证据见第 2 节与 `WORKBOARD.md` 3.5 节。
 5. M2：T-005 已用户验收（记录提交 `378d120`）；T-006 已用户验收并关闭（记录提交
    `8a8a711`）。
-6. M3：T-010 本机动作运行时 v0 已完成 API、强杀重启与应用内浏览器验收，状态
-   `Review`，等待用户复核 TDR-010 后验收。验收后按既定顺序转 T-011（Agent 循环
-   v0：模型只在白名单内提议，Harness 审批、执行并限制步数/token）；T-007 继续等
-   动作协议稳定；验收 B（BITONE 数据边界）仍未开始。
+6. M3：T-010 本机动作运行时 v0 已由用户验收并提交为 `6922979`。T-011 Agent 循环
+   v0 已实现并完成自动化、真实 DeepSeek API 与应用内浏览器验收，现处 `Review`，
+   等待用户复核；TDR-011 同步为 `Review`。T-007 继续等动作协议稳定；验收 B
+   （BITONE 数据边界）仍未开始。
 
 ## 7. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 凭证方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000、T-001、T-002、T-003、T-004、T-005、T-006、T-009 验收通过；T-005 记录已由
-用户提交为 `378d120`，T-006 记录已提交为 `8a8a711`；TDR-004 随 T-004 一并接受，
-TDR-005 随 T-003 一并接受。验收用真实 DeepSeek key 经用户确认保留在 Windows
-Credential Manager（显示名 `Harness-dev`）。
+T-000、T-001、T-002、T-003、T-004、T-005、T-006、T-009、T-010 验收通过；T-005
+记录已由用户提交为 `378d120`，T-006 为 `8a8a711`，T-010 为 `6922979`；TDR-004
+随 T-004 一并接受，TDR-005 随 T-003 一并接受，TDR-010 随 T-010 一并接受。验收用
+真实 DeepSeek key 经用户确认保留在 Windows Credential Manager（显示名
+`Harness-dev`）。
 
-T-010 本机动作运行时已完成 API、强杀重启与 UI 验收，状态 `Review`；TDR-010 状态
-`Review`，等待用户复核。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与
-当前 110 / 20 不一致，修改该契约需用户明确批准。
+T-010 已由用户验收并提交。T-011 已实现并完成当天验收，现为 `Review`，等待用户
+复核与验收；TDR-011 待复核。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），
+与当前 120 / 27 不一致，修改该契约需用户明确批准。
 
 待用户决策或授权：
 
@@ -194,5 +204,4 @@ T-010 本机动作运行时已完成 API、强杀重启与 UI 验收，状态 `R
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人
    `main` 模式。
-4. T-010 代码、测试、构建产物与文档仍在工作区；是否验收、是否提交、由谁提交。
-5. 是否批准把 `AGENTS.md` §6 测试基线更新为 110 passed（前端 20 passed）。
+4. 是否批准把 `AGENTS.md` §6 测试基线更新为 120 passed（前端 27 passed）。
