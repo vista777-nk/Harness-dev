@@ -21,9 +21,9 @@
 | T-000 | P0 | 治理基线与 M0 走通骨架 | core | Qoder | Done（2026-11-29 用户验收） | `pytest`；`ruff check .`；`mypy`；真实进程冒烟 | 见第 3 节 |
 | T-001 | P0 | 启动器 + 过期 runtime 检测 + 单实例保护 | launcher | Qoder | Done（2026-11-29 用户验收；已手动提交 9d37966） | 杀进程后重启不误接旧端口；双开不产生两个后台 | 见第 3.1 节 |
 | T-002 | P0 | React + TypeScript UI 替换占位页 | ui | Qoder | Done（2026-11-29 用户验收；已手动提交 bade6ee） | 浏览器创建任务并实时看到事件；截图留证 | 见第 3.2 节 |
-| T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | Qoder | Review（2026-11-29 本机实测通过；待用户验收） | 一次真实调用；记录模型标识、参数、用量与错误 | 见第 3.5 节 |
+| T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | Qoder | Done（2026-11-29 用户验收；已手动提交 bb0cd16） | 一次真实调用；记录模型标识、参数、用量与错误 | 见第 3.5 节 |
 | T-004 | P1 | 项目策略文件与数据出机收口 | policy | Qoder | Done（2026-11-29 用户验收；已手动提交 bca7b17） | 禁止出机项目被拦截并写入审计事件 | 见第 3.4 节 |
-| T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | 待认领 | Proposed | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | — |
+| T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | Qoder | Review（2026-11-29 本机实测通过；待用户验收） | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | 见第 3.6 节 |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | 待认领 | Proposed | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | — |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
@@ -202,28 +202,74 @@
   `data/t003-live/data/runs/3fd9af33ee8f4c639e9d04ca6c479b0f/events.jsonl`。
 - 未验证：OpenAI 真实调用、Ubuntu、流式输出、工具调用、多轮上下文、代理支持；
   首次冷连接在本机曾接近 10 秒超时，偶发 502 已保留记录。
-- 状态：`Review`，等待用户验收；尚未提交。TDR-005 同步处于 Review。
+- 状态：`Done`（2026-11-29 用户验收，已手动提交 `bb0cd16`）。TDR-005 同步转为
+  `Accepted`。用户确认保留验收用真实 DeepSeek key（Windows Credential Manager，
+  `Harness-dev`）。
+
+### 3.6 T-005 验证记录（2026-11-29）
+
+- 范围：真实项目 `University studies/机器学习/实验作业2`；只读验证命令
+  `python -m exp.verify_numbers`。外部命令由验收驱动执行，Harness 通过现有
+  run/event/artifact/model API 记录计划、失败、换模型分析、复跑与续跑摘要。
+  本任务**不新增命令执行器、Agent 工具循环或自动重试**，不宣称这些能力。
+- 隔离环境：`data/t005-live`；合成策略仅允许 `deepseek-flash`、
+  `deepseek-v4-pro` 与 `prompt`/`metadata`/`logs`/`metrics`/`artifacts`；
+  政策指纹 `f2d6cccfce22`；未发送代码或截图。
+- run：`6f41db990d32413f8f7fd5546094ba55`，标题“验收 A：实验作业2 跨模型续跑”，
+  最终 `succeeded`；24 条事件、3 条 `egress.allowed` 审计。
+- 顺序：`experiment.plan`（seq 3）记录命令、解释器、工具版本（Python 3.13.18、
+  torch 2.14.1+cpu、numpy 2.4.6、scipy 1.18.1、sklearn 1.9.1、opencv 5.0.0）、
+  数据集 A 4001 文件 / 3,845,518 字节、B 8461 文件 / 259,188,709 字节与 7 个
+  关键输入 SHA-256 → 首次运行用 Harness `.venv` 解释器，退出码 **1**（93 ms，
+  `ModuleNotFoundError: No module named 'numpy'`，seq 7）→ run `failed` →
+  `deepseek-flash` 分析失败（usage 191/256/447，3771 ms，`finish_reason=length`，
+  112 字符，seq 9/10）→ 同一命令仅更换解释器为 `E:\anaconda3\python.exe`，退出码
+  **0**（383 ms，末行“共 37 项，全部一致”，seq 15）→ run `succeeded` →
+  `deepseek-v4-pro` 首次 `max_tokens=1024` 返回空正文（1024 个 completion tokens，
+  `finish_reason=length`，seq 16/17，如实记录）→ 同模型 `max_tokens=4096` 重试
+  返回 255 字符续跑摘要（usage 304/623/927，6519 ms，`finish_reason=stop`，
+  seq 20–22）。
+- 产物：plan、首次 stderr/stdout、复跑 stdout/stderr、运行 manifest 与最终
+  manifest；全部通过 API 下载并按 SHA-256 校验。最终 manifest
+  `t005-run-manifest-final.json` / `d4d1e6d230fa...` 覆盖三次模型调用元数据。
+- 验证：模型事件字段仅元数据，无提示词/回复；回复只保存在
+  `data/evidence/t005-model-replies.md`，未进入事件、SQLite 或产物；以
+  `sk-...`、`Bearer ...`、`Authorization` 模式扫描本地数据、证据与构建产物，
+  **0 命中**；执行前后 7 个关键输入哈希与大小一致，未覆盖实验源码或结果。
+  UI 任务列表显示该 run 为“成功”，凭证面板显示 `****40d2` 与
+  `sha256:7127babb5710`；Browser 面板未打开，未取得运行详情全页截图，未用其他
+  截图替代。
+- 证据：`data/evidence/t005-live-2026-11-29.json`（完整计划、输出、回复、事件、
+  审计、manifest）、`data/evidence/t005-live-2026-11-29.txt`（验收记录）、
+  `data/evidence/t005-model-replies.md`、`data/evidence/t005-verify-2026-11-29.txt`；
+  `data/t005-live/data/audit.jsonl`、
+  `data/t005-live/data/runs/6f41db990d32413f8f7fd5546094ba55/events.jsonl`。
+- 未验证：OpenAI 真实调用、Ubuntu/Secret Service、Harness 命令执行器、流式、
+  工具循环、自动重试与检查点恢复（T-006）；`deepseek-v4-pro` 的推理预算会吞掉
+  `max_tokens`，1024 时正文为空、4096 时可用。
+- 状态：`Review`，等待用户验收；尚未提交。
 
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000/T-001/T-002/T-004/T-009 验收通过；`AGENTS.md` §6 基线已按用户批准更新为
-**57 passed**（前端 **6 passed**）；TDR-004 随 T-004 一并接受。
+T-000/T-001/T-002/T-003/T-004/T-009 验收通过；TDR-004 随 T-004 一并接受，
+TDR-005 随 T-003 一并接受；`AGENTS.md` §6 基线已按用户批准更新为
+**87 passed**（前端 **11 passed**）。验收用真实 DeepSeek key 经用户确认保留
+（Windows Credential Manager，`Harness-dev`）。
 
-待用户复核：T-003 与 TDR-005（模型适配器、真实 DeepSeek 调用与错误路径）。
-等待用户决定的还有：
+待用户决定或授权的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. 验收用真实 DeepSeek key 仍保留在 Windows Credential Manager
-   （显示名 `Harness-dev`）；如不再需要，可在「模型凭证」面板删除。
+4. T-003 验收文档更新、`AGENTS.md` 基线更新与 T-005 记录尚未提交；由用户手动提交
+   或明确授权 agent 代为提交。
 
 ## 5. 下一步建议
 
-- T-003 已完成本机实测并进入 `Review`：真实 DeepSeek 调用两次成功、一次真实
-  400 错误已记录，密钥未进入事件/审计/日志/构建/截图。请用户复核第 3.5 节与
-  TDR-005 后决定是否验收与提交。
-- 验收后建议进入 T-005（实验作业2 跨模型续跑）；Ubuntu / Secret Service、
-  OpenAI 真实调用、流式与工具调用仍未验证。
+- T-005 已完成本机实测并进入 `Review`：同一 run 记录真实失败、换模型分析、
+  修复复跑与续跑摘要，证据见第 3.6 节。请用户复核后决定验收与提交。
+- 验收后建议先做 T-006（长任务检查点与恢复语义），把本次由驱动/用户完成的
+  “失败后恢复”收进产品；Ubuntu / Secret Service、OpenAI 真实调用、流式与
+  工具调用仍未验证。

@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004 已用户验收并提交；T-003 模型适配器已完成本机实测，待用户验收**。
+> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004、T-003 已用户验收；T-003 已手动提交 `bb0cd16`；T-005 本机实测通过，待用户验收**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -40,8 +40,9 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
 | OS 凭证库（T-009） | Windows 通过；Ubuntu 未验证 | keyring **25.7.0**，后端 `keyring.backends.Windows.WinVaultKeyring`；本机 UI 保存合成凭证 `t009:live` → `****0003` / `16eceec0cba1`；轮换 → `****0004` / `8b8cba8d6a73` 且显示名保留；删除后 `keyring.get_password` 为 None。审计 create/rotate/delete 三条；合成值未出现在审计、后台日志或 SQLite；metadata 表无密钥列。API 不回传完整密钥，422 校验错误不回显 `input`/`ctx`。测试 home `data/t009-live-r2`（仓库忽略），后台 pid 20032；截图 `data/evidence/t009-credentials-verified.png`，记录 `data/evidence/t009-live-2026-11-29.txt` |
 | 数据出机策略（T-004） | Windows 通过；Ubuntu 未验证 | 策略文件 `data/t004-live/policies.toml`（合成值）：`BITONE - dev` 为 `local_only`，实验作业2 为 `cloud_allowed`；应用内浏览器检查本地项目 → **403 / 拒绝出机 / local_only**，允许项目 → **200 / 允许出机 / fingerprint `eb063f2e993f`**，再切回本地项目 → 403。`data/t004-live/data/audit.jsonl` 3 条（blocked/allowed/blocked），UTF-8 可解析，备注未进入审计；后台 pid 94852、端口 4276。截图 `data/evidence/t004-policy-verified.png`、`data/evidence/t004-blocked-verified.png`；记录 `data/evidence/t004-live-2026-11-29.txt` |
 | 模型适配与真实调用（T-003） | Windows 通过；OpenAI 真实调用、Ubuntu 未验证 | 真实 key 由用户在本机「模型凭证」面板输入（`Harness-dev`，`****40d2` / `sha256:7127babb5710`，未经过聊天）。探测 **200 / 162 ms** → `deepseek-flash`、`deepseek-v4-pro`；`deepseek-chat` 不在列表，策略改为精确允许实测 ID。真实对话 **200 ×2**：v4-pro（max_tokens 64，`finish_reason=length`，usage 98/64/162，1651 ms，正文为空）与 flash（max_tokens 128，`finish_reason=stop`，usage 45/114/159，30796 ms，回复 25 字符）。真实错误模型返回 **400**，`model.failed` 记录 stage=request、error_type=invalid_request_error、137 ms。审计：credential.create、model.probe error、model.probe ok、egress.allowed ×3。以真实 key 在内存中扫描 live 数据、证据与构建产物 **0 命中**；backend.lock 停止后仅 `0x00`。截图 `data/evidence/t003-live-chat.png`、`data/evidence/t003-live-error.png`；记录 `data/evidence/t003-live-2026-11-29.txt`、`data/evidence/t003-network.json`；审计 `data/t003-live/data/audit.jsonl`、事件 `data/t003-live/data/runs/3fd9af33ee8f4c639e9d04ca6c479b0f/events.jsonl` |
+| 跨模型续跑（T-005） | Windows 通过；Harness 无命令执行器 | 真实项目 `实验作业2` 的只读命令 `python -m exp.verify_numbers`：同一 run `6f41db99…` 记录 24 条事件；首次用 Harness `.venv` 解释器真实失败（exit 1，93 ms，`ModuleNotFoundError: numpy`），run `failed`；`deepseek-flash` 分析（usage 191/256/447）；同一命令换 `E:\anaconda3\python.exe` 复跑成功（exit 0，383 ms，37 项全部一致），run `succeeded`；`deepseek-v4-pro` 首次 1024 tokens 空正文（如实记录），4096 重试返回 255 字符续跑摘要（usage 304/623/927）。3 条 `egress.allowed`；7 个关键输入 SHA-256 前后一致；产物经 API 校验；密钥模式扫描 0 命中。证据：`data/evidence/t005-live-2026-11-29.{json,txt}`、`t005-model-replies.md`、`t005-verify-2026-11-29.txt`；`data/t005-live/data/audit.jsonl`、`data/t005-live/data/runs/6f41db990d32413f8f7fd5546094ba55/events.jsonl`（仓库忽略） | 外部命令由验收驱动执行，Harness 未执行命令；OpenAI/Ubuntu 未验证；无自动恢复、重试、流式与工具循环；Browser 面板未打开，未取得运行详情截图 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；7 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee` → `5d7c435` → `bca7b17`，均由用户手工完成、无 `Agent` trailer；T-003 源码、测试、构建、TDR-005 与文档更新仍在工作区，未提交 | `git status --short --branch`、`git log -7 --oneline`（2026-11-29） |
+| 仓库复检 | `main...origin/main` 同步；8 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee` → `5d7c435` → `bca7b17` → `bb0cd16`，均由用户手工完成、无 `Agent` trailer；T-003 已作为 `bb0cd16` 提交；本次 T-003 验收文档更新、`AGENTS.md` 基线更新与 T-005 记录仍在工作区，T-005 证据在忽略目录 `data/` | `git status --short --branch`、`git log -8 --oneline`（2026-11-29） |
 
 ## 3. 环境事实（本机）
 
@@ -77,6 +78,7 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证 | OpenAI 真实调用未验证；Ubuntu 未验证；无流式、工具、多轮上下文、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ❌ | — | 无上下文组装、工具调度、权限与审计 |
 | 数据出机策略 | ✅ Windows 基础 | 本机 `policies.toml`；未配置默认拒绝；`local_only` 禁止云模型；`cloud_allowed` 精确模型与数据类别白名单；发送前 `CloudEgressGate`；允许/拒绝写入 `audit.jsonl`；审计失败按拒绝处理；只读 UI 与检查表单；T-003 真实调用已强制经过同一检查，拒绝时 403 且不读密钥 | 数据类别由调用方声明，无内容扫描；策略文件依赖 OS 用户账户；无逐次发送确认；Ubuntu 未验证 |
+| 跨模型续跑验收 | ✅ 本机验收（T-005） | 同一 run 内记录外部实验命令的计划、失败、换模型分析、同命令修复复跑与续跑摘要；输入哈希、工具版本、事件、审计、产物可追溯 | 命令由验收驱动执行，Harness 不执行命令；无自动恢复/重试；仅本次实验项目；OpenAI/Ubuntu 未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘 | 自动打开系统浏览器未单独手工验收；无托盘/停止入口；Ubuntu 未验证 |
 | 桌面打包 | ❌ | — | 无 `.exe`、无托盘、无更新；T-008 待做 |
@@ -129,7 +131,11 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
     未实现自动重试/退避，失败需用户重试。
 19. **推理模型空正文**：`deepseek-v4-pro` + `max_tokens=64` 返回
     `finish_reason=length`、`response_chars=0`；UI 如实显示空正文与 length。
-    调用方需为推理预算留足 `max_tokens`，这不是适配器丢弃正文。
+    调用方需为推理预算留足 `max_tokens`，这不是适配器丢弃正文。T-005 再次复现：
+    1024 tokens 时正文为空，4096 时成功。
+20. **验收驱动而非产品执行**：T-005 的外部实验命令由验收驱动在本机执行，Harness
+    只记录计划、失败、模型分析、复跑结果与产物；尚无命令执行器、工具权限、
+    自动恢复/重试与运行详情截图。后续由 T-006 与 Agent 工具任务处理。
 
 ## 6. 下一步优先级
 
@@ -139,24 +145,28 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
    验收：浏览器创建任务并实时看到事件，截图留证。
 3. M1 前置：T-009 凭证存储与 T-004 项目策略/数据出机收口均已完成并用户验收
    （Windows；Ubuntu 未验）。T-004 验收证据：`local_only` 项目被拦截并写入审计。
-4. M1：T-003 DeepSeek / OpenAI 兼容适配器已完成本机实测，状态 `Review`，等待用户
-   验收与提交。真实 DeepSeek 调用两次成功、一次真实 400 错误已记录；验收策略使用
-   供应商实测模型 ID（`deepseek-flash`、`deepseek-v4-pro`）。证据见第 2 节与
-   `WORKBOARD.md` 3.5 节。验收后进入 T-005（实验作业2 跨模型续跑）。
-5. M2：验收 A（实验作业2 跨模型续跑）与验收 B（BITONE 数据边界）。
+4. M1：T-003 DeepSeek / OpenAI 兼容适配器已由用户验收（2026-11-29）并手动提交为
+   `bb0cd16`，TDR-005 同步 `Accepted`。真实 DeepSeek 调用两次成功、一次真实
+   400 错误已记录；验收策略使用供应商实测模型 ID（`deepseek-flash`、
+   `deepseek-v4-pro`）。证据见第 2 节与 `WORKBOARD.md` 3.5 节。
+5. M2：T-005 验收 A（实验作业2 跨模型续跑）已完成本机实测，状态 `Review`，
+   等待用户验收；验收 B（BITONE 数据边界）待开始。验收后建议 T-006
+   （长任务检查点与恢复语义）。
 
 ## 7. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 凭证方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000、T-001、T-002、T-004、T-009 验收通过；TDR-004 随 T-004 一并接受；
-`AGENTS.md` §6 基线已更新为 57 passed（前端 6 passed，T-004 前）。
+T-000、T-001、T-002、T-003、T-004、T-009 验收通过；TDR-004 随 T-004 一并接受，
+TDR-005 随 T-003 一并接受；`AGENTS.md` §6 基线已更新为 87 passed（前端 11 passed）。
+验收用真实 DeepSeek key 经用户确认保留在 Windows Credential Manager（显示名
+`Harness-dev`）。
 
-待用户复核：T-003 模型适配器与 TDR-005（真实 DeepSeek 调用、错误路径、密钥不落盘
-证据）。验收用真实 DeepSeek key 仍保留在 Windows Credential Manager（显示名
-`Harness-dev`）；如不再需要，可在本机「模型凭证」面板删除。
+待用户复核：T-005 验收 A（同一 run 真实失败、换模型分析、修复复跑与续跑摘要；
+证据见第 2 节与 `WORKBOARD.md` 3.6 节）。运行详情全页截图因 Browser 面板未打开
+而未取得，已在证据记录中注明，不用其他截图替代。
 
-待用户决策：
+待用户决策或授权：
 
 1. 正式名称与许可证（开源前必须确定）。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。

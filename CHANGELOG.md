@@ -84,6 +84,13 @@ All notable changes to Harness are documented in this file.
   `data/evidence/t003-live-error.png`，记录 `data/evidence/t003-live-2026-11-29.txt`。
 - 新增 `docs/decisions/TDR-005-model-adapter.md`：固定供应商、策略前置、密钥顺序、
   元数据事件、直连与无重试边界；状态 Review，待用户复核。
+- 完成 T-005 验收 A（2026-11-29 本机实测，待用户验收）：真实实验作业2 的只读
+  验证命令在同一 run 记录首次失败（Harness `.venv` 缺 numpy，exit 1）、
+  `deepseek-flash` 失败分析、同命令换 Anaconda 解释器复跑成功（exit 0，37 项
+  一致）与 `deepseek-v4-pro` 续跑摘要；首次 v4-pro 1024 tokens 空正文如实记录，
+  4096 重试成功。24 条事件、3 条 `egress.allowed`、产物 SHA-256 校验、7 个关键
+  输入哈希前后一致；外部命令由验收驱动执行，**未新增命令执行器**。证据见
+  `data/evidence/t005-*`（仓库忽略）。
 
 ### Changed
 
@@ -108,7 +115,11 @@ All notable changes to Harness are documented in this file.
   （JS 249.36 kB / CSS 10.57 kB）。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
-- TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 进入 Review。
+- TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 于 2026-11-29
+  通过用户验收，TDR-005 转为 Accepted；`AGENTS.md` §6 基线更新为 87 passed
+  （前端 11 passed）。验收用真实 DeepSeek key 经用户确认保留在 Windows
+  Credential Manager（`Harness-dev`）。T-003 于 2026-11-29 由用户手动提交为
+  `bb0cd16`；本次验收文档更新与 T-005 记录仍待提交。
 
 ### Fixed
 
