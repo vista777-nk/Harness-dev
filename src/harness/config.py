@@ -73,6 +73,10 @@ class Settings:
         return self.data_dir / "audit.jsonl"
 
     @property
+    def policies_path(self) -> Path:
+        return self.home / "policies.toml"
+
+    @property
     def runtime_path(self) -> Path:
         return self.home / "runtime.json"
 

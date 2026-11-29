@@ -22,12 +22,12 @@
 | T-001 | P0 | 启动器 + 过期 runtime 检测 + 单实例保护 | launcher | Qoder | Done（2026-11-29 用户验收；已手动提交 9d37966） | 杀进程后重启不误接旧端口；双开不产生两个后台 | 见第 3.1 节 |
 | T-002 | P0 | React + TypeScript UI 替换占位页 | ui | Qoder | Done（2026-11-29 用户验收；已手动提交 bade6ee） | 浏览器创建任务并实时看到事件；截图留证 | 见第 3.2 节 |
 | T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | 待认领 | Proposed | 一次真实调用；记录模型标识、参数、用量与错误 | 需 T-009 完成与真实 key |
-| T-004 | P1 | 项目策略文件与数据出机收口 | policy | 待认领 | Proposed | 禁止出机项目被拦截并写入审计事件 | — |
+| T-004 | P1 | 项目策略文件与数据出机收口 | policy | Qoder | Review（Windows 本机验证通过，待用户复核） | 禁止出机项目被拦截并写入审计事件 | 见第 3.4 节 |
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | 待认领 | Proposed | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | — |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | 待认领 | Proposed | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | — |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
-| T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Review（2026-11-29 本机验证完成，待用户复核） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
+| T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 
 ## 3. T-000 验证记录
 
@@ -120,27 +120,60 @@
   `data/evidence/t009-backend-r2.log`（后台日志，仓库忽略）。
 - 未验证：Ubuntu / Secret Service 未运行，按 TDR-003 写“未验证”；CI 临时环境变量
   key 路径未实现（等模型适配器任务）；未使用真实模型 key。
-- 状态：`Review`，等待用户复核；不自行转 `Done`。
+- 状态：`Done`（2026-11-29 用户验收）；源码、测试、文档与构建产物由用户手动提交为
+  `5d7c435`。Ubuntu 仍未验证。
+
+### 3.4 T-004 验证记录（2026-11-29）
+
+- 实现：`src/harness/policy.py`（TOML 解析与逐项校验、默认拒绝、`local_only`/
+  `cloud_allowed`、精确模型与数据类别白名单、`CloudEgressGate`）；`src/harness/audit.py`
+  提取通用 `AuditLog`（凭证与出机共用，fsync，追加写）；`config.py` 增加
+  `policies_path`；`app.py` 增加 `GET /api/policies` 与 `POST /api/egress/check`
+  （200 允许 / 403 拒绝）；`models.py` 增加策略与检查模型。前端新增只读「数据出机
+  策略」面板与检查表单（项目、模型、数据类别；明确说明检查不发送数据）。
+- 安全边界：没有策略条目的项目默认拒绝；`local_only` 无条件拒绝云模型；
+  `cloud_allowed` 必须同时声明模型白名单、数据类别白名单与授权人/日期；未知数据
+  类别、未知字段与损坏 TOML 一律显式失败并按拒绝处理；审计在放行前写入，审计写
+  失败也按拒绝处理；策略文件对 Harness 只读，无写入 API；检查接口只接收标签，
+  不接收或记录内容。
+- 测试：Python **73 passed**；新增 16 个策略与出机测试（默认拒绝、local_only、
+  精确匹配、未知类别/字段、损坏策略 fail closed、审计失败转拒绝、API 会话与来源
+  校验、422）。Ruff **All checks passed**；mypy strict **no issues in 14 source
+  files**；前端 Vitest **8 passed**（4 文件）；`npm run build` 通过（39 modules，
+  JS 243.34 kB / CSS 9.29 kB）。
+- Windows 实机验收（2026-11-29）：临时 home `data/t004-live`，合成 `policies.toml`
+  （`BITONE - dev` 为 `local_only`，`University studies/机器学习/实验作业2` 为
+  `cloud_allowed`）；后台 pid 94852、端口 4276。应用内浏览器检查本地项目 →
+  **403 / 拒绝出机 / local_only**；检查允许项目 → **200 / 允许出机 /
+  fingerprint `eb063f2e993f`**；再切回本地项目 → 403。
+  `data/t004-live/data/audit.jsonl` 3 条（blocked/allowed/blocked），UTF-8 可解析，
+  策略备注未进入审计。网络：GET `/api/policies` 200；POST 检查 403/200/403。
+  控制台仅 2 条预期的 403 资源加载错误，无 JavaScript/React 异常。
+- 证据：`data/evidence/t004-policy-verified.png`（允许结果）、
+  `data/evidence/t004-blocked-verified.png`（拒绝结果）、
+  `data/evidence/t004-live-2026-11-29.txt`（本机验收记录）、
+  `data/evidence/t004-backend.log`（后台日志，仓库忽略）。
+- 未验证：尚无模型适配器实际调用，真实请求未运行；数据类别是调用方标签，无内容
+  扫描；无逐次发送确认；Ubuntu 未运行。
+- 状态：`Review`（2026-11-29 Windows 本机验证通过），源码、测试、构建与文档仍在
+  工作区，未提交；等待用户复核 TDR-004 与验收证据。
 
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000/T-001/T-002 验收通过；`AGENTS.md` §6 原测试基线为 45 passed。
+T-000/T-001/T-002/T-009 验收通过；`AGENTS.md` §6 基线已按用户批准更新为
+**57 passed**（前端 **6 passed**）；TDR-004 方案随 T-004 实现，待用户复核。
 
 待用户决策：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. 是否批准把 `AGENTS.md` §6 的测试基线由 **45 passed** 更新为当前
-   **57 passed**（前端 **6 passed**）；该文件修改需用户批准。
 
 ## 5. 下一步建议
 
-- T-009 已完成实现与 Windows 本机验证，状态 `Review`，等待用户复核；复核通过后
-  再做 T-004 出机收口，之后接 T-003 云模型适配。
-- T-009 使用已批准的 TDR-003 方案 C：`keyring` OS 凭证库、`harness:<provider>:<profile>`
-  凭证 ID、本机 UI 录入、掩码与指纹、fail closed、审计日志不含密钥。
-- 进入 T-003 前通知用户，由用户在本机「模型凭证」面板输入真实 DeepSeek key；
-  key 不进入聊天、仓库或日志。Ubuntu / Secret Service 仍属未验证。
+- T-004 已实现并通过 Windows 本机验证，状态 `Review`；等待用户复核后再进入 T-003。
+- T-003 云模型适配：真实请求必须先通过 `CloudEgressGate`；进入前通知用户，由用户
+  在本机「模型凭证」面板输入真实 DeepSeek key；key 不进入聊天、仓库或日志。
+  Ubuntu / Secret Service 仍属未验证。

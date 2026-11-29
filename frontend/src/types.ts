@@ -55,6 +55,59 @@ export interface CredentialSaveInput {
   key: string;
 }
 
+export type DataClass =
+  | "prompt"
+  | "metadata"
+  | "code"
+  | "logs"
+  | "screenshots"
+  | "memory"
+  | "metrics"
+  | "artifacts";
+
+export type PolicyMode = "local_only" | "cloud_allowed";
+
+export interface PolicyProject {
+  project: string;
+  mode: PolicyMode;
+  allowed_models: string[];
+  allowed_data: DataClass[];
+  authorized_by: string;
+  authorized_at: string;
+  notes: string;
+}
+
+export interface PolicyIssue {
+  project: string;
+  message: string;
+}
+
+export interface PolicySummary {
+  path: string;
+  exists: boolean;
+  default_decision: "deny";
+  fingerprint: string;
+  projects: PolicyProject[];
+  issues: PolicyIssue[];
+}
+
+export interface EgressCheckInput {
+  project: string;
+  model: string;
+  data_classes: DataClass[];
+}
+
+export interface EgressDecision {
+  allowed: boolean;
+  project: string;
+  model: string;
+  data_classes: string[];
+  mode: string;
+  reasons: string[];
+  detail: string;
+  policy_fingerprint: string;
+}
+
 export type StreamState =
   | "idle"
   | "connecting"

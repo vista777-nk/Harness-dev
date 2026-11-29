@@ -6,9 +6,9 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0.2**。已有 Python CLI 启动器、React + TypeScript Web UI 与
-Windows Credential Manager 凭证存储；尚未接入模型，尚未实现 Agent 循环、工具权限、
-数据出机策略、分层记忆、检查点恢复和桌面 `.exe` 启动器。
+当前阶段：**M0.2**。已有 Python CLI 启动器、React + TypeScript Web UI、Windows
+Credential Manager 凭证存储，以及项目级数据出机策略与审计；尚未接入模型，尚未实现
+Agent 循环、工具权限、分层记忆、检查点恢复和桌面 `.exe` 启动器。
 
 ## 当前可用
 
@@ -25,6 +25,9 @@ Windows Credential Manager 凭证存储；尚未接入模型，尚未实现 Agen
 - 模型凭证：本机 UI 录入/轮换/删除；密钥写入操作系统凭证库（Windows Credential
   Manager；Ubuntu Secret Service 未验证），SQLite 只存 provider/profile、掩码与
   SHA-256 指纹；API 不回传完整密钥，审计日志不含密钥。
+- 数据出机策略：本机 `policies.toml` 与默认拒绝；`local_only` 项目禁止云模型；
+  `cloud_allowed` 需要精确模型与数据类别白名单及授权记录；发送前检查并写入
+  `data/audit.jsonl`；Web UI 只读展示策略并支持预检，不提供写入入口。
 
 ## 快速开始
 
@@ -68,6 +71,20 @@ python -m venv .venv
 当前只在 Windows Credential Manager 上验证；Ubuntu 的 Secret Service 尚未验证。
 真实模型 key 由用户在本机输入，不通过聊天传递。
 
+## 数据出机策略
+
+策略文件位于 Harness 状态目录：Windows 为 `%LOCALAPPDATA%\Harness\policies.toml`，
+其他平台为 `~/.harness/policies.toml`。没有条目的项目默认拒绝云模型出机；
+`local_only` 项目无条件拒绝；`cloud_allowed` 必须同时声明 `allowed_models`、
+`allowed_data`、`authorized_by` 与 `authorized_at`。数据类别当前固定为 `prompt`、
+`metadata`、`code`、`logs`、`screenshots`、`memory`、`metrics`、`artifacts`，
+按精确名称匹配。
+
+策略文件由用户维护，Harness 只读不写。左侧「数据出机策略」面板展示当前策略与
+解析问题，并可对“项目 + 模型 + 数据类别”做预检；预检不发送任何数据。所有检查
+（允许与拒绝）都写入 `data/audit.jsonl`；审计写失败按拒绝处理。当前尚无模型
+适配器调用，策略只覆盖未来的发送前检查点。
+
 ## 前端开发
 
 修改 UI 时使用 `frontend/`（Node 20.19+）：
@@ -94,9 +111,9 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **57 passed**；前端 **6 passed**；Ruff 全绿；mypy strict
-无问题。真实进程、启动器、过期 runtime 恢复、浏览器交互与 Windows 凭证库证据见
-[docs/STATUS.md](docs/STATUS.md)。
+2026-11-29 基线：Python **73 passed**；前端 **8 passed**；Ruff 全绿；mypy strict
+无问题（14 个源文件）。真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows
+凭证库与数据出机策略证据见 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
 
@@ -110,6 +127,7 @@ Python 后台（FastAPI，127.0.0.1）
    ├── 事件日志（每任务 JSONL，append-only）
    ├── 产物（SHA-256 内容寻址）
    ├── 凭证（OS 凭证库；SQLite 只存元数据与指纹）
+   ├── 数据出机策略（本机 TOML，默认拒绝；发送前检查 + 审计）
    └── SSE ──► 系统浏览器 Web UI
 ```
 
@@ -118,6 +136,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-001 技术栈](docs/decisions/TDR-001-tech-stack.md)
 - [TDR-002 回环端口与会话](docs/decisions/TDR-002-loopback-port.md)
 - [TDR-003 跨平台凭证存储](docs/decisions/TDR-003-credential-storage.md)
+- [TDR-004 数据出机策略](docs/decisions/TDR-004-data-egress-policy.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

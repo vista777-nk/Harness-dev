@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-11-29（Qoder）。阶段：**M0.2 已用户验收；T-009 凭证存储已实现并通过 Windows 本机验证，待用户复核**。
+> 最近核实：2026-11-29（Qoder）。阶段：**M0.2 与 T-009 已用户验收并提交；T-004 数据出机策略已实现并通过 Windows 本机验证，待用户复核**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -10,9 +10,9 @@
 M0 已具备一条可运行的本机纵切：Windows 本机 Python 后台、回环 HTTP API、
 bootstrap 会话、任务登记、状态更新、JSONL 事件日志、SSE 事件流、SQLite 索引、
 内容寻址产物、React + TypeScript Web UI（Vite 构建、后台静态托管）、
-Windows Credential Manager 凭证存储（本机 UI 录入、轮换、删除），以及
-Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、单实例保护）。
-**尚未接入任何模型，尚未实现 Agent 循环、工具权限、数据出机策略、分层记忆、
+Windows Credential Manager 凭证存储（本机 UI 录入、轮换、删除）、项目级数据出机
+策略与检查审计，以及 Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、
+单实例保护）。**尚未接入任何模型，尚未实现 Agent 循环、工具权限、分层记忆、
 检查点恢复和桌面 `.exe` 启动器。**
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
@@ -23,11 +23,11 @@ Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、单实
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **57 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **6 passed**（3 文件：事件合并 2、主流程 2、凭证面板 2） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（38 modules；JS 237.35 kB / CSS 7.68 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 单元与集成测试 | **73 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
+| 前端测试 | Vitest **8 passed**（4 文件：事件合并 2、主流程 2、凭证面板 2、策略面板 2） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（39 modules；JS 243.34 kB / CSS 9.29 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
-| mypy strict | **no issues found in 12 source files** | `.\.venv\Scripts\python.exe -m mypy` |
+| mypy strict | **no issues found in 14 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
@@ -37,8 +37,9 @@ Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、单实
 | 静态资源 MIME | 构建后的 `index.html` 引用带哈希的 `/assets/*.js` 与 `/assets/*.css`；后台返回 `text/javascript` / `text/css`，Windows 注册表把 `.js` 猜成 `text/plain` 的问题继续由启动时固定类型规避 | 测试 `test_static_assets_have_javascript_mime_type` 解析构建后的 `index.html` 再校验 MIME |
 | 浏览器 UI（T-002） | 通过 | 应用内浏览器打开 `127.0.0.1:4276`：健康信息 `v0.0.1 · 4276 · pid 78052`；表单创建任务 `56c93681a72b4a8d94f3d413ed759e60`（POST 201）；事件 #1 `run.created` 回放；UI 连续追加备注 #2、#3，均经 SSE 实时出现、无需刷新；流状态“实时连接”；控制台 0 error/warn。临时 home `data/t002-acceptance`；截图 `data/evidence/t002-ui-verified.png`（全页，含事件 #1–#3）；AX/网络记录 `data/evidence/t002-browser-2026-11-29.txt`（仓库忽略） |
 | OS 凭证库（T-009） | Windows 通过；Ubuntu 未验证 | keyring **25.7.0**，后端 `keyring.backends.Windows.WinVaultKeyring`；本机 UI 保存合成凭证 `t009:live` → `****0003` / `16eceec0cba1`；轮换 → `****0004` / `8b8cba8d6a73` 且显示名保留；删除后 `keyring.get_password` 为 None。审计 create/rotate/delete 三条；合成值未出现在审计、后台日志或 SQLite；metadata 表无密钥列。API 不回传完整密钥，422 校验错误不回显 `input`/`ctx`。测试 home `data/t009-live-r2`（仓库忽略），后台 pid 20032；截图 `data/evidence/t009-credentials-verified.png`，记录 `data/evidence/t009-live-2026-11-29.txt` |
+| 数据出机策略（T-004） | Windows 通过；Ubuntu 未验证 | 策略文件 `data/t004-live/policies.toml`（合成值）：`BITONE - dev` 为 `local_only`，实验作业2 为 `cloud_allowed`；应用内浏览器检查本地项目 → **403 / 拒绝出机 / local_only**，允许项目 → **200 / 允许出机 / fingerprint `eb063f2e993f`**，再切回本地项目 → 403。`data/t004-live/data/audit.jsonl` 3 条（blocked/allowed/blocked），UTF-8 可解析，备注未进入审计；后台 pid 94852、端口 4276。截图 `data/evidence/t004-policy-verified.png`、`data/evidence/t004-blocked-verified.png`；记录 `data/evidence/t004-live-2026-11-29.txt` |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；5 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee`，均由用户手工完成、无 `Agent` trailer；T-001/T-002 已提交，T-009 的源码、测试与文档仍在工作区未提交 | `git status --short --branch`、`git log -5 --oneline`（2026-11-29） |
+| 仓库复检 | `main...origin/main` 同步；6 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee` → `5d7c435`，均由用户手工完成、无 `Agent` trailer；T-009 已提交，T-004 源码、测试、构建与文档仍在工作区未提交 | `git status --short --branch`、`git log -6 --oneline`（2026-11-29） |
 
 ## 3. 环境事实（本机）
 
@@ -68,12 +69,12 @@ Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、单实
 | 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest 6 项；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest 8 项；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ❌ | — | 尚未接入 DeepSeek 或任何模型 |
 | Agent 循环 / 工具 | ❌ | — | 无上下文组装、工具调度、权限与审计 |
-| 数据出机策略 | ❌ | — | 无项目策略文件与出机收口 |
+| 数据出机策略 | ✅ Windows 基础 | 本机 `policies.toml`；未配置默认拒绝；`local_only` 禁止云模型；`cloud_allowed` 精确模型与数据类别白名单；发送前 `CloudEgressGate`；允许/拒绝写入 `audit.jsonl`；审计失败按拒绝处理；只读 UI 与检查表单 | 尚无模型适配器真实调用；数据类别由调用方声明，无内容扫描；策略文件依赖 OS 用户账户；无逐次发送确认；Ubuntu 未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘 | 自动打开系统浏览器未单独手工验收；无托盘/停止入口；Ubuntu 未验证 |
 | 桌面打包 | ❌ | — | 无 `.exe`、无托盘、无更新；T-008 待做 |
@@ -108,6 +109,11 @@ Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、单实
 13. **启动器超时路径**：Windows venv 的 `python.exe` 会以子进程启动真实解释器；
     启动器超时后会先终止 redirector，再按 `runtime.json` 的 PID 清理后台。该失败
     路径未构造独立回归测试，正常启动、复用与过期恢复均有测试。
+14. **数据出机策略范围**：T-004 已实现文件解析、默认拒绝、项目白名单、审计与只读
+    UI；尚无模型适配器实际调用，未验证真实请求；数据类别是调用方标签而非内容扫描；
+    策略文件与审计依赖 OS 用户账户隔离；无逐次发送确认；Ubuntu 路径未运行。
+15. **策略拒绝的浏览器控制台**：策略检查返回 403 时，浏览器会记录资源加载错误。
+    这是预期网络日志，不是 JavaScript 异常；T-004 验收记录已注明。
 
 ## 6. 下一步优先级
 
@@ -115,18 +121,20 @@ Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、单实
    单实例保护。
 2. M0.2（已完成，2026-11-29 用户验收）：React + TypeScript UI 替换占位页；
    验收：浏览器创建任务并实时看到事件，截图留证。
-3. M1 前置：T-009 凭证存储（Windows 已验，状态 Review，Ubuntu 未验）+ 项目策略文件
-   与数据出机收口；验收：真实 OS 凭证库可写入/轮换/删除，禁止出机项目被拦截并留下
-   审计事件。
+3. M1 前置：T-009 凭证存储（Windows 已验并验收，Ubuntu 未验）已完成；T-004 项目
+   策略文件与数据出机收口已实现并通过 Windows 本机验证，状态 `Review`，等待用户
+   复核；验收证据：`local_only` 项目被拦截并写入审计。
 4. M1：DeepSeek / OpenAI 兼容适配器与能力探测；验收：一次真实调用，记录模型标识、
-   参数、用量与错误（密钥不进入日志）。真实 key 由用户在本机「模型凭证」面板输入。
+   参数、用量与错误（密钥不进入日志）。真实请求必须先通过 T-004 的
+   `CloudEgressGate`；真实 key 由用户在本机「模型凭证」面板输入。
 5. M2：验收 A（实验作业2 跨模型续跑）与验收 B（BITONE 数据边界）。
 
 ## 7. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 凭证方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000、T-001、T-002 验收通过。
+T-000、T-001、T-002、T-009 验收通过；`AGENTS.md` §6 基线已更新为 57 passed
+（前端 6 passed，T-004 前）。TDR-004 随 T-004 实现，待用户复核。
 
 待用户决策：
 

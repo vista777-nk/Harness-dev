@@ -98,7 +98,7 @@ Windows 启动器 + 本机 Python 后台 + 系统浏览器 Web UI。后台只监
 # 接手前检查
 git status --short --branch
 
-# 测试（2026-11-29 基线：45 passed）
+# 测试（2026-11-29 基线：57 passed；前端 6 passed）
 .\.venv\Scripts\python.exe -m pytest
 
 # Lint 与类型检查（strict）

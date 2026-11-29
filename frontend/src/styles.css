@@ -352,6 +352,134 @@ p {
   align-self: start;
 }
 
+/* ---------- data egress policy ---------- */
+
+.policy-path {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.policy-empty {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.policy-issues {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.policy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.policy-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.policy-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.policy-project {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.policy-detail {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.policy-note {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.policy-check-form {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.policy-classes {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.policy-classes legend {
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.policy-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+
+.policy-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink) !important;
+  font-size: 12px;
+}
+
+.policy-check input {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--accent);
+}
+
+.policy-result {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.policy-result.allowed {
+  border: 1px solid #b9d8c6;
+  background: var(--accent-soft);
+  color: #1f5b3d;
+}
+
+.policy-result.blocked {
+  border: 1px solid #e6c9c3;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 /* ---------- run list ---------- */
 
 .run-list {

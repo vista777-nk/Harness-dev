@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .policy import DataClass, PolicyMode
+
 RunStatus = Literal["created", "running", "succeeded", "failed", "cancelled", "unknown"]
 
 
@@ -93,3 +95,54 @@ class Credential(BaseModel):
     masked: str
     fingerprint: str
     updated_at: str
+
+
+class PolicyProjectView(BaseModel):
+    """A valid project policy as shown by the local API."""
+
+    project: str
+    mode: PolicyMode
+    allowed_models: list[str]
+    allowed_data: list[DataClass]
+    authorized_by: str
+    authorized_at: str
+    notes: str
+
+
+class PolicyIssueView(BaseModel):
+    project: str
+    message: str
+
+
+class PolicySummary(BaseModel):
+    """Effective policy file status; it never grants permission by itself."""
+
+    path: str
+    exists: bool
+    default_decision: Literal["deny"] = "deny"
+    fingerprint: str
+    projects: list[PolicyProjectView]
+    issues: list[PolicyIssueView]
+
+
+class EgressCheck(BaseModel):
+    """A cloud egress preflight; contains labels only, never payload content."""
+
+    project: str = Field(min_length=1, max_length=500)
+    model: str = Field(min_length=1, max_length=200)
+    data_classes: list[DataClass] = Field(min_length=1, max_length=8)
+
+
+class EgressDecisionView(BaseModel):
+    """The gate decision and its reasons, safe to return and audit."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    allowed: bool
+    project: str
+    model: str
+    data_classes: list[str]
+    mode: str
+    reasons: list[str]
+    detail: str
+    policy_fingerprint: str

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import type { Event, Health, Run } from "./types";
+import type { Event, Health, PolicySummary, Run } from "./types";
 
 const HEALTH: Health = {
   status: "ok",
@@ -22,6 +22,15 @@ const RUN: Run = {
   status: "created",
   created_at: "2026-11-29T00:00:00.000+00:00",
   updated_at: "2026-11-29T00:00:00.000+00:00",
+};
+
+const POLICY_SUMMARY: PolicySummary = {
+  path: "C:/Users/example/AppData/Local/Harness/policies.toml",
+  exists: false,
+  default_decision: "deny",
+  fingerprint: "",
+  projects: [],
+  issues: [],
 };
 
 const FIRST_EVENT: Event = {
@@ -104,6 +113,7 @@ describe("App", () => {
       "GET /api/health": () => jsonResponse(HEALTH),
       "GET /api/runs": () => jsonResponse([RUN]),
       "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
       "GET /api/runs/run-1": () => jsonResponse(RUN),
       "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
     });
@@ -158,6 +168,7 @@ describe("App", () => {
       "GET /api/health": () => jsonResponse(HEALTH),
       "GET /api/runs": () => jsonResponse([]),
       "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
       "POST /api/runs": () => jsonResponse(created, 201),
       "GET /api/runs/run-new": () => jsonResponse(created),
       "GET /api/runs/run-new/events": () => jsonResponse([createdEvent]),

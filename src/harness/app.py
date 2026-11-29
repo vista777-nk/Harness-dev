@@ -38,12 +38,18 @@ from .models import (
     ArtifactIn,
     Credential,
     CredentialSave,
+    EgressCheck,
+    EgressDecisionView,
     Event,
     EventIn,
+    PolicyIssueView,
+    PolicyProjectView,
+    PolicySummary,
     Run,
     RunCreate,
     RunStatusUpdate,
 )
+from .policy import CloudEgressGate
 from .store import RunStore
 
 # Windows resolves some extensions through the registry and may report
@@ -85,6 +91,7 @@ def create_app(
         settings.audit_path,
         credential_backend or KeyringBackend(),
     )
+    egress_gate = CloudEgressGate(settings.policies_path, settings.audit_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -100,6 +107,7 @@ def create_app(
     app.state.event_log = event_log
     app.state.artifacts = artifacts
     app.state.credentials = credentials
+    app.state.egress_gate = egress_gate
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -306,6 +314,39 @@ def create_app(
         except CredentialError as exc:
             raise _credential_http_error(exc) from exc
         return Response(status_code=204)
+
+    @app.get("/api/policies", dependencies=[Depends(require_session)])
+    def list_policies() -> PolicySummary:
+        document = egress_gate.summary()
+        return PolicySummary(
+            path=str(document.path),
+            exists=document.exists,
+            fingerprint=document.fingerprint,
+            projects=[
+                PolicyProjectView(
+                    project=policy.project,
+                    mode=policy.mode,
+                    allowed_models=list(policy.allowed_models),
+                    allowed_data=list(policy.allowed_data),
+                    authorized_by=policy.authorized_by,
+                    authorized_at=policy.authorized_at,
+                    notes=policy.notes,
+                )
+                for policy in sorted(
+                    document.policies.values(), key=lambda item: item.project
+                )
+            ],
+            issues=[
+                PolicyIssueView(project=issue.project, message=issue.message)
+                for issue in document.issues
+            ],
+        )
+
+    @app.post("/api/egress/check", dependencies=[Depends(require_session)])
+    def check_egress(data: EgressCheck) -> Response:
+        decision = egress_gate.check(data.project, data.model, data.data_classes)
+        body = EgressDecisionView.model_validate(decision).model_dump(mode="json")
+        return JSONResponse(body, status_code=200 if decision.allowed else 403)
 
     web_dir = Path(__file__).parent / "web"
     if web_dir.is_dir():

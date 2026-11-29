@@ -43,6 +43,23 @@ All notable changes to Harness are documented in this file.
   **57 passed**，前端 **6 passed**。Windows 实机验收使用合成值完成保存/轮换/删除，真实
   `keyring.get_password` 删除后为 None；截图 `data/evidence/t009-credentials-verified.png`，
   记录 `data/evidence/t009-live-2026-11-29.txt`（仓库忽略）。
+- T-009 于 2026-11-29 通过用户验收并提交为 `5d7c435`；`AGENTS.md` §6 测试基线按用户
+  批准更新为 57 passed（前端 6 passed）。
+- 新增 T-004 项目策略与数据出机收口：`src/harness/policy.py` 解析本机 `policies.toml`
+  （默认拒绝；`local_only` 无条件禁止云模型；`cloud_allowed` 要求精确模型白名单、
+  数据类别白名单与授权人/日期），未知字段、未知数据类别、损坏 TOML 均显式失败并按
+  拒绝处理；`CloudEgressGate` 在发送前检查，允许与拒绝都写入 `data/audit.jsonl`，
+  审计写失败按拒绝处理。
+- 新增 `src/harness/audit.py` 通用 `AuditLog`（fsync、追加写），凭证与出机审计共用；
+  凭证成功审计保持原有 `result`/`detail` 字段。
+- 新增策略 API `GET /api/policies`、`POST /api/egress/check`（200 允许 / 403 拒绝），
+  受会话与来源校验保护；新增只读「数据出机策略」React 面板与检查表单，检查不发送
+  任何数据。
+- 新增 16 个策略与出机测试、2 个前端策略面板测试；Python 总数 **73 passed**，前端
+  **8 passed**。Windows 实机验收：`local_only` 项目检查返回 403 并写审计；允许项目
+  返回 200、fingerprint `eb063f2e993f`；审计 3 条 blocked/allowed/blocked。截图
+  `data/evidence/t004-policy-verified.png`、`data/evidence/t004-blocked-verified.png`，
+  记录 `data/evidence/t004-live-2026-11-29.txt`（仓库忽略）。
 
 ### Changed
 
@@ -60,6 +77,10 @@ All notable changes to Harness are documented in this file.
 - `create_app` 支持注入凭证后端以便测试；`Settings` 增加 `audit_path`；
   `pyproject.toml` 声明 `keyring` 运行时依赖（本机安装 25.7.0）。
 - 凭证轮换时若未提供新显示名，保留已有显示名，不再回退为 provider。
+- `Settings` 增加 `policies_path`；`create_app` 创建并挂载 `CloudEgressGate`，允许测试
+  注入；静态构建产物更新为 39 modules（JS 243.34 kB / CSS 9.29 kB）。
+- 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
+  发送前检查与审计；状态 Review，待用户复核。
 
 ### Fixed
 
@@ -81,7 +102,9 @@ All notable changes to Harness are documented in this file.
 - 前端真实浏览器 E2E 未自动化；当前为 Vitest + jsdom 组件测试与手工验收。
 - 凭证存储仅在 Windows Credential Manager 上验证；Ubuntu Secret Service 未验证，
   CI 临时环境变量 key 路径未实现；同一 OS 用户下的其他进程仍可读取该用户凭证。
-- `AGENTS.md` §6 的测试基线仍写 45 passed，当前已为 57 passed；修改需用户批准。
+- 数据出机策略尚无模型适配器实际调用；数据类别是调用方声明的标签，不做内容扫描；
+  无逐次发送确认；策略文件与审计依赖 OS 用户账户隔离；Ubuntu 未验证。
+- 策略检查返回 403 时浏览器控制台会记录资源加载错误，属预期网络日志，不是 JS 异常。
 - 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
 - `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。
 - 正式名称与许可证未定。

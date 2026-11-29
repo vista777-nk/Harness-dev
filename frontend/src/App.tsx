@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, streamUrl } from "./api";
 import { CreateRunForm } from "./components/CreateRunForm";
 import { CredentialPanel } from "./components/CredentialPanel";
+import { PolicyPanel } from "./components/PolicyPanel";
 import { RunDetail } from "./components/RunDetail";
 import { RunList } from "./components/RunList";
 import { TopBar } from "./components/TopBar";
@@ -10,8 +11,11 @@ import { mergeEvent } from "./lib/events";
 import type {
   Credential,
   CredentialSaveInput,
+  EgressCheckInput,
+  EgressDecision,
   Event,
   Health,
+  PolicySummary,
   Run,
   RunCreateInput,
   RunStatus,
@@ -36,6 +40,9 @@ export default function App() {
   const [credentialsLoading, setCredentialsLoading] = useState(true);
   const [credentialBusy, setCredentialBusy] = useState(false);
   const [credentialError, setCredentialError] = useState<string | null>(null);
+  const [policies, setPolicies] = useState<PolicySummary | null>(null);
+  const [policiesLoading, setPoliciesLoading] = useState(true);
+  const [policiesError, setPoliciesError] = useState<string | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
 
   const reportError = useCallback((error: unknown) => {
@@ -86,13 +93,29 @@ export default function App() {
     }
   }, [reportError]);
 
+  const loadPolicies = useCallback(async () => {
+    setPoliciesLoading(true);
+    try {
+      setPolicies(await api.getPolicies());
+      setPoliciesError(null);
+    } catch (error) {
+      setPoliciesError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+    } finally {
+      setPoliciesLoading(false);
+    }
+  }, [reportError]);
+
   useEffect(() => {
     void loadHealth();
     void loadRuns();
     void loadCredentials();
+    void loadPolicies();
     const timer = window.setInterval(() => void loadHealth(), 15_000);
     return () => window.clearInterval(timer);
-  }, [loadHealth, loadRuns, loadCredentials]);
+  }, [loadHealth, loadRuns, loadCredentials, loadPolicies]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -227,6 +250,17 @@ export default function App() {
     }
   }
 
+  async function checkEgress(input: EgressCheckInput): Promise<EgressDecision> {
+    try {
+      return await api.checkEgress(input);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      throw error;
+    }
+  }
+
   async function deleteCredential(credential: Credential): Promise<void> {
     setCredentialBusy(true);
     try {
@@ -271,6 +305,13 @@ export default function App() {
             onSave={saveCredential}
             onDelete={deleteCredential}
             onRefresh={() => void loadCredentials()}
+          />
+          <PolicyPanel
+            summary={policies}
+            loading={policiesLoading}
+            error={policiesError}
+            onRefresh={() => void loadPolicies()}
+            onCheck={checkEgress}
           />
           <RunList
             runs={runs}

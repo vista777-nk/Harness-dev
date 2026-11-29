@@ -11,11 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib
-import json
-import os
 import re
 import sqlite3
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -23,6 +20,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
+from .audit import AuditLog
 from .config import utc_now
 from .models import Credential
 
@@ -131,40 +129,6 @@ class KeyringBackend:
                 return False
             raise CredentialBackendError("删除操作系统凭证失败") from exc
         return True
-
-
-class AuditLog:
-    """Append-only audit trail that must never contain secret values."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-
-    def append(
-        self,
-        action: str,
-        *,
-        provider: str,
-        profile: str,
-        fingerprint: str = "",
-        result: str = "ok",
-        detail: str = "",
-    ) -> None:
-        record = {
-            "ts": utc_now(),
-            "action": action,
-            "provider": provider,
-            "profile": profile,
-            "fingerprint": fingerprint,
-            "result": result,
-            "detail": detail,
-        }
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
-        with self._lock, self.path.open("a", encoding="utf-8", newline="\n") as handle:
-            handle.write(line)
-            handle.flush()
-            os.fsync(handle.fileno())
 
 
 class CredentialIndex:
@@ -351,6 +315,8 @@ class CredentialStore:
                 provider=provider,
                 profile=profile,
                 fingerprint=record.fingerprint,
+                result="ok",
+                detail="",
             )
         except OSError as exc:
             raise CredentialError("审计日志写入失败。") from exc
@@ -395,6 +361,7 @@ class CredentialStore:
                 provider=provider,
                 profile=profile,
                 fingerprint=existing.fingerprint,
+                result="ok",
                 detail="" if removed else "keyring entry already absent",
             )
         except OSError as exc:

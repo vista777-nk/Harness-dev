@@ -1,8 +1,11 @@
 import type {
   Credential,
   CredentialSaveInput,
+  EgressCheckInput,
+  EgressDecision,
   Event,
   Health,
+  PolicySummary,
   Run,
   RunCreateInput,
   RunStatus,
@@ -10,11 +13,13 @@ import type {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly body: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -36,14 +41,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
-    let detail = await response.text();
+    const raw = await response.text();
+    let detail = raw;
+    let parsedBody: unknown;
     try {
-      const parsed = JSON.parse(detail) as { detail?: unknown };
-      if (typeof parsed.detail === "string") detail = parsed.detail;
+      parsedBody = JSON.parse(raw) as unknown;
+      if (
+        typeof parsedBody === "object" &&
+        parsedBody !== null &&
+        typeof (parsedBody as { detail?: unknown }).detail === "string"
+      ) {
+        detail = (parsedBody as { detail: string }).detail;
+      }
     } catch {
       // Keep the raw body when it is not JSON.
     }
-    throw new ApiError(response.status, detail || response.statusText);
+    throw new ApiError(
+      response.status,
+      detail || response.statusText,
+      parsedBody,
+    );
   }
 
   if (response.status === 204) {
@@ -108,6 +125,28 @@ export const api = {
       `/api/credentials/${encodeURIComponent(provider)}/${encodeURIComponent(profile)}`,
       { method: "DELETE" },
     ),
+
+  getPolicies: () => request<PolicySummary>("/api/policies"),
+
+  checkEgress: async (input: EgressCheckInput): Promise<EgressDecision> => {
+    try {
+      return await request<EgressDecision>("/api/egress/check", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 403 &&
+        typeof error.body === "object" &&
+        error.body !== null &&
+        typeof (error.body as { allowed?: unknown }).allowed === "boolean"
+      ) {
+        return error.body as EgressDecision;
+      }
+      throw error;
+    }
+  },
 };
 
 export function streamUrl(runId: string, after: number): string {
