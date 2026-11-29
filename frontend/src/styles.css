@@ -36,7 +36,9 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -214,7 +216,9 @@ p {
   color: var(--muted);
 }
 
-.stack input {
+.stack input,
+.stack select,
+.stack textarea {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -222,7 +226,14 @@ p {
   font-size: 13px;
 }
 
+.stack textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
 .stack input:focus-visible,
+.stack select:focus-visible,
+.stack textarea:focus-visible,
 .note-form input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -478,6 +489,96 @@ p {
   border: 1px solid #e6c9c3;
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+/* ---------- model calls ---------- */
+
+.model-run {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.model-run-warn {
+  color: var(--danger);
+}
+
+.model-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.model-actions button {
+  flex: 1;
+}
+
+.model-probe {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+}
+
+.model-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-models li {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.model-result {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #b9d8c6;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: #1f5b3d;
+}
+
+.model-result-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.model-result pre {
+  max-height: 220px;
+  margin: 8px 0;
+  padding: 8px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.model-result-meta {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- run list ---------- */

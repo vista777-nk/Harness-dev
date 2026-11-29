@@ -108,6 +108,49 @@ export interface EgressDecision {
   policy_fingerprint: string;
 }
 
+export interface ModelProbeInput {
+  provider: string;
+  profile: string;
+}
+
+export interface ModelProbeResult {
+  provider: string;
+  base_url: string;
+  models: string[];
+  latency_ms: number;
+}
+
+export interface ModelChatInput {
+  provider: string;
+  profile: string;
+  model: string;
+  prompt: string;
+  data_classes: DataClass[];
+  temperature: number | null;
+  max_tokens: number | null;
+}
+
+export interface ModelUsage {
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  total_tokens: number | null;
+}
+
+export interface ModelChatResult {
+  run_id: string;
+  provider: string;
+  profile: string;
+  model: string;
+  response_model: string;
+  request_id: string;
+  content: string;
+  finish_reason: string;
+  usage: ModelUsage;
+  latency_ms: number;
+  data_classes: DataClass[];
+  policy_fingerprint: string;
+}
+
 export type StreamState =
   | "idle"
   | "connecting"

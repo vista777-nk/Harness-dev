@@ -6,8 +6,9 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0.2**。已有 Python CLI 启动器、React + TypeScript Web UI、Windows
-Credential Manager 凭证存储，以及项目级数据出机策略与审计；尚未接入模型，尚未实现
+当前阶段：**M0.2 + M1 前置**。已有 Python CLI 启动器、React + TypeScript Web UI、
+Windows Credential Manager 凭证存储、项目级数据出机策略与审计，以及 DeepSeek /
+OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，OpenAI 未真测）；尚未实现
 Agent 循环、工具权限、分层记忆、检查点恢复和桌面 `.exe` 启动器。
 
 ## 当前可用
@@ -28,6 +29,9 @@ Agent 循环、工具权限、分层记忆、检查点恢复和桌面 `.exe` 启
 - 数据出机策略：本机 `policies.toml` 与默认拒绝；`local_only` 项目禁止云模型；
   `cloud_allowed` 需要精确模型与数据类别白名单及授权记录；发送前检查并写入
   `data/audit.jsonl`；Web UI 只读展示策略并支持预检，不提供写入入口。
+- 模型调用：按已登记任务发起 DeepSeek / OpenAI 兼容单轮对话；发送前强制经过
+  项目策略，拒绝时不读取密钥、不发请求；支持模型列表探测；事件只记录模型、参数、
+  usage、延迟、request id 与错误，不记录提示词/回复；密钥只从 OS 凭证库读取。
 
 ## 快速开始
 
@@ -82,8 +86,24 @@ python -m venv .venv
 
 策略文件由用户维护，Harness 只读不写。左侧「数据出机策略」面板展示当前策略与
 解析问题，并可对“项目 + 模型 + 数据类别”做预检；预检不发送任何数据。所有检查
-（允许与拒绝）都写入 `data/audit.jsonl`；审计写失败按拒绝处理。当前尚无模型
-适配器调用，策略只覆盖未来的发送前检查点。
+（允许与拒绝）都写入 `data/audit.jsonl`；审计写失败按拒绝处理。T-003 的真实模型
+调用已强制经过同一检查：拒绝时返回 403，不读取密钥，也不发网络请求。
+
+## 模型调用
+
+左侧「模型调用」面板绑定当前选中的任务，项目取自任务本身。选择 provider
+（`deepseek` 或 `openai`）、profile、模型、提示词、数据类别与参数后，可先「探测模型」，
+再「发送调用」。固定供应商与 base URL，不接受任意地址；提示词始终按 `prompt`
+类别检查，即使界面漏选也会由后台补入。
+
+调用按顺序执行：策略允许 → 写 `egress.allowed` 审计 → 写 `model.requested` 事件
+→ 从 OS 凭证库读取密钥 → 发 HTTP → 写 `model.responded` 或 `model.failed`。
+事件只记录模型标识、参数、prompt 字符数、usage、延迟、request id、错误与策略
+指纹；不记录提示词或回复正文。回复只显示在当前页面，不写入事件、SQLite 或产物。
+
+当前为同步单轮、非流式、无自动重试；不读取环境代理（`trust_env=False`）。
+2026-11-29 DeepSeek 实测模型为 `deepseek-flash`、`deepseek-v4-pro`；策略必须使用
+探测返回的精确 ID，供应商改名后需重新探测并更新策略。OpenAI 真实调用未验证。
 
 ## 前端开发
 
@@ -111,9 +131,9 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **73 passed**；前端 **8 passed**；Ruff 全绿；mypy strict
-无问题（14 个源文件）。真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows
-凭证库与数据出机策略证据见 [docs/STATUS.md](docs/STATUS.md)。
+2026-11-29 基线：Python **87 passed**；前端 **11 passed**；Ruff 全绿；mypy strict
+无问题（15 个源文件）。真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows
+凭证库、数据出机策略与真实 DeepSeek 调用证据见 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
 
@@ -128,6 +148,7 @@ Python 后台（FastAPI，127.0.0.1）
    ├── 产物（SHA-256 内容寻址）
    ├── 凭证（OS 凭证库；SQLite 只存元数据与指纹）
    ├── 数据出机策略（本机 TOML，默认拒绝；发送前检查 + 审计）
+   ├── 模型适配（DeepSeek / OpenAI 兼容；策略前置；事件仅元数据）
    └── SSE ──► 系统浏览器 Web UI
 ```
 
@@ -137,6 +158,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-002 回环端口与会话](docs/decisions/TDR-002-loopback-port.md)
 - [TDR-003 跨平台凭证存储](docs/decisions/TDR-003-credential-storage.md)
 - [TDR-004 数据出机策略](docs/decisions/TDR-004-data-egress-policy.md)
+- [TDR-005 模型适配器与真实调用边界](docs/decisions/TDR-005-model-adapter.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录
@@ -155,6 +177,7 @@ CHANGELOG.md          变更记录
 
 - 不做远程指挥、局域网服务、即时通讯网关或云控制台。
 - 云模型只由本机后台在项目策略允许时主动调用；仅本地项目禁止自动回退到云模型。
+- 模型请求直连固定供应商地址，不继承环境代理；需要代理时必须显式配置并纳入策略与审计。
 - 密钥、运行时数据、本机路径不进入 Git。
 - 开发期不使用鼠标/键盘/UIA 自动化绕过 API 或测试；产品级桌面控制是未来的显式授权能力。
 

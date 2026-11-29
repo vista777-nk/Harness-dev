@@ -11,6 +11,10 @@ from .policy import DataClass, PolicyMode
 RunStatus = Literal["created", "running", "succeeded", "failed", "cancelled", "unknown"]
 
 
+def _default_data_classes() -> list[DataClass]:
+    return ["prompt"]
+
+
 class RunCreate(BaseModel):
     """Fields accepted when a new run is registered."""
 
@@ -145,4 +149,71 @@ class EgressDecisionView(BaseModel):
     mode: str
     reasons: list[str]
     detail: str
+    policy_fingerprint: str
+
+
+class ModelProbeRequest(BaseModel):
+    """Identify a stored credential; probing sends no project data."""
+
+    provider: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    profile: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+class ModelProbeResult(BaseModel):
+    """Models reported by an OpenAI-compatible provider."""
+
+    provider: str
+    base_url: str
+    models: list[str]
+    latency_ms: int
+
+
+class ModelChatRequest(BaseModel):
+    """One explicit chat call; the prompt is always checked as ``prompt``."""
+
+    provider: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    profile: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    model: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=20_000)
+    data_classes: list[DataClass] = Field(
+        default_factory=_default_data_classes,
+        min_length=1,
+        max_length=8,
+    )
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=None, ge=1, le=8192)
+
+    @field_validator("prompt")
+    @classmethod
+    def _clean_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("prompt must not be blank")
+        if "\x00" in value:
+            raise ValueError("prompt must not contain NUL")
+        return value
+
+
+class ModelUsage(BaseModel):
+    """Token usage as reported by the provider; fields may be absent."""
+
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+class ModelChatResult(BaseModel):
+    """A completed call; content is returned but not persisted by Harness."""
+
+    run_id: str
+    provider: str
+    profile: str
+    model: str
+    response_model: str
+    request_id: str
+    content: str
+    finish_reason: str
+    usage: ModelUsage
+    latency_ms: int
+    data_classes: list[DataClass]
     policy_fingerprint: str

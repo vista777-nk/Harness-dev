@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -33,6 +34,7 @@ from .credentials import (
     KeyringBackend,
 )
 from .events import EventLog, EventLogError
+from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
 from .models import (
     Artifact,
     ArtifactIn,
@@ -42,6 +44,9 @@ from .models import (
     EgressDecisionView,
     Event,
     EventIn,
+    ModelChatRequest,
+    ModelProbeRequest,
+    ModelProbeResult,
     PolicyIssueView,
     PolicyProjectView,
     PolicySummary,
@@ -80,6 +85,7 @@ def create_app(
     settings: Settings,
     *,
     credential_backend: CredentialBackend | None = None,
+    model_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Build the app with explicit stores so tests can use a temporary home."""
     settings.ensure_dirs()
@@ -92,6 +98,13 @@ def create_app(
         credential_backend or KeyringBackend(),
     )
     egress_gate = CloudEgressGate(settings.policies_path, settings.audit_path)
+    model_gateway = ModelGateway(
+        store,
+        event_log,
+        credentials,
+        egress_gate,
+        ModelAdapter(transport=model_transport),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -108,6 +121,7 @@ def create_app(
     app.state.artifacts = artifacts
     app.state.credentials = credentials
     app.state.egress_gate = egress_gate
+    app.state.model_gateway = model_gateway
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -347,6 +361,32 @@ def create_app(
         decision = egress_gate.check(data.project, data.model, data.data_classes)
         body = EgressDecisionView.model_validate(decision).model_dump(mode="json")
         return JSONResponse(body, status_code=200 if decision.allowed else 403)
+
+    @app.post(
+        "/api/models/probe",
+        response_model=ModelProbeResult,
+        dependencies=[Depends(require_session)],
+    )
+    def probe_models(data: ModelProbeRequest) -> ModelProbeResult:
+        try:
+            return model_gateway.probe(data.provider, data.profile)
+        except CredentialError as exc:
+            raise _credential_http_error(exc) from exc
+        except ModelAdapterError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
+
+    @app.post("/api/runs/{run_id}/model/chat", dependencies=[Depends(require_session)])
+    def model_chat(run_id: str, data: ModelChatRequest) -> Response:
+        try:
+            result = model_gateway.chat(run_id, data)
+        except ModelEgressDeniedError as exc:
+            body = EgressDecisionView.model_validate(exc.decision).model_dump(mode="json")
+            return JSONResponse(body, status_code=403)
+        except CredentialError as exc:
+            raise _credential_http_error(exc) from exc
+        except ModelAdapterError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
+        return JSONResponse(result.model_dump(mode="json"), status_code=200)
 
     web_dir = Path(__file__).parent / "web"
     if web_dir.is_dir():

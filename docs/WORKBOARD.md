@@ -21,8 +21,8 @@
 | T-000 | P0 | 治理基线与 M0 走通骨架 | core | Qoder | Done（2026-11-29 用户验收） | `pytest`；`ruff check .`；`mypy`；真实进程冒烟 | 见第 3 节 |
 | T-001 | P0 | 启动器 + 过期 runtime 检测 + 单实例保护 | launcher | Qoder | Done（2026-11-29 用户验收；已手动提交 9d37966） | 杀进程后重启不误接旧端口；双开不产生两个后台 | 见第 3.1 节 |
 | T-002 | P0 | React + TypeScript UI 替换占位页 | ui | Qoder | Done（2026-11-29 用户验收；已手动提交 bade6ee） | 浏览器创建任务并实时看到事件；截图留证 | 见第 3.2 节 |
-| T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | 待认领 | Proposed | 一次真实调用；记录模型标识、参数、用量与错误 | 需 T-009 完成与真实 key |
-| T-004 | P1 | 项目策略文件与数据出机收口 | policy | Qoder | Review（Windows 本机验证通过，待用户复核） | 禁止出机项目被拦截并写入审计事件 | 见第 3.4 节 |
+| T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | Qoder | Review（2026-11-29 本机实测通过；待用户验收） | 一次真实调用；记录模型标识、参数、用量与错误 | 见第 3.5 节 |
+| T-004 | P1 | 项目策略文件与数据出机收口 | policy | Qoder | Done（2026-11-29 用户验收；已手动提交 bca7b17） | 禁止出机项目被拦截并写入审计事件 | 见第 3.4 节 |
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | 待认领 | Proposed | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | — |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | 待认领 | Proposed | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | — |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
@@ -155,25 +155,75 @@
   `data/evidence/t004-backend.log`（后台日志，仓库忽略）。
 - 未验证：尚无模型适配器实际调用，真实请求未运行；数据类别是调用方标签，无内容
   扫描；无逐次发送确认；Ubuntu 未运行。
-- 状态：`Review`（2026-11-29 Windows 本机验证通过），源码、测试、构建与文档仍在
-  工作区，未提交；等待用户复核 TDR-004 与验收证据。
+- 状态：`Done`（2026-11-29 用户验收）；源码、测试、构建与文档由用户手动提交为
+  `bca7b17`。TDR-004 随 T-004 一并接受；Ubuntu 仍未验证。
+
+### 3.5 T-003 验证记录（2026-11-29）
+
+- 实现：`src/harness/llm.py`（固定 provider 注册表、`ModelAdapter`、`ModelGateway`）；
+  `POST /api/models/probe` 与 `POST /api/runs/{run_id}/model/chat`；`app.py` 支持注入
+  httpx transport；`models.py` 增加探测与对话模型；`credentials.get_secret()`；
+  前端「模型调用」面板（provider/profile/模型/提示词/数据类别/参数/探测/发送/
+  回复与 usage）与共享数据类别标签；`httpx` 改为运行时依赖。
+- 发送顺序：校验 provider → 读取任务与项目 → `CloudEgressGate`（提示词始终按
+  `prompt` 检查）→ 写 `egress.allowed` 审计 → 写 `model.requested` → 读 OS 凭证 →
+  发 HTTP → 写 `model.responded` / `model.failed`。拒绝时 403，不读密钥、不发请求。
+- 事件只写元数据（模型、参数、usage、延迟、request id、错误、策略指纹），不含
+  提示词、回复或密钥；探测写 `model.probe` 审计。前端不持久化回复。
+- 测试：Python **87 passed**（新增 14 个适配器/API 测试，含 NO_PROXY 回归）；
+  Ruff **All checks passed**；mypy strict **no issues in 15 source files**；
+  前端 Vitest **11 passed**（5 文件，新增 ModelPanel 3 项）；构建 41 modules
+  （JS 249.36 kB / CSS 10.57 kB）。
+- 修复：httpx 0.29 在读取 `NO_PROXY=[::1]` 时于发请求前抛 `InvalidURL`；客户端改为
+  `trust_env=False` 并新增回归测试。首次真实探测因此 500，修复后首次重试仍遇一次
+  网络 502（审计保留），再次重试 200 / 162 ms。
+- Windows 实机（真实 key 由用户在本机 UI 输入，未经过聊天）：
+  - 探测返回 **deepseek-flash、deepseek-v4-pro**；`deepseek-chat` 不在列表，策略改为
+    精确允许实测 ID。
+  - 真实调用 1：`deepseek-v4-pro`，max_tokens 64，`finish_reason=length`，
+    usage 98/64/162，1651 ms，`response_chars=0`（推理预算耗尽，正文为空）。
+  - 真实调用 2：`deepseek-flash`，max_tokens 128，`finish_reason=stop`，
+    usage 45/114/159，30796 ms，回复“已收到 Harness 的本机测试消息，通信正常。”
+  - 真实错误：临时允许 `deepseek-does-not-exist`，上游 400；
+    `model.failed` 记录 stage=request、error_type=invalid_request_error、
+    status_code=400、137 ms、策略指纹 `841d6b6d83b5`；随后已从策略移除。
+  - 事件 seq：1 `run.created`；2/3 v4-pro；4/5 flash；6/7 错误模型。
+  - 审计：credential.create、model.probe error、model.probe ok、egress.allowed ×3。
+  - 密钥不落盘：以真实 key 在内存中扫描 `data/t003-live`、`data/evidence/t003-*`
+    与 `src/harness/web`，**0 命中**；仅显示掩码 `****40d2` 与指纹
+    `sha256:7127babb5710`。
+  - 网络：probe 500/502/200；chat 200/200/400；控制台仅上述资源加载错误与后台
+    重启时 SSE 断线 401，无 JavaScript/React 异常。
+- 证据：`data/evidence/t003-live-chat.png`（成功调用全页）、
+  `data/evidence/t003-live-error.png`（真实 400 与 model.failed）、
+  `data/evidence/t003-network.json`、`data/evidence/t003-live-2026-11-29.txt`、
+  `data/evidence/t003-backend.log`、`data/evidence/t003-backend-2.log`；
+  `data/t003-live/data/audit.jsonl`、
+  `data/t003-live/data/runs/3fd9af33ee8f4c639e9d04ca6c479b0f/events.jsonl`。
+- 未验证：OpenAI 真实调用、Ubuntu、流式输出、工具调用、多轮上下文、代理支持；
+  首次冷连接在本机曾接近 10 秒超时，偶发 502 已保留记录。
+- 状态：`Review`，等待用户验收；尚未提交。TDR-005 同步处于 Review。
 
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000/T-001/T-002/T-009 验收通过；`AGENTS.md` §6 基线已按用户批准更新为
-**57 passed**（前端 **6 passed**）；TDR-004 方案随 T-004 实现，待用户复核。
+T-000/T-001/T-002/T-004/T-009 验收通过；`AGENTS.md` §6 基线已按用户批准更新为
+**57 passed**（前端 **6 passed**）；TDR-004 随 T-004 一并接受。
 
-待用户决策：
+待用户复核：T-003 与 TDR-005（模型适配器、真实 DeepSeek 调用与错误路径）。
+等待用户决定的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
+4. 验收用真实 DeepSeek key 仍保留在 Windows Credential Manager
+   （显示名 `Harness-dev`）；如不再需要，可在「模型凭证」面板删除。
 
 ## 5. 下一步建议
 
-- T-004 已实现并通过 Windows 本机验证，状态 `Review`；等待用户复核后再进入 T-003。
-- T-003 云模型适配：真实请求必须先通过 `CloudEgressGate`；进入前通知用户，由用户
-  在本机「模型凭证」面板输入真实 DeepSeek key；key 不进入聊天、仓库或日志。
-  Ubuntu / Secret Service 仍属未验证。
+- T-003 已完成本机实测并进入 `Review`：真实 DeepSeek 调用两次成功、一次真实
+  400 错误已记录，密钥未进入事件/审计/日志/构建/截图。请用户复核第 3.5 节与
+  TDR-005 后决定是否验收与提交。
+- 验收后建议进入 T-005（实验作业2 跨模型续跑）；Ubuntu / Secret Service、
+  OpenAI 真实调用、流式与工具调用仍未验证。

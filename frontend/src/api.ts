@@ -5,6 +5,10 @@ import type {
   EgressDecision,
   Event,
   Health,
+  ModelChatInput,
+  ModelChatResult,
+  ModelProbeInput,
+  ModelProbeResult,
   PolicySummary,
   Run,
   RunCreateInput,
@@ -147,6 +151,21 @@ export const api = {
       throw error;
     }
   },
+
+  probeModels: (input: ModelProbeInput) =>
+    request<ModelProbeResult>("/api/models/probe", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  chatModel: (runId: string, input: ModelChatInput) =>
+    request<ModelChatResult>(
+      `/api/runs/${encodeURIComponent(runId)}/model/chat`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    ),
 };
 
 export function streamUrl(runId: string, after: number): string {

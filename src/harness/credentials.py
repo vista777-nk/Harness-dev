@@ -245,6 +245,17 @@ class CredentialStore:
     def list(self) -> list[CredentialRecord]:
         return self.index.list()
 
+    def get_secret(self, provider: str, profile: str) -> str:
+        """Read a key for a locally registered credential; never log it."""
+        self.validate_identity(provider, profile)
+        if self.index.get(provider, profile) is None:
+            raise CredentialNotFoundError("凭证不存在。")
+        credential_id = f"harness:{provider}:{profile}"
+        secret = self.backend.get(credential_id)
+        if secret is None:
+            raise CredentialNotFoundError("操作系统凭证库中没有该密钥。")
+        return secret
+
     def save(
         self,
         provider: str,

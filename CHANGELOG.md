@@ -60,6 +60,30 @@ All notable changes to Harness are documented in this file.
   返回 200、fingerprint `eb063f2e993f`；审计 3 条 blocked/allowed/blocked。截图
   `data/evidence/t004-policy-verified.png`、`data/evidence/t004-blocked-verified.png`，
   记录 `data/evidence/t004-live-2026-11-29.txt`（仓库忽略）。
+- 新增 T-003 模型适配器：`src/harness/llm.py` 固定 `deepseek` / `openai` 供应商与
+  base URL，支持 `GET /models` 探测和单轮 `POST /chat/completions`；新增
+  `POST /api/models/probe` 与任务级 `POST /api/runs/{run_id}/model/chat`。
+- 真实调用强制经过 T-004 的 `CloudEgressGate`：项目取自任务，提示词恒按 `prompt`
+  检查；拒绝时返回 403，不读取密钥、不发请求；允许后先写 `egress.allowed` 审计，
+  再读 OS 凭证并发请求。
+- 新增 `model.requested` / `model.responded` / `model.failed` 事件，仅记录模型、
+  参数、prompt 字符数、usage、延迟、request id、错误与策略指纹；不记录提示词、
+  回复或密钥。探测写入 `model.probe` 审计。
+- 新增前端「模型调用」面板：任务/项目、provider/profile、模型、提示词、数据类别、
+  temperature/max_tokens、探测、发送、回复与 usage/延迟/request id/策略指纹/错误；
+  新增共享数据类别标签模块；新增 3 个 ModelPanel 测试。
+- 新增 14 个 Python 模型适配器测试（策略顺序、提示词强制检查、凭证缺失、上游
+  401/超时、探测审计、会话/来源校验、422、未知任务/项目、畸形模型列表、NO_PROXY
+  回归）；Python 总数 **87 passed**，前端 **11 passed**，mypy **15 source files**。
+- Windows 真实 DeepSeek 验收（2026-11-29）：探测 200 / 162 ms，模型
+  `deepseek-flash`、`deepseek-v4-pro`；真实对话 200 ×2（v4-pro usage 98/64/162、
+  `finish_reason=length`、正文空；flash usage 45/114/159、`finish_reason=stop`，
+  回复 25 字符）；真实错误模型 400 并写 `model.failed`（stage=request、
+  error_type=invalid_request_error、137 ms）。真实 key 由用户本机 UI 输入，
+  扫描 live 数据、证据与构建产物 0 命中。截图 `data/evidence/t003-live-chat.png`、
+  `data/evidence/t003-live-error.png`，记录 `data/evidence/t003-live-2026-11-29.txt`。
+- 新增 `docs/decisions/TDR-005-model-adapter.md`：固定供应商、策略前置、密钥顺序、
+  元数据事件、直连与无重试边界；状态 Review，待用户复核。
 
 ### Changed
 
@@ -79,8 +103,12 @@ All notable changes to Harness are documented in this file.
 - 凭证轮换时若未提供新显示名，保留已有显示名，不再回退为 provider。
 - `Settings` 增加 `policies_path`；`create_app` 创建并挂载 `CloudEgressGate`，允许测试
   注入；静态构建产物更新为 39 modules（JS 243.34 kB / CSS 9.29 kB）。
+- `httpx` 从开发依赖移入运行时依赖；`create_app` 支持注入 `httpx.BaseTransport`，
+  `ModelGateway` 挂载到 `app.state`；静态构建产物更新为 41 modules
+  （JS 249.36 kB / CSS 10.57 kB）。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
+- TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 进入 Review。
 
 ### Fixed
 
@@ -90,6 +118,9 @@ All notable changes to Harness are documented in this file.
   `data/evidence/m0-ui-verified.png`）。
 - 凭证 API 的请求校验失败统一移除 `input`/`ctx`，防止 FastAPI 默认 422 响应把
   提交的密钥回显给客户端；新增回归测试。
+- 模型适配器改为 `trust_env=False` 直连：httpx 0.29 会把 `NO_PROXY` 中的 `[::1]`
+  解析为非法端口并在发请求前抛 `InvalidURL`（真实探测先返回 500）；新增
+  `test_adapter_client_ignores_malformed_proxy_environment` 守护。
 
 ### Known issues
 
@@ -102,8 +133,16 @@ All notable changes to Harness are documented in this file.
 - 前端真实浏览器 E2E 未自动化；当前为 Vitest + jsdom 组件测试与手工验收。
 - 凭证存储仅在 Windows Credential Manager 上验证；Ubuntu Secret Service 未验证，
   CI 临时环境变量 key 路径未实现；同一 OS 用户下的其他进程仍可读取该用户凭证。
-- 数据出机策略尚无模型适配器实际调用；数据类别是调用方声明的标签，不做内容扫描；
-  无逐次发送确认；策略文件与审计依赖 OS 用户账户隔离；Ubuntu 未验证。
+- 数据出机策略已接入真实模型调用：拒绝时 403 且不读密钥、不发请求；数据类别仍是
+  调用方标签，不做内容扫描；无逐次发送确认；策略文件与审计依赖 OS 用户账户隔离；
+  Ubuntu 未验证。
+- 模型适配仅验证 DeepSeek；OpenAI 同协议未真测。无流式、工具、多轮上下文、响应
+  持久化、自动重试、代理与成本/限流控制；回复只在当前 UI，刷新即失。
+- 模型适配器不读取环境代理（`trust_env=False`）；需要代理时必须显式设计并纳入
+  策略/审计。首次冷连接在本机曾接近连接超时并出现一次 502，需用户重试。
+- 2026-11-29 DeepSeek `/models` 只返回 `deepseek-flash`、`deepseek-v4-pro`，
+  `deepseek-chat` 不在列表；策略需使用实测 ID。`deepseek-v4-pro` + max_tokens 64
+  会因推理预算耗尽返回空正文（`finish_reason=length`），UI 如实显示。
 - 策略检查返回 403 时浏览器控制台会记录资源加载错误，属预期网络日志，不是 JS 异常。
 - 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
 - `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。

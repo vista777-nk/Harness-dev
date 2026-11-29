@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, streamUrl } from "./api";
 import { CreateRunForm } from "./components/CreateRunForm";
 import { CredentialPanel } from "./components/CredentialPanel";
+import { ModelPanel } from "./components/ModelPanel";
 import { PolicyPanel } from "./components/PolicyPanel";
 import { RunDetail } from "./components/RunDetail";
 import { RunList } from "./components/RunList";
@@ -15,6 +16,10 @@ import type {
   EgressDecision,
   Event,
   Health,
+  ModelChatInput,
+  ModelChatResult,
+  ModelProbeInput,
+  ModelProbeResult,
   PolicySummary,
   Run,
   RunCreateInput,
@@ -261,6 +266,31 @@ export default function App() {
     }
   }
 
+  async function probeModels(input: ModelProbeInput): Promise<ModelProbeResult> {
+    try {
+      return await api.probeModels(input);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      throw error;
+    }
+  }
+
+  async function sendModelCall(
+    runId: string,
+    input: ModelChatInput,
+  ): Promise<ModelChatResult> {
+    try {
+      return await api.chatModel(runId, input);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      throw error;
+    }
+  }
+
   async function deleteCredential(credential: Credential): Promise<void> {
     setCredentialBusy(true);
     try {
@@ -312,6 +342,12 @@ export default function App() {
             error={policiesError}
             onRefresh={() => void loadPolicies()}
             onCheck={checkEgress}
+          />
+          <ModelPanel
+            run={current}
+            credentials={credentials}
+            onProbe={probeModels}
+            onChat={sendModelCall}
           />
           <RunList
             runs={runs}

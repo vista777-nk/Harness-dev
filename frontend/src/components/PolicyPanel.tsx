@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 
+import { DATA_CLASS_LABELS, DATA_CLASS_OPTIONS } from "../lib/dataClasses";
 import type {
   DataClass,
   EgressCheckInput,
@@ -14,21 +15,6 @@ interface Props {
   onRefresh: () => void;
   onCheck: (input: EgressCheckInput) => Promise<EgressDecision>;
 }
-
-const DATA_CLASS_OPTIONS: ReadonlyArray<{ value: DataClass; label: string }> = [
-  { value: "prompt", label: "指令/上下文" },
-  { value: "metadata", label: "运行元数据" },
-  { value: "code", label: "代码" },
-  { value: "logs", label: "日志" },
-  { value: "screenshots", label: "截图" },
-  { value: "memory", label: "记忆检索" },
-  { value: "metrics", label: "指标" },
-  { value: "artifacts", label: "产物" },
-];
-
-const DATA_CLASS_LABELS = new Map(
-  DATA_CLASS_OPTIONS.map((option) => [option.value, option.label]),
-);
 
 export function PolicyPanel({
   summary,
