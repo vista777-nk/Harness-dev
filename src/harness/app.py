@@ -8,6 +8,7 @@ import json
 import mimetypes
 import os
 import threading
+import uuid
 import webbrowser
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -38,6 +39,8 @@ from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelG
 from .models import (
     Artifact,
     ArtifactIn,
+    Checkpoint,
+    CheckpointCreate,
     Credential,
     CredentialSave,
     EgressCheck,
@@ -50,11 +53,18 @@ from .models import (
     PolicyIssueView,
     PolicyProjectView,
     PolicySummary,
+    ResumeRequest,
     Run,
     RunCreate,
     RunStatusUpdate,
 )
 from .policy import CloudEgressGate
+from .recovery import (
+    RecoveryError,
+    checkpoint_from_event,
+    read_checkpoints,
+    recover_interrupted_runs,
+)
 from .store import RunStore
 
 # Windows resolves some extensions through the registry and may report
@@ -108,6 +118,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # A previous backend may have died while a run said "running". Mark it
+        # interrupted, but never replay the external action or inspect its
+        # process from here; the user must verify external state explicitly.
+        app.state.recovered_run_ids = recover_interrupted_runs(store, event_log)
         if settings.open_browser:
             url = f"{settings.base_url}/bootstrap?token={quote(settings.token)}"
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
@@ -122,6 +136,7 @@ def create_app(
     app.state.credentials = credentials
     app.state.egress_gate = egress_gate
     app.state.model_gateway = model_gateway
+    app.state.recovered_run_ids = []
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -210,6 +225,14 @@ def create_app(
             raise HTTPException(status_code=404, detail="run not found")
         if before.status == data.status:
             return before
+        if (
+            before.status in {"interrupted", "unknown"}
+            and data.status == "running"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="verify external state and use the checkpoint resume endpoint",
+            )
         updated = store.update_status(run_id, data.status)
         if updated is None:
             raise HTTPException(status_code=404, detail="run not found")
@@ -238,6 +261,93 @@ def create_app(
         if store.get_run(run_id) is None:
             raise HTTPException(status_code=404, detail="run not found")
         return event_log.append(run_id, data)
+
+    def require_checkpoints(run_id: str) -> list[Checkpoint]:
+        try:
+            return read_checkpoints(event_log, run_id)
+        except RecoveryError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.get(
+        "/api/runs/{run_id}/checkpoints",
+        dependencies=[Depends(require_session)],
+    )
+    def list_checkpoints(run_id: str) -> list[Checkpoint]:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return require_checkpoints(run_id)
+
+    @app.post(
+        "/api/runs/{run_id}/checkpoints",
+        response_model=Checkpoint,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def create_checkpoint(run_id: str, data: CheckpointCreate) -> Checkpoint:
+        if store.get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        checkpoint_id = uuid.uuid4().hex
+        event = event_log.append(
+            run_id,
+            EventIn(
+                type="run.checkpoint",
+                payload={
+                    "checkpoint_id": checkpoint_id,
+                    "label": data.label,
+                    "note": data.note,
+                    "external_state": data.external_state,
+                },
+            ),
+        )
+        try:
+            return checkpoint_from_event(event)
+        except RecoveryError as exc:  # pragma: no cover - we just wrote it
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.post(
+        "/api/runs/{run_id}/resume",
+        response_model=Run,
+        dependencies=[Depends(require_session)],
+    )
+    def resume_run(run_id: str, data: ResumeRequest) -> Run:
+        before = store.get_run(run_id)
+        if before is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        if before.status not in {"interrupted", "unknown"}:
+            raise HTTPException(
+                status_code=409,
+                detail="only interrupted or unknown runs can be resumed",
+            )
+        checkpoints = require_checkpoints(run_id)
+        if not checkpoints:
+            raise HTTPException(
+                status_code=409,
+                detail="record a checkpoint before resuming",
+            )
+        latest = checkpoints[-1]
+        if data.checkpoint_id != latest.id:
+            raise HTTPException(
+                status_code=409,
+                detail="resume requires the latest checkpoint",
+            )
+        event_log.append(
+            run_id,
+            EventIn(
+                type="run.resumed",
+                payload={
+                    "checkpoint_id": latest.id,
+                    "checkpoint_seq": latest.seq,
+                    "external_state": data.external_state,
+                    "note": data.note,
+                    "from": before.status,
+                    "to": "running",
+                },
+            ),
+        )
+        updated = store.update_status(run_id, "running")
+        if updated is None:  # pragma: no cover - checked above
+            raise HTTPException(status_code=404, detail="run not found")
+        return updated
 
     @app.get("/api/runs/{run_id}/stream", dependencies=[Depends(require_session)])
     async def stream_events(run_id: str, request: Request, after: int = 0) -> StreamingResponse:

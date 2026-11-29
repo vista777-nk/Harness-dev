@@ -10,6 +10,7 @@ import { RunList } from "./components/RunList";
 import { TopBar } from "./components/TopBar";
 import { mergeEvent } from "./lib/events";
 import type {
+  CheckpointCreateInput,
   Credential,
   CredentialSaveInput,
   EgressCheckInput,
@@ -21,18 +22,52 @@ import type {
   ModelProbeInput,
   ModelProbeResult,
   PolicySummary,
+  ResumeInput,
   Run,
   RunCreateInput,
   RunStatus,
   StreamState,
 } from "./types";
 
+const RUN_STATUSES: RunStatus[] = [
+  "created",
+  "running",
+  "interrupted",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "unknown",
+];
+
+function runIdFromLocation(): string | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("run");
+  return value?.trim() || null;
+}
+
+function isRunStatus(value: unknown): value is RunStatus {
+  return (
+    typeof value === "string" && (RUN_STATUSES as string[]).includes(value)
+  );
+}
+
+function statusFromEvent(event: Event): RunStatus | null {
+  if (event.type === "run.status_changed") {
+    return isRunStatus(event.payload.to) ? event.payload.to : null;
+  }
+  if (event.type === "run.interrupted") return "interrupted";
+  if (event.type === "run.resumed") return "running";
+  return null;
+}
+
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
   const [runsLoading, setRunsLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    runIdFromLocation(),
+  );
   const [current, setCurrent] = useState<Run | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -123,6 +158,18 @@ export default function App() {
   }, [loadHealth, loadRuns, loadCredentials, loadPolicies]);
 
   useEffect(() => {
+    // Keep the selected run in the URL so a reopened tab can attach by ID.
+    const url = new URL(window.location.href);
+    if (selectedId) url.searchParams.set("run", selectedId);
+    else url.searchParams.delete("run");
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [selectedId]);
+
+  useEffect(() => {
     if (!selectedId) {
       sourceRef.current?.close();
       sourceRef.current = null;
@@ -166,6 +213,21 @@ export default function App() {
           try {
             const event = JSON.parse(message.data) as Event;
             setEvents((previous) => mergeEvent(previous, event));
+            const nextStatus = statusFromEvent(event);
+            if (nextStatus) {
+              setCurrent((previous) =>
+                previous?.id === event.run_id
+                  ? { ...previous, status: nextStatus }
+                  : previous,
+              );
+              setRuns((previous) =>
+                previous.map((run) =>
+                  run.id === event.run_id
+                    ? { ...run, status: nextStatus }
+                    : run,
+                ),
+              );
+            }
           } catch (error) {
             console.error("无法解析 SSE 事件", error);
           }
@@ -231,6 +293,34 @@ export default function App() {
     if (!current) return false;
     try {
       await api.appendEvent(current.id, "note", { text });
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    }
+  }
+
+  async function createCheckpoint(
+    input: CheckpointCreateInput,
+  ): Promise<boolean> {
+    if (!current) return false;
+    try {
+      await api.createCheckpoint(current.id, input);
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    }
+  }
+
+  async function resumeRun(input: ResumeInput): Promise<boolean> {
+    if (!current) return false;
+    try {
+      const updated = await api.resumeRun(current.id, input);
+      setCurrent(updated);
+      setRuns((previous) =>
+        previous.map((run) => (run.id === updated.id ? updated : run)),
+      );
       return true;
     } catch (error) {
       reportError(error);
@@ -354,6 +444,7 @@ export default function App() {
             selectedId={selectedId}
             loading={runsLoading}
             onSelect={setSelectedId}
+            onOpenId={setSelectedId}
             onRefresh={() => void loadRuns()}
           />
         </aside>
@@ -383,6 +474,8 @@ export default function App() {
               streamState={streamState}
               onStatus={updateStatus}
               onAddNote={addNote}
+              onCreateCheckpoint={createCheckpoint}
+              onResume={resumeRun}
             />
           ) : (
             <div className="center-state">

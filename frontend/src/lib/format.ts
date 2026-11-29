@@ -3,6 +3,7 @@ import type { RunStatus, StreamState } from "../types";
 const STATUS_LABELS: Record<RunStatus, string> = {
   created: "已登记",
   running: "运行中",
+  interrupted: "已中断",
   succeeded: "成功",
   failed: "失败",
   cancelled: "已取消",

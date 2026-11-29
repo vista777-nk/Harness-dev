@@ -98,6 +98,15 @@ class RunStore:
             ).fetchall()
         return [self._to_run(row) for row in rows]
 
+    def list_runs_by_status(self, status: RunStatus) -> list[Run]:
+        """Return runs in one state, oldest first, for startup recovery."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM runs WHERE status = ? ORDER BY rowid ASC",
+                (status,),
+            ).fetchall()
+        return [self._to_run(row) for row in rows]
+
     def update_status(self, run_id: str, status: RunStatus) -> Run | None:
         now = utc_now()
         with self._connect() as connection:

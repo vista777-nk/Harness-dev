@@ -84,13 +84,32 @@ All notable changes to Harness are documented in this file.
   `data/evidence/t003-live-error.png`，记录 `data/evidence/t003-live-2026-11-29.txt`。
 - 新增 `docs/decisions/TDR-005-model-adapter.md`：固定供应商、策略前置、密钥顺序、
   元数据事件、直连与无重试边界；状态 Review，待用户复核。
-- 完成 T-005 验收 A（2026-11-29 本机实测，待用户验收）：真实实验作业2 的只读
-  验证命令在同一 run 记录首次失败（Harness `.venv` 缺 numpy，exit 1）、
+- 完成 T-005 验收 A（2026-11-29 用户验收，记录提交 `378d120`）：真实实验作业2 的
+  只读验证命令在同一 run 记录首次失败（Harness `.venv` 缺 numpy，exit 1）、
   `deepseek-flash` 失败分析、同命令换 Anaconda 解释器复跑成功（exit 0，37 项
   一致）与 `deepseek-v4-pro` 续跑摘要；首次 v4-pro 1024 tokens 空正文如实记录，
   4096 重试成功。24 条事件、3 条 `egress.allowed`、产物 SHA-256 校验、7 个关键
   输入哈希前后一致；外部命令由验收驱动执行，**未新增命令执行器**。证据见
   `data/evidence/t005-*`（仓库忽略）。
+- 新增 T-006 长任务检查点与恢复语义：`RunStatus` 增加 `interrupted`；后台启动时
+  把残留 `running` 任务先写 `run.interrupted` 再标为 `interrupted`，不探活外部
+  进程、不重放、不重试。检查点存为 `run.checkpoint` 事件（随机 ID、label、note、
+  external_state），读取时严格解析，坏事件显式失败。
+- 新增检查点与恢复 API：`POST/GET /api/runs/{id}/checkpoints`；
+  `POST /api/runs/{id}/resume` 只接受最新检查点、已核实外部状态（不允许
+  `unknown`）与非空依据；`PATCH /api/runs/{id}` 从 `interrupted`/`unknown` 直接
+  改 `running` 返回 409，必须走恢复接口。
+- 新增前端检查点面板、恢复警告与确认表单、`?run=` 深链和“按任务 ID 接回”；
+  关闭标签页不停后台，重新打开后按任务历史与最后 seq 重连 SSE。新增
+  `docs/decisions/TDR-006-checkpoint-recovery.md`（状态 Review）。
+- 新增 6 个 Python 恢复/存储测试与 5 个前端检查点/深链测试；Python 总数
+  **93 passed**，前端 **16 passed**，mypy **16 source files**；构建更新为
+  43 modules（JS 257.38 kB / CSS 12.42 kB）。Windows 实机完成两次验收：
+  run `5857b34f…` 强制终止后台后 `interrupted`、直接 PATCH 409、恢复 200、
+  最终 succeeded；run `47648fdf…` 在应用内浏览器按 `?run=` 接回，填写核实依据
+  并恢复后标为成功。证据 `data/evidence/t006-live-2026-11-29.{json,txt}`、
+  `data/evidence/t006-ui-2026-11-29.png`、`data/evidence/t006-ui-2026-11-29.txt`
+  （仓库忽略）；未验证 Ubuntu、外部进程探活、自动重放/重试与检查点回滚。
 
 ### Changed
 
@@ -113,13 +132,15 @@ All notable changes to Harness are documented in this file.
 - `httpx` 从开发依赖移入运行时依赖；`create_app` 支持注入 `httpx.BaseTransport`，
   `ModelGateway` 挂载到 `app.state`；静态构建产物更新为 41 modules
   （JS 249.36 kB / CSS 10.57 kB）。
+- T-006 前端构建产物更新为 43 modules（JS 257.38 kB / CSS 12.42 kB）；新增
+  检查点面板、恢复确认、深链接回与按任务 ID 接回。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
 - TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 于 2026-11-29
-  通过用户验收，TDR-005 转为 Accepted；`AGENTS.md` §6 基线更新为 87 passed
-  （前端 11 passed）。验收用真实 DeepSeek key 经用户确认保留在 Windows
-  Credential Manager（`Harness-dev`）。T-003 于 2026-11-29 由用户手动提交为
-  `bb0cd16`；本次验收文档更新与 T-005 记录仍待提交。
+  通过用户验收，TDR-005 转为 Accepted；T-005 记录由用户提交为 `378d120`。
+  验收用真实 DeepSeek key 经用户确认保留在 Windows Credential Manager
+  （`Harness-dev`）。T-006 代码、测试、构建产物与文档仍在工作区；`AGENTS.md`
+  §6 仍为 87 passed（前端 11 passed），更新基线需用户批准。
 
 ### Fixed
 
@@ -157,4 +178,9 @@ All notable changes to Harness are documented in this file.
 - 策略检查返回 403 时浏览器控制台会记录资源加载错误，属预期网络日志，不是 JS 异常。
 - 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
 - `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。
+- T-006 恢复只支持最新检查点；不探活外部进程、不自动重放/重试、不校验产物；
+  无检查点分支、回滚、删除或保留策略；损坏检查点事件显式失败（API 500），
+  尚无隔离/修复工具。Ubuntu 未验证。
+- `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 93 / 16；
+  修改该契约需用户批准。
 - 正式名称与许可证未定。

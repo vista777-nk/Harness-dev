@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { parseCheckpoints } from "../lib/checkpoints";
 import {
   formatPayload,
   formatTime,
@@ -7,7 +8,15 @@ import {
   projectLabel,
   streamLabel,
 } from "../lib/format";
-import type { Event, Run, RunStatus, StreamState } from "../types";
+import type {
+  CheckpointCreateInput,
+  Event,
+  ResumeInput,
+  Run,
+  RunStatus,
+  StreamState,
+} from "../types";
+import { CheckpointPanel } from "./CheckpointPanel";
 import { StatusBadge } from "./StatusBadge";
 
 const STATUS_ACTIONS: Array<{ status: RunStatus; label: string }> = [
@@ -23,6 +32,8 @@ interface Props {
   streamState: StreamState;
   onStatus: (status: RunStatus) => Promise<void>;
   onAddNote: (text: string) => Promise<boolean>;
+  onCreateCheckpoint: (input: CheckpointCreateInput) => Promise<boolean>;
+  onResume: (input: ResumeInput) => Promise<boolean>;
 }
 
 export function RunDetail({
@@ -31,9 +42,12 @@ export function RunDetail({
   streamState,
   onStatus,
   onAddNote,
+  onCreateCheckpoint,
+  onResume,
 }: Props) {
   const [note, setNote] = useState("");
   const eventListRef = useRef<HTMLOListElement>(null);
+  const { checkpoints, invalidSeqs } = parseCheckpoints(events);
 
   useEffect(() => {
     const list = eventListRef.current;
@@ -62,18 +76,36 @@ export function RunDetail({
       </div>
 
       <div className="actions" role="group" aria-label="更新任务状态">
-        {STATUS_ACTIONS.map((action) => (
-          <button
-            key={action.status}
-            type="button"
-            className="ghost compact"
-            disabled={run.status === action.status}
-            onClick={() => void onStatus(action.status)}
-          >
-            {action.label}
-          </button>
-        ))}
+        {STATUS_ACTIONS.map((action) => {
+          const requiresResume =
+            action.status === "running" &&
+            (run.status === "interrupted" || run.status === "unknown");
+          return (
+            <button
+              key={action.status}
+              type="button"
+              className="ghost compact"
+              disabled={run.status === action.status || requiresResume}
+              title={
+                requiresResume
+                  ? "请先核实外部状态，并通过检查点恢复"
+                  : undefined
+              }
+              onClick={() => void onStatus(action.status)}
+            >
+              {action.label}
+            </button>
+          );
+        })}
       </div>
+
+      <CheckpointPanel
+        run={run}
+        checkpoints={checkpoints}
+        invalidSeqs={invalidSeqs}
+        onCreate={onCreateCheckpoint}
+        onResume={onResume}
+      />
 
       <section className="events" aria-labelledby="events-heading">
         <div className="section-head">

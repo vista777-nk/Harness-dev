@@ -7,13 +7,16 @@
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
 当前阶段：**M0.2 + M1 前置**。已有 Python CLI 启动器、React + TypeScript Web UI、
-Windows Credential Manager 凭证存储、项目级数据出机策略与审计，以及 DeepSeek /
-OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，OpenAI 未真测）；尚未实现
-Agent 循环、工具权限、分层记忆、检查点恢复和桌面 `.exe` 启动器。
+Windows Credential Manager 凭证存储、项目级数据出机策略与审计、DeepSeek /
+OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，OpenAI 未真测），以及长任务
+检查点与显式恢复（T-006 本机进程与 UI 接回已验证，待用户验收）；尚未实现
+Agent 循环、工具权限、分层记忆和桌面 `.exe` 启动器。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
-续跑摘要记录（2026-11-29 本机实测，待用户验收）。该验收的外部命令由验收驱动
-执行，Harness 当前只记录与展示，不执行命令；尚无自动恢复与重试。
+续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
+执行，Harness 当前只记录与展示，不执行命令；尚无自动恢复与重试。T-006 已实现
+后台重启后的 `interrupted` 检测、检查点、显式核实恢复与按任务 ID 接回，本机
+进程与 UI 验收通过，等待用户复核。
 
 ## 当前可用
 
@@ -25,6 +28,10 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
 - 每任务一份 append-only JSONL 事件日志（fsync，行号即 seq）。
 - SQLite（WAL）索引；内容寻址产物（SHA-256）。
 - SSE 实时事件流。
+- 长任务检查点与显式恢复：后台启动把残留“运行中”任务标为“已中断”并写事件；
+  检查点存为 `run.checkpoint`；恢复只接受最新检查点、人工核实的外部状态与非空
+  依据；可从 `?run=<id>` 或粘贴任务 ID 接回。恢复不探活外部进程、不自动重放或
+  重试，也不校验产物。
 - React 19 + TypeScript 5.9 + Vite 7 Web UI：任务登记、状态更新、事件时间线、
   人工备注与 SSE 实时追加；构建产物随包分发，运行时不依赖 Node。
 - 模型凭证：本机 UI 录入/轮换/删除；密钥写入操作系统凭证库（Windows Credential
@@ -135,9 +142,10 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **87 passed**；前端 **11 passed**；Ruff 全绿；mypy strict
-无问题（15 个源文件）。真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows
-凭证库、数据出机策略与真实 DeepSeek 调用证据见 [docs/STATUS.md](docs/STATUS.md)。
+2026-11-29 基线：Python **93 passed**；前端 **16 passed**；Ruff 全绿；mypy strict
+无问题（16 个源文件）。真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows
+凭证库、数据出机策略、真实 DeepSeek 调用与 T-006 检查点/恢复证据见
+[docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
 
@@ -163,6 +171,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-003 跨平台凭证存储](docs/decisions/TDR-003-credential-storage.md)
 - [TDR-004 数据出机策略](docs/decisions/TDR-004-data-egress-policy.md)
 - [TDR-005 模型适配器与真实调用边界](docs/decisions/TDR-005-model-adapter.md)
+- [TDR-006 长任务检查点与恢复语义](docs/decisions/TDR-006-checkpoint-recovery.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

@@ -103,6 +103,7 @@ function installFetch(routes: Record<string, Handler>) {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/");
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
 });
@@ -149,6 +150,48 @@ describe("App", () => {
 
     expect(await screen.findByText("#2")).toBeInTheDocument();
     expect(await screen.findByText(/实时追加/)).toBeInTheDocument();
+  });
+
+  it("attaches to a run from ?run= without clicking the list", async () => {
+    window.history.replaceState(null, "", "/?run=run-1");
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([RUN]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/runs/run-1": () => jsonResponse(RUN),
+      "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: RUN.title }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("#1")).toBeInTheDocument();
+    expect(window.location.search).toBe("?run=run-1");
+  });
+
+  it("opens a run by pasted task ID", async () => {
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([RUN]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/runs/run-1": () => jsonResponse(RUN),
+      "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByLabelText("按任务 ID 接回"), "run-1");
+    await user.click(screen.getByRole("button", { name: "接回" }));
+
+    expect(
+      await screen.findByRole("heading", { name: RUN.title }),
+    ).toBeInTheDocument();
+    expect(window.location.search).toBe("?run=run-1");
   });
 
   it("creates a run from the form and selects it", async () => {

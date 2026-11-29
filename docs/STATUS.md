@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004、T-003 已用户验收；T-003 已手动提交 `bb0cd16`；T-005 本机实测通过，待用户验收**。
+> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004、T-003、T-005 已用户验收；T-006 本机进程与 UI 接回通过，待用户验收**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -12,9 +12,9 @@ bootstrap 会话、任务登记、状态更新、JSONL 事件日志、SSE 事件
 内容寻址产物、React + TypeScript Web UI（Vite 构建、后台静态托管）、
 Windows Credential Manager 凭证存储（本机 UI 录入、轮换、删除）、项目级数据出机
 策略与检查审计、DeepSeek / OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，
-OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、
-单实例保护）。**尚未实现 Agent 循环、工具权限、分层记忆、检查点恢复和桌面
-`.exe` 启动器。**
+OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `runtime.json`、
+单实例保护），以及长任务检查点与显式恢复（T-006 本机进程重启与 UI 接回已验证，
+待用户验收）。**尚未实现 Agent 循环、工具权限、分层记忆和桌面 `.exe` 启动器。**
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
 `4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
@@ -24,11 +24,11 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **87 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **11 passed**（5 文件：事件合并 2、主流程 2、凭证面板 2、策略面板 2、模型调用面板 3） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（41 modules；JS 249.36 kB / CSS 10.57 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 单元与集成测试 | **93 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
+| 前端测试 | Vitest **16 passed**（6 文件：事件合并 2、主流程 4、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（43 modules；JS 257.38 kB / CSS 12.42 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
-| mypy strict | **no issues found in 15 source files** | `.\.venv\Scripts\python.exe -m mypy` |
+| mypy strict | **no issues found in 16 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
@@ -41,8 +41,10 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
 | 数据出机策略（T-004） | Windows 通过；Ubuntu 未验证 | 策略文件 `data/t004-live/policies.toml`（合成值）：`BITONE - dev` 为 `local_only`，实验作业2 为 `cloud_allowed`；应用内浏览器检查本地项目 → **403 / 拒绝出机 / local_only**，允许项目 → **200 / 允许出机 / fingerprint `eb063f2e993f`**，再切回本地项目 → 403。`data/t004-live/data/audit.jsonl` 3 条（blocked/allowed/blocked），UTF-8 可解析，备注未进入审计；后台 pid 94852、端口 4276。截图 `data/evidence/t004-policy-verified.png`、`data/evidence/t004-blocked-verified.png`；记录 `data/evidence/t004-live-2026-11-29.txt` |
 | 模型适配与真实调用（T-003） | Windows 通过；OpenAI 真实调用、Ubuntu 未验证 | 真实 key 由用户在本机「模型凭证」面板输入（`Harness-dev`，`****40d2` / `sha256:7127babb5710`，未经过聊天）。探测 **200 / 162 ms** → `deepseek-flash`、`deepseek-v4-pro`；`deepseek-chat` 不在列表，策略改为精确允许实测 ID。真实对话 **200 ×2**：v4-pro（max_tokens 64，`finish_reason=length`，usage 98/64/162，1651 ms，正文为空）与 flash（max_tokens 128，`finish_reason=stop`，usage 45/114/159，30796 ms，回复 25 字符）。真实错误模型返回 **400**，`model.failed` 记录 stage=request、error_type=invalid_request_error、137 ms。审计：credential.create、model.probe error、model.probe ok、egress.allowed ×3。以真实 key 在内存中扫描 live 数据、证据与构建产物 **0 命中**；backend.lock 停止后仅 `0x00`。截图 `data/evidence/t003-live-chat.png`、`data/evidence/t003-live-error.png`；记录 `data/evidence/t003-live-2026-11-29.txt`、`data/evidence/t003-network.json`；审计 `data/t003-live/data/audit.jsonl`、事件 `data/t003-live/data/runs/3fd9af33ee8f4c639e9d04ca6c479b0f/events.jsonl` |
 | 跨模型续跑（T-005） | Windows 通过；Harness 无命令执行器 | 真实项目 `实验作业2` 的只读命令 `python -m exp.verify_numbers`：同一 run `6f41db99…` 记录 24 条事件；首次用 Harness `.venv` 解释器真实失败（exit 1，93 ms，`ModuleNotFoundError: numpy`），run `failed`；`deepseek-flash` 分析（usage 191/256/447）；同一命令换 `E:\anaconda3\python.exe` 复跑成功（exit 0，383 ms，37 项全部一致），run `succeeded`；`deepseek-v4-pro` 首次 1024 tokens 空正文（如实记录），4096 重试返回 255 字符续跑摘要（usage 304/623/927）。3 条 `egress.allowed`；7 个关键输入 SHA-256 前后一致；产物经 API 校验；密钥模式扫描 0 命中。证据：`data/evidence/t005-live-2026-11-29.{json,txt}`、`t005-model-replies.md`、`t005-verify-2026-11-29.txt`；`data/t005-live/data/audit.jsonl`、`data/t005-live/data/runs/6f41db990d32413f8f7fd5546094ba55/events.jsonl`（仓库忽略） | 外部命令由验收驱动执行，Harness 未执行命令；OpenAI/Ubuntu 未验证；无自动恢复、重试、流式与工具循环；Browser 面板未打开，未取得运行详情截图 |
+| 检查点与中断恢复（T-006） | Windows 通过；Ubuntu、外部进程探活未验证 | 临时 home `data/t006-live/home`、端口 4280；run `5857b34f1c3e4d85aa76540c81e40108`；首次后台 PID 127788，重启后 PID 127892。重启后状态 `interrupted`；直接 PATCH `running` 返回 **409**；从最新检查点恢复返回 **200** 并变为 `running`；最终 `succeeded`。事件 6 条：`run.created`、`run.status_changed`、`run.checkpoint`、`run.interrupted`、`run.resumed`、`run.status_changed`；检查点 1、中断 1、恢复 1。证据 `data/evidence/t006-live-2026-11-29.{json,txt}`、`data/evidence/t006-backend.log`（仓库忽略） |
+| UI 接回与恢复（T-006） | Windows 通过；应用内浏览器；Ubuntu 未验证 | run `47648fdff815400bbd67e691b4780a16`；seed 脚本写入检查点后停止首个后台并重启，重启后的 PID 为 124440，任务显示“已中断”；页面打开 `/?run=47648fdff815400bbd67e691b4780a16` 显示“已中断”、检查点 #3 与恢复表单，直接“标为运行中”禁用；填写核实依据、选择“已核实：外部未运行”并勾选确认后恢复为“运行中”，恢复表单消失并追加 `run.resumed`；再标为“成功”。事件 seq 1–6。整页截图 `data/evidence/t006-ui-2026-11-29.png`，记录 `data/evidence/t006-ui-2026-11-29.txt`；验收后已终止 PID 124440，端口 4280 无 LISTENING |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；8 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee` → `5d7c435` → `bca7b17` → `bb0cd16`，均由用户手工完成、无 `Agent` trailer；T-003 已作为 `bb0cd16` 提交；本次 T-003 验收文档更新、`AGENTS.md` 基线更新与 T-005 记录仍在工作区，T-005 证据在忽略目录 `data/` | `git status --short --branch`、`git log -8 --oneline`（2026-11-29） |
+| 仓库复检 | `main...origin/main` 同步；9 个提交 `a675fda` → `5ccaf27` → `f23c424` → `9d37966` → `bade6ee` → `5d7c435` → `bca7b17` → `bb0cd16` → `378d120`，均由用户手工完成、无 `Agent` trailer；T-005 记录已作为 `378d120` 提交；T-006 源码、测试、构建产物与文档仍在工作区，T-006 证据在忽略目录 `data/` | `git status --short --branch`、`git log -10 --oneline`（2026-11-29） |
 
 ## 3. 环境事实（本机）
 
@@ -68,17 +70,18 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
 |---|---|---|---|
 | 回环后台 | ✅ | 绑定 127.0.0.1；4276 优先，占用时回退；运行时文件 | 强制杀进程会留下过期 `runtime.json`；启动器已验 PID/健康并清理，直接启动后台不清理 |
 | 会话安全 | ✅ 基础 | 启动令牌、HttpOnly/SameSite=Strict cookie、bootstrap、Host/Origin 校验 | 无 CSRF token 轮换；无 TLS（回环 HTTP） |
-| 任务登记 | ✅ | 创建、列出、读取、状态流转 | 无取消/恢复语义；无检查点 |
-| 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错 | 单进程写入；无跨进程锁；无日志轮转 |
+| 任务登记与恢复 | ✅ 基础 | 创建、列出、读取、状态流转；`interrupted` 状态；启动时中断检测；事件源检查点与最新检查点恢复；按任务 ID 或 `?run=` 接回 | 无取消；不探活外部进程、不重放/重试；仅最新检查点，无分支/回滚；Ubuntu 未验证 |
+| 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错；检查点事件严格解析，非法事件显式失败 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest 11 项；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **16 项**（6 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证 | OpenAI 真实调用未验证；Ubuntu 未验证；无流式、工具、多轮上下文、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ❌ | — | 无上下文组装、工具调度、权限与审计 |
 | 数据出机策略 | ✅ Windows 基础 | 本机 `policies.toml`；未配置默认拒绝；`local_only` 禁止云模型；`cloud_allowed` 精确模型与数据类别白名单；发送前 `CloudEgressGate`；允许/拒绝写入 `audit.jsonl`；审计失败按拒绝处理；只读 UI 与检查表单；T-003 真实调用已强制经过同一检查，拒绝时 403 且不读密钥 | 数据类别由调用方声明，无内容扫描；策略文件依赖 OS 用户账户；无逐次发送确认；Ubuntu 未验证 |
 | 跨模型续跑验收 | ✅ 本机验收（T-005） | 同一 run 内记录外部实验命令的计划、失败、换模型分析、同命令修复复跑与续跑摘要；输入哈希、工具版本、事件、审计、产物可追溯 | 命令由验收驱动执行，Harness 不执行命令；无自动恢复/重试；仅本次实验项目；OpenAI/Ubuntu 未验证 |
+| 检查点与恢复（T-006） | ✅ Windows 本机验收通过，待用户验收 | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘 | 自动打开系统浏览器未单独手工验收；无托盘/停止入口；Ubuntu 未验证 |
 | 桌面打包 | ❌ | — | 无 `.exe`、无托盘、无更新；T-008 待做 |
@@ -134,8 +137,13 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
     调用方需为推理预算留足 `max_tokens`，这不是适配器丢弃正文。T-005 再次复现：
     1024 tokens 时正文为空，4096 时成功。
 20. **验收驱动而非产品执行**：T-005 的外部实验命令由验收驱动在本机执行，Harness
-    只记录计划、失败、模型分析、复跑结果与产物；尚无命令执行器、工具权限、
-    自动恢复/重试与运行详情截图。后续由 T-006 与 Agent 工具任务处理。
+    只记录计划、失败、模型分析、复跑结果与产物；T-006 已实现检查点与显式恢复，
+    但仍无命令执行器、工具权限、自动重放/重试与运行详情截图。后续由 Agent 工具
+    任务处理。
+21. **检查点恢复范围**：后台启动时把所有残留 `running` 保守标为 `interrupted`；
+    不探活外部进程、不重放命令、不重试模型、不校验产物哈希；外部状态是人工声明。
+    恢复只支持最新检查点，无分支、回滚、删除或保留策略；损坏检查点事件显式失败
+    （API 500、UI 提示），尚无隔离/修复工具。Ubuntu 未验证。
 
 ## 6. 下一步优先级
 
@@ -149,25 +157,28 @@ OpenAI 未真测），以及 Python CLI 启动器（复用健康后台、清理�
    `bb0cd16`，TDR-005 同步 `Accepted`。真实 DeepSeek 调用两次成功、一次真实
    400 错误已记录；验收策略使用供应商实测模型 ID（`deepseek-flash`、
    `deepseek-v4-pro`）。证据见第 2 节与 `WORKBOARD.md` 3.5 节。
-5. M2：T-005 验收 A（实验作业2 跨模型续跑）已完成本机实测，状态 `Review`，
-   等待用户验收；验收 B（BITONE 数据边界）待开始。验收后建议 T-006
-   （长任务检查点与恢复语义）。
+5. M2：T-005 已由用户验收（记录提交 `378d120`）；T-006 已完成本机进程重启、
+   检查点恢复与 UI 接回验收，状态 `Review`，等待用户验收。验收后建议转 T-007
+   （Bifrost stdio MCP 桥接）；验收 B（BITONE 数据边界）待开始。
 
 ## 7. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 凭证方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000、T-001、T-002、T-003、T-004、T-009 验收通过；TDR-004 随 T-004 一并接受，
-TDR-005 随 T-003 一并接受；`AGENTS.md` §6 基线已更新为 87 passed（前端 11 passed）。
-验收用真实 DeepSeek key 经用户确认保留在 Windows Credential Manager（显示名
+T-000、T-001、T-002、T-003、T-004、T-005、T-009 验收通过；T-005 记录已由用户
+提交为 `378d120`；TDR-004 随 T-004 一并接受，TDR-005 随 T-003 一并接受。验收用
+真实 DeepSeek key 经用户确认保留在 Windows Credential Manager（显示名
 `Harness-dev`）。
 
-待用户复核：T-005 验收 A（同一 run 真实失败、换模型分析、修复复跑与续跑摘要；
-证据见第 2 节与 `WORKBOARD.md` 3.6 节）。运行详情全页截图因 Browser 面板未打开
-而未取得，已在证据记录中注明，不用其他截图替代。
+T-006 本机进程重启、`409` 绕过防护、检查点恢复与 UI 深链接回均已实测通过，状态
+`Review`；TDR-006 状态 `Review`，等待用户复核。`AGENTS.md` §6 仍写着 87 passed
+（前端 11 passed），与当前 93 / 16 不一致，修改该契约需用户明确批准。
 
 待用户决策或授权：
 
 1. 正式名称与许可证（开源前必须确定）。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
-3. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人 `main` 模式。
+3. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人
+   `main` 模式。
+4. T-006 代码、测试、构建产物与文档仍在工作区；是否验收、是否提交、由谁提交。
+5. 是否批准把 `AGENTS.md` §6 测试基线更新为 93 passed（前端 16 passed）。

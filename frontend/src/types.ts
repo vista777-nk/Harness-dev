@@ -1,6 +1,7 @@
 export type RunStatus =
   | "created"
   | "running"
+  | "interrupted"
   | "succeeded"
   | "failed"
   | "cancelled"
@@ -37,6 +38,36 @@ export interface RunCreateInput {
   title: string;
   project: string | null;
   model: string | null;
+}
+
+export type ExternalState =
+  | "not_running"
+  | "completed"
+  | "running"
+  | "unknown";
+
+export type VerifiedExternalState = Exclude<ExternalState, "unknown">;
+
+export interface Checkpoint {
+  id: string;
+  run_id: string;
+  seq: number;
+  created_at: string;
+  label: string;
+  note: string;
+  external_state: ExternalState;
+}
+
+export interface CheckpointCreateInput {
+  label: string;
+  note: string;
+  external_state: ExternalState;
+}
+
+export interface ResumeInput {
+  checkpoint_id: string;
+  external_state: VerifiedExternalState;
+  note: string;
 }
 
 export interface Credential {

@@ -41,6 +41,21 @@ def test_update_status(tmp_path: Path) -> None:
     assert store.get_run(run.id) == updated
 
 
+def test_list_runs_by_status_oldest_first(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "harness.db")
+    first = store.create_run(RunCreate(title="first"))
+    second = store.create_run(RunCreate(title="second"))
+    store.create_run(RunCreate(title="created only"))
+    store.update_status(first.id, "running")
+    store.update_status(second.id, "running")
+
+    assert [run.id for run in store.list_runs_by_status("running")] == [
+        first.id,
+        second.id,
+    ]
+    assert store.list_runs_by_status("interrupted") == []
+
+
 def test_missing_run_returns_none(tmp_path: Path) -> None:
     store = RunStore(tmp_path / "harness.db")
     assert store.get_run("0" * 32) is None

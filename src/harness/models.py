@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from .policy import DataClass, PolicyMode
 
-RunStatus = Literal["created", "running", "succeeded", "failed", "cancelled", "unknown"]
+RunStatus = Literal[
+    "created",
+    "running",
+    "interrupted",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "unknown",
+]
+ExternalState = Literal["not_running", "completed", "running", "unknown"]
+VerifiedExternalState = Literal["not_running", "completed", "running"]
 
 
 def _default_data_classes() -> list[DataClass]:
@@ -35,6 +45,58 @@ class Run(RunCreate):
 
 class RunStatusUpdate(BaseModel):
     status: RunStatus
+
+
+class CheckpointCreate(BaseModel):
+    """A durable statement about where a run can be picked up.
+
+    ``external_state`` is an assertion made by the caller at checkpoint time;
+    Harness does not inspect external processes or files.
+    """
+
+    label: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=4000)
+    external_state: ExternalState = "unknown"
+
+    @field_validator("label", "note")
+    @classmethod
+    def _clean_checkpoint_text(cls, value: str, info: ValidationInfo) -> str:
+        value = value.strip()
+        if info.field_name == "label" and not value:
+            raise ValueError("checkpoint label must not be blank")
+        if "\x00" in value:
+            raise ValueError("checkpoint text must not contain NUL")
+        return value
+
+
+class Checkpoint(BaseModel):
+    """A checkpoint reconstructed from the run event log."""
+
+    id: str
+    run_id: str
+    seq: int
+    created_at: str
+    label: str
+    note: str
+    external_state: ExternalState
+
+
+class ResumeRequest(BaseModel):
+    """Explicitly resume from the latest checkpoint after verifying external state."""
+
+    checkpoint_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    external_state: VerifiedExternalState
+    note: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("note")
+    @classmethod
+    def _clean_resume_note(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("resume note must not be blank")
+        if "\x00" in value:
+            raise ValueError("resume note must not contain NUL")
+        return value
 
 
 class EventIn(BaseModel):

@@ -581,7 +581,147 @@ p {
   overflow-wrap: anywhere;
 }
 
+/* ---------- checkpoints and recovery ---------- */
+
+.checkpoint-panel {
+  flex-shrink: 0;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.checkpoint-run-id {
+  max-width: 46%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recovery-warning {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e3cf9f;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.checkpoint-form {
+  margin-top: 10px;
+}
+
+.checkpoint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 142px;
+  margin: 10px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.checkpoint-item {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.checkpoint-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.checkpoint-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.checkpoint-latest {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.checkpoint-meta {
+  margin-top: 2px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.checkpoint-note {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.checkpoint-empty {
+  margin-top: 8px;
+}
+
+.resume-form {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.resume-form h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.checkpoint-confirm {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--ink) !important;
+  font-size: 12px !important;
+}
+
+.checkpoint-confirm input {
+  width: auto;
+  margin: 3px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--accent);
+}
+
 /* ---------- run list ---------- */
+
+.open-run-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.open-run-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+}
+
+.open-run-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 
 .run-list {
   display: flex;
@@ -660,7 +800,8 @@ p {
   color: var(--danger);
 }
 
-.badge.unknown {
+.badge.unknown,
+.badge.interrupted {
   background: var(--warn-soft);
   color: var(--warn);
 }

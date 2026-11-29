@@ -23,8 +23,8 @@
 | T-002 | P0 | React + TypeScript UI 替换占位页 | ui | Qoder | Done（2026-11-29 用户验收；已手动提交 bade6ee） | 浏览器创建任务并实时看到事件；截图留证 | 见第 3.2 节 |
 | T-003 | P1 | DeepSeek / OpenAI 兼容适配器与能力探测 | model | Qoder | Done（2026-11-29 用户验收；已手动提交 bb0cd16） | 一次真实调用；记录模型标识、参数、用量与错误 | 见第 3.5 节 |
 | T-004 | P1 | 项目策略文件与数据出机收口 | policy | Qoder | Done（2026-11-29 用户验收；已手动提交 bca7b17） | 禁止出机项目被拦截并写入审计事件 | 见第 3.4 节 |
-| T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | Qoder | Review（2026-11-29 本机实测通过；待用户验收） | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | 见第 3.6 节 |
-| T-006 | P2 | 长任务检查点与恢复语义 | runtime | 待认领 | Proposed | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | — |
+| T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | Qoder | Done（2026-11-29 用户验收；记录已提交 378d120） | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | 见第 3.6 节 |
+| T-006 | P2 | 长任务检查点与恢复语义 | runtime | Qoder | Review（2026-11-29 本机进程与 UI 接回通过，待用户验收） | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | 见第 3.7 节 |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Proposed | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
@@ -245,31 +245,79 @@
   `data/t005-live/data/audit.jsonl`、
   `data/t005-live/data/runs/6f41db990d32413f8f7fd5546094ba55/events.jsonl`。
 - 未验证：OpenAI 真实调用、Ubuntu/Secret Service、Harness 命令执行器、流式、
-  工具循环、自动重试与检查点恢复（T-006）；`deepseek-v4-pro` 的推理预算会吞掉
-  `max_tokens`，1024 时正文为空、4096 时可用。
-- 状态：`Review`，等待用户验收；尚未提交。
+  工具循环与自动重试；检查点恢复已由 T-006 另行完成本机验收（见 3.7），不在本
+  记录范围；`deepseek-v4-pro` 的推理预算会吞掉 `max_tokens`，1024 时正文为空、
+  4096 时可用。
+- 状态：`Done`（2026-11-29 用户验收；记录由用户手动提交为 `378d120`）。用户验收后
+  继续 T-006；验收 B（BITONE 数据边界）仍未开始。
+
+### 3.7 T-006 验证记录（2026-11-29）
+
+- 范围：后台重启后的中断检测、事件源检查点、最新检查点恢复、`?run=` 深链与
+  粘贴任务 ID 接回。**不新增命令执行器、自动重放、自动重试或外部进程探活**。
+- 实现：`RunStatus` 增加 `interrupted`；启动时把所有残留 `running` 任务先追加
+  `run.interrupted` 再标为 `interrupted`（`src/harness/recovery.py`）。检查点存为
+  `run.checkpoint` 事件；读取时严格解析，非法事件返回错误并保留原始记录。
+  `POST /api/runs/{id}/checkpoints` 写入检查点；
+  `POST /api/runs/{id}/resume` 只接受最新检查点、已核实外部状态与非空依据。
+  `PATCH /api/runs/{id}` 从 `interrupted`/`unknown` 直接改 `running` 返回 **409**。
+  前端新增检查点面板、恢复警告、恢复确认表单、`?run=` 深链与“按任务 ID 接回”；
+  关闭标签页不影响后台，重新打开后按最后 seq 重连 SSE。
+- 设计记录：新增 `docs/decisions/TDR-006-checkpoint-recovery.md`，状态 `Review`。
+- 自动化：Python **93 passed**（新增 `tests/test_recovery.py` 5 项与
+  `test_list_runs_by_status_oldest_first`）；Vitest **16 passed**（6 文件，新增
+  CheckpointPanel 3 项与深链接回 2 项）；Ruff **All checks passed**；mypy strict
+  **no issues in 16 source files**；`npm run build` 通过（43 modules，
+  JS 257.38 kB / CSS 12.42 kB）。
+- 真实进程验收：临时 home `data/t006-live/home`、端口 4280；run
+  `5857b34f1c3e4d85aa76540c81e40108`。首次后台 PID 127788；创建任务 → 运行中 →
+  写入检查点 → 强制终止；重启后 PID 127892，任务为 `interrupted`；直接 PATCH
+  `running` 返回 **409**；恢复接口返回 **200** 并变为 `running`；最终
+  `succeeded`。事件类型：
+  `run.created`、`run.status_changed`、`run.checkpoint`、`run.interrupted`、
+  `run.resumed`、`run.status_changed`（6 条；检查点 1、中断 1、恢复 1）。证据：
+  `data/evidence/t006-live-2026-11-29.json`、`.txt`、
+  `data/evidence/t006-backend.log`（仓库忽略）。
+- UI 接回验收：临时 home 同上，run `47648fdff815400bbd67e691b4780a16`；seed 脚本
+  写入检查点后停止首个后台并重启，重启后的 PID 为 124440，任务显示“已中断”。
+  应用内浏览器打开
+  `http://127.0.0.1:4280/?run=47648fdff815400bbd67e691b4780a16`：RUN ID、警告、
+  检查点 #3、恢复表单均可见；“标为运行中”禁用；在恢复表单填写依据
+  “验收：已确认没有外部子进程；演示产物仅由 seed 脚本写入”、选择“已核实：
+  外部未运行”并勾选确认后，按钮启用；提交后任务变为“运行中”、恢复表单消失、
+  事件时间线追加 `run.resumed`；再点击“标为成功”得到最终 `succeeded`。
+  截图 `data/evidence/t006-ui-2026-11-29.png`（整页），记录
+  `data/evidence/t006-ui-2026-11-29.txt`。验收后已终止 PID 124440，端口 4280
+  无 LISTENING。
+- 安全：T-006 证据与截图不包含 bootstrap token；本次 UI 验收使用本地
+  `runtime.json` 中的 token，但未在操作中打印，也未写入证据。未引入新依赖。
+- 未验证：Ubuntu；外部进程探活；从历史检查点恢复/回滚；检查点删除与保留策略；
+  自动重放、自动重试；真实浏览器 E2E 自动化。
+- 状态：`Review`，等待用户复核第 3.7 节与 TDR-006，并决定是否验收与提交。
 
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
 （OS 凭证库抽象，允许 CI 临时环境变量与多 profile）；GUI 开发纪律采用 B 方案；
-T-000/T-001/T-002/T-003/T-004/T-009 验收通过；TDR-004 随 T-004 一并接受，
-TDR-005 随 T-003 一并接受；`AGENTS.md` §6 基线已按用户批准更新为
-**87 passed**（前端 **11 passed**）。验收用真实 DeepSeek key 经用户确认保留
-（Windows Credential Manager，`Harness-dev`）。
+T-000/T-001/T-002/T-003/T-004/T-005/T-009 验收通过；T-005 记录由用户提交为
+`378d120`；TDR-004 随 T-004 一并接受，TDR-005 随 T-003 一并接受。验收用真实
+DeepSeek key 经用户确认保留（Windows Credential Manager，`Harness-dev`）。
+
+T-006 本机进程与 UI 接回验收已通过，状态 `Review`；TDR-006 状态 `Review`，等待
+用户复核。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 93 / 16
+不一致；修改该契约需用户明确批准。
 
 待用户决定或授权的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-003 验收文档更新、`AGENTS.md` 基线更新与 T-005 记录尚未提交；由用户手动提交
-   或明确授权 agent 代为提交。
+4. T-006 代码、测试、构建产物与文档仍在工作区；是否验收、是否提交、由谁提交。
+5. 是否批准把 `AGENTS.md` §6 测试基线更新为 93 passed（前端 16 passed）。
 
 ## 5. 下一步建议
 
-- T-005 已完成本机实测并进入 `Review`：同一 run 记录真实失败、换模型分析、
-  修复复跑与续跑摘要，证据见第 3.6 节。请用户复核后决定验收与提交。
-- 验收后建议先做 T-006（长任务检查点与恢复语义），把本次由驱动/用户完成的
-  “失败后恢复”收进产品；Ubuntu / Secret Service、OpenAI 真实调用、流式与
-  工具调用仍未验证。
+- T-006 已完成本机进程重启、`409` 绕过防护、检查点恢复与 UI 深链接回实测，
+  证据见第 3.7 节；请用户复核 TDR-006 后决定验收与提交。
+- 验收后建议转 T-007（Bifrost stdio MCP 桥接）；验收 B（BITONE 数据边界）、
+  Ubuntu / Secret Service、OpenAI 真实调用、流式与工具循环仍未验证。

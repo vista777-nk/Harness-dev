@@ -1,4 +1,6 @@
 import type {
+  Checkpoint,
+  CheckpointCreateInput,
   Credential,
   CredentialSaveInput,
   EgressCheckInput,
@@ -10,6 +12,7 @@ import type {
   ModelProbeInput,
   ModelProbeResult,
   PolicySummary,
+  ResumeInput,
   Run,
   RunCreateInput,
   RunStatus,
@@ -108,6 +111,26 @@ export const api = {
     request<Run>(`/api/runs/${encodeURIComponent(runId)}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+
+  listCheckpoints: (runId: string) =>
+    request<Checkpoint[]>(
+      `/api/runs/${encodeURIComponent(runId)}/checkpoints`,
+    ),
+
+  createCheckpoint: (runId: string, input: CheckpointCreateInput) =>
+    request<Checkpoint>(
+      `/api/runs/${encodeURIComponent(runId)}/checkpoints`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    ),
+
+  resumeRun: (runId: string, input: ResumeInput) =>
+    request<Run>(`/api/runs/${encodeURIComponent(runId)}/resume`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 
   listCredentials: () => request<Credential[]>("/api/credentials"),
