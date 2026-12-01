@@ -91,6 +91,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<Health>("/api/health"),
 
+  shutdown: () =>
+    request<{ status: string }>("/api/shutdown", { method: "POST" }),
+
   listRuns: () => request<Run[]>("/api/runs"),
 
   createRun: (input: RunCreateInput) =>

@@ -32,6 +32,9 @@ dev = [
     "ruff>=0.8.0,<1.0.0",
     "mypy>=1.13.0,<2.0.0",
 ]
+packaging = [
+    "pyinstaller>=6.16.0,<7.0.0",
+]
 
 [build-system]
 requires = ["setuptools>=75.0", "wheel"]

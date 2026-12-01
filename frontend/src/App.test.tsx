@@ -153,6 +153,7 @@ function installFetch(routes: Record<string, Handler>) {
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   FakeEventSource.instances = [];
+  vi.restoreAllMocks();
   vi.stubGlobal("EventSource", FakeEventSource);
 });
 
@@ -253,6 +254,35 @@ describe("App", () => {
       await screen.findByRole("heading", { name: RUN.title }),
     ).toBeInTheDocument();
     expect(window.location.search).toBe("?run=run-1");
+  });
+
+  it("stops the backend after confirmation", async () => {
+    const calls = installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([]),
+      "POST /api/shutdown": () => jsonResponse({ status: "stopping" }),
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText("v0.0.1 · 4276 · pid 4242");
+    await user.click(screen.getByRole("button", { name: "停止后台" }));
+
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(
+      await screen.findByRole("heading", { name: "Harness 已停止" }),
+    ).toBeInTheDocument();
+    expect(
+      calls.some(
+        (call) =>
+          call.url === "/api/shutdown" && call.init.method === "POST",
+      ),
+    ).toBe(true);
   });
 
   it("creates a run from the form and selects it", async () => {

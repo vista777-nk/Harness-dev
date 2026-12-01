@@ -49,6 +49,27 @@ def _run_launcher(home: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _run_stop(home: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "harness.launcher",
+            "--home",
+            str(home),
+            "--stop",
+            "--timeout",
+            "20",
+        ],
+        cwd=REPO_ROOT,
+        env=_subprocess_env(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=45,
+    )
+
+
 def _kill(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(
@@ -101,6 +122,27 @@ def test_launcher_starts_reuses_and_recovers_from_stale_runtime(
     finally:
         _kill(fresh.pid)
         _wait_dead(fresh.pid)
+
+
+@pytest.mark.integration
+def test_launcher_stop_requests_graceful_shutdown(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    first = _run_launcher(home)
+    assert first.returncode == 0, first.stderr
+    runtime = read_runtime(home / "runtime.json")
+    assert runtime is not None
+
+    try:
+        assert check_health(runtime)
+        stopped = _run_stop(home)
+        assert stopped.returncode == 0, stopped.stderr
+        assert "Harness 已停止" in stopped.stdout
+        _wait_dead(runtime.pid)
+        assert not (home / "runtime.json").exists()
+    finally:
+        if pid_alive(runtime.pid):
+            _kill(runtime.pid)
+            _wait_dead(runtime.pid)
 
 
 @pytest.mark.integration

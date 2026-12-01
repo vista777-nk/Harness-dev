@@ -67,8 +67,19 @@ def main(argv: list[str] | None = None) -> int:
         try:
             app = create_app(settings)
             server = uvicorn.Server(
-                uvicorn.Config(app, log_level="info", access_log=False, lifespan="on")
+                uvicorn.Config(
+                    app,
+                    log_level="info",
+                    access_log=False,
+                    lifespan="on",
+                    timeout_graceful_shutdown=5,
+                )
             )
+
+            def request_stop() -> None:
+                server.should_exit = True
+
+            app.state.stop_server = request_stop
             server.run(sockets=[bound])
         except KeyboardInterrupt:  # pragma: no cover - interactive path
             pass

@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/009/010/011/012 已用户验收；下一步任务顺序待选择**。
+> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/009/010/011/012 已用户验收；T-008 已实现并代理自测（含重复启动弹窗与停止入口），待用户双击验收；之后 Ubuntu 验证，再 T-007**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -25,22 +25,34 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
 真实 `BITONE - dev` 项目根只作为元数据登记，策略为 `local_only`；预检、真实
 模型调用（不存在的 profile）与 Agent 循环首步全部被 **403 / egress_blocked**
 拒绝，未读取密钥、未发网络请求、未创建动作；3 条 `egress.blocked` 审计不含
-正文。**2026-12-02 用户验收通过。** **尚未实现自动继续、自动执行、多工具/并行工具、文件读写工具、流式、
-分层记忆、沙箱/网络隔离、进程树终止和桌面 `.exe` 启动器。**
+正文。**2026-12-02 用户验收通过。** T-008 新增 **Windows 单文件启动器**：
+PyInstaller one-file 构建 `dist\Harness.exe`，冻结态通过内部 `--backend`
+复用同一可执行文件启动后台，静态 Web 资产随包分发；后台使用独立的
+PyInstaller 解压目录，避免启动器退出清理 `_MEI*` 时丢失资源。默认端口
+`127.0.0.1:4276`，health、根页面、静态资源、bootstrap 会话、重复启动复用与
+过期 runtime 恢复均已由代理实测；重复启动复用健康后台时，Windows 启动器通过
+`MessageBoxW` 弹窗显示“Harness 已在运行”与基础 URL，弹窗实现在
+`src/harness/notify.py` 隔离，非 Windows 保持控制台输出，`--no-browser` 不弹窗。
+弹窗调用由单元测试覆盖，**弹窗外观与双击流程待用户复核**。后台可通过工作台
+顶栏“停止后台”（二次确认）或启动器 `--stop` 优雅退出：请求需会话令牌，响应
+发送后置 uvicorn `should_exit`，lifespan 终止本进程动作、清理 `runtime.json`
+并释放端口；代理已在打包版实测 UI 停止与 `--stop`。**尚未实现自动继续、
+自动执行、多工具/并行工具、文件读写工具、流式、分层记忆、沙箱/网络隔离与
+进程树终止；Ubuntu、安装器、代码签名与自动更新未验证。**
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
 `4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
-当前只有 Windows 11 实机验证，Ubuntu 与桌面打包均未实现。
+当前只有 Windows 11 实机验证；Windows 单文件启动器已构建自测，Ubuntu 未验证。
 
 ## 2. 当天验证事实
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **120 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **27 passed**（8 文件：事件合并 2、主流程 4、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（46 modules；JS 279.25 kB / CSS 17.03 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 单元与集成测试 | **137 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
+| 前端测试 | Vitest **28 passed**（8 文件：事件合并 2、主流程 5、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（46 modules；JS 280.31 kB / CSS 17.49 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
-| mypy strict | **no issues found in 19 source files** | `.\.venv\Scripts\python.exe -m mypy` |
+| mypy strict | **no issues found in 21 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
@@ -61,8 +73,9 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
 | Agent 循环 API（T-011） | Windows 通过；真实 DeepSeek 工具调用；Ubuntu、OpenAI 工具调用未验证 | 临时 home `data/t011-live/home`、端口 4282，后台 pid 167496；run `3a7c17d6d66c4f8f81b5ca9f98ac0b58`，项目 `t011-live`。`deepseek-flash` 提议 `python -c print(open('marker.txt').read().strip())`，动作 `d2dd31a4…` 先为 `pending_approval`，未批准前无新进程；批准后执行 **succeeded**（exit 0、36 ms、stdout 14 字节 `T011-TOOL-OK`）；继续后第 2 步类别 `["prompt","logs","metadata"]`，模型返回中文总结，循环 **completed**（2 步、1969 tokens）。19 条事件覆盖 started/step/request/action/continued/completed；提示词、工具输出与回复原文在事件日志中 **0 命中**。证据 `data/evidence/t011-live-2026-11-29.json`（仓库忽略） |
 | Agent 循环 UI（T-011） | Windows 通过；应用内浏览器；Ubuntu 未验证 | 同一 run 打开 `/?run=3a7c17d6…`：Agent 面板显示已完成循环、transcript、工具结果与动作。UI 再启动第二轮循环：填 `deepseek-flash` 与提示词 → 开始新循环 → 等待动作/待批准 → 填审批说明并批准 → 执行（pid 170672、exit 0、40 ms、stdout 14 字节）→ 继续 → **已完成**（2 步、2187/10000 tokens），中文总结显示；事件 20–27 覆盖完整序列；控制台 **0 error / 0 warn**。截图 `data/evidence/t011-ui-agent.png`、`t011-ui-tool-result.png`、`t011-ui-summary.png`、`t011-ui-second-loop.png`；AX 记录 `data/evidence/t011-ui-2026-11-29.txt`（仓库忽略）。验收后已终止 pid 167496，端口 428x 无 LISTENING |
 | BITONE 数据边界（T-012 验收 B） | Windows 通过；无真实内容读取；Ubuntu、跨项目记忆未验证 | 临时 home `data/t012-live/home`、端口 4280，后台 pid 63228；真实项目根 `<用户文档目录>\BITONE - dev` 仅登记为元数据，策略 `local_only`。run `660f4e031d4d47fbae44b37a74a8b50d`；预检 8 个数据类别 → **403 / local_only**；模型调用使用不存在的 profile `missing-profile-t012` → **403 / local_only**（证明先过策略、未读凭证）；Agent 循环首步 → `failed` / `egress_blocked`，`steps=1`、`action_ids=[]`。事件仅 5 条（`run.created`、`run.status_changed`、`agent.started`、`agent.step_requested`、`agent.failed`），无 `model.requested`、`action.requested` 或工具提议；`audit.jsonl` 3 条 `egress.blocked`，类别齐全，合成标记在事件与审计中 **0 命中**。未读取 BITONE 文件正文，未发送任何网络请求。证据 `data/evidence/t012-live-2026-12-02.json`（仓库忽略） |
+| Windows 单文件启动器（T-008） | 构建与自测通过；重复启动弹窗与停止入口已实现；待用户双击验收；Ubuntu 未验证 | PyInstaller **6.22.3** one-file 构建 `dist\Harness.exe`（21,559,902 字节，SHA-256 `dbbf4106…`）；临时 home `data/t008-live/final4-home`，默认端口 **4276**。首次运行 PID 100428：`/api/health` 200、`/` 200、静态 JS/CSS 200；bootstrap 200 设置 `harness_session`。`Harness.exe --stop` 退出码 0，进程退出、`runtime.json` 删除、端口无 LISTENING。再次启动 PID 101036，应用内浏览器加载页面并触发顶栏“停止后台”，页面显示“Harness 已停止”，backend.log 记录完整 graceful shutdown，进程/端口/运行时文件均清理。第三次启动 PID 100780，再次运行复用同一 PID，`--stop` 退出码 0。重复启动提示为 Windows `MessageBoxW`（标题“Harness 已在运行”，含基础 URL），实现在 `notify.py`；4 项单测覆盖分派与参数，实际弹窗未由代理展示。证据 `data/t008-live/final4-home`（仓库忽略）；详见 `WORKBOARD.md` 3.11 与 `docs/decisions/TDR-008-windows-packaging.md` | 未签名、无安装器/更新/托盘；one-file 首次启动需解压；Anaconda `Library/bin` DLL 白名单需随环境升级复核；控制台窗口短暂出现；打包版凭证保存/读取与真实模型调用未实测；重复双击的实际弹窗、停止按钮的物理点击与浏览器打开待用户复核；Ubuntu 未验证 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；13 个提交 `a675fda` → … → `6922979` → `b7c604e` → `b063747`，均由用户手工完成、无 `Agent` trailer；T-011 实现为 `b7c604e`，T-011/T-012 验收记录为 `b063747`；T-012 最终验收与 `AGENTS.md` 基线更新仍在工作区未提交 | `git status --short --branch`、`git log -4 --oneline`（2026-12-02） |
+| 仓库复检 | `main...origin/main` 同步；14 个提交 `a675fda` → … → `b7c604e` → `b063747` → `982ced8`，均由用户手工完成、无 `Agent` trailer；T-012 最终验收与 `AGENTS.md` 基线更新已提交 `982ced8`；T-008 代码与文档仍在工作区未提交 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
 
 ## 3. 环境事实（本机）
 
@@ -93,7 +106,7 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
 | Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **27 项**（8 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **28 项**（8 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ✅ Windows 本机验收通过（T-011 Done，TDR-011 Accepted） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
@@ -103,16 +116,16 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
 | 本机动作运行时（T-010） | ✅ Windows 本机验收通过（用户已验收，`6922979`） | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
-| Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘 | 自动打开系统浏览器未单独手工验收；无托盘/停止入口；Ubuntu 未验证 |
-| 桌面打包 | ❌ | — | 无 `.exe`、无托盘、无更新；T-008 待做 |
+| Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘；自动打开系统浏览器已由启动器命令实测；复用健康后台时打印已在运行；`--stop` 读取并校验 `runtime.json`，用 Bearer 令牌请求优雅停止并等待 PID 退出，拒绝强制结束 | 无托盘；`--stop` 遇到损坏清单或“PID 存活但健康失败”会拒绝处理；打包版重复启动弹窗待用户复核；Ubuntu 未验证 |
+| 桌面打包 | ⚠️ 构建与自测通过，含重复启动弹窗与停止入口；待用户双击验收（T-008） | PyInstaller 6.22.3 one-file `dist\Harness.exe`；冻结态以 `--backend` 复用同一可执行文件启动后台；静态 Web 资产与 keyring 元数据随包；`PYINSTALLER_RESET_ENVIRONMENT=1` 让后台独立解压；health、根页面、静态资源、bootstrap、重复启动复用与过期恢复已实测；重复启动用 Windows `MessageBoxW` 提示，非 Windows 回退控制台，`--no-browser` 不弹窗；工作台顶栏“停止后台”二次确认后调用 `POST /api/shutdown`（需会话），响应后 uvicorn 优雅退出，UI 显示“Harness 已停止”；`dist\Harness.exe --stop` 已在打包版实测，进程、端口与 `runtime.json` 均清理 | 未签名、无安装器/自动更新/托盘；控制台窗口短暂出现；Anaconda `Library/bin` DLL 白名单需随环境升级复核；实际弹窗、停止按钮物理点击与双击验收未完成；Ubuntu 未验证 |
 | Bifrost 桥接 | ❌ | — | 未接 stdio MCP |
-| Windows 桌面 / Ubuntu | ❌ | — | 仅为设计约束；无桌面打包、无 Ubuntu 实机运行 |
+| Windows 桌面 / Ubuntu | ⚠️ Windows 单文件启动器已构建自测 | 单文件 `.exe` 启动本机后台、复用同一后台，并支持 UI 停止与 `--stop` 优雅退出；Ubuntu 未运行 | Ubuntu 启动、路径、Secret Service 与真实模型调用均未验证；无 Linux 桌面入口 |
 
 ## 5. 已知工程债
 
 1. **过期运行时文件**：强制终止仍会留下 `runtime.json`；Python 启动器已校验 PID、
    端口与 `/api/health` 的 `started_at` 并清理，直接运行 `python -m harness` 不会。
-   桌面 `.exe` 启动器需复用同一逻辑。
+   桌面 `.exe` 已复用同一启动逻辑并通过过期恢复实测。
 2. **SSE 重连语义**：服务端未读取 `Last-Event-ID`；当前依赖 URL 的 `after` 与客户端去重。
 3. **事件日志单进程假设**：seq 缓存在进程内；将来多进程或外部写入需要改造。
 4. **前端测试与验收证据**：已用 Vitest + jsdom 覆盖事件合并与主流程，并用应用内
@@ -120,7 +133,7 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
    API 代理，只适用于构建后由后台托管。
 5. **测试覆盖缺口**：SSE、bootstrap cookie 的浏览器行为、端口回退的真实占用竞争
    仍未自动化；强制终止恢复与并发启动已由集成测试覆盖；启动器自动打开系统浏览器
-   只有单元测试，未做实机点击验收。
+   已由实机命令验证，双击 `.exe` 的浏览器打开仍待用户复核。
 6. **依赖提示**：Starlette 1.10 对 `httpx` 的 TestClient 给出 httpx2 迁移警告；测试通过。
 7. **Windows MIME 注册表**：`.js` 可能被系统猜成 `text/plain`；应用启动时已显式固定
    `.js/.mjs/.css/.json/.svg` 的媒体类型，并由测试守护。
@@ -129,7 +142,8 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
 9. **凭证存储范围**：T-009 已在 Windows Credential Manager 上完成新增、轮换、删除
    与密钥不落盘验证；Ubuntu Secret Service 与 CI 临时环境变量 key 路径未验证/未实现。
    同一 OS 用户下的其他进程仍可读取该用户凭证，产品只保证不主动泄漏。
-10. **跨平台未验证**：核心虽按跨平台约束编写，但 Ubuntu 与 Windows 桌面打包均未运行。
+10. **跨平台未验证**：核心虽按跨平台约束编写，Windows 单文件启动器已构建并自测；
+    Ubuntu 未运行。
 11. **桌面控制未立项**：GUI 开发纪律已确认采用 B 方案；产品运行期的桌面控制仍未设计，
     需独立 TDR 定义权限、审计与停止手段。
 12. **控制台编码**：Git Bash 以 GBK 显示中文；API 与文件为 UTF-8。不得据此误判数据损坏。
@@ -171,7 +185,12 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
     人工逐步推进，没有自动继续、自动执行、多工具/并行工具或文件读写工具。token
     上限依赖供应商返回 usage，未知时只按步数限制；transcript 存本机 SQLite，
     含提示词与有界工具输出，尚无保留策略或内容扫描；同任务只能有一个活动循环。
-    验收 B（BITONE 数据边界）未开始。
+    T-012 验收 B（BITONE 数据边界）已完成并由用户验收（2026-12-02）。
+23. **Windows 打包范围**：T-008 为 PyInstaller one-file、未签名，无安装器、自动
+    更新、托盘或开机自启；首次启动需解压到 `_MEI*`；Anaconda `Library/bin` DLL
+    为显式白名单，升级 Python 环境或依赖后必须重新构建并实测；停止入口已实现
+    （UI 二次确认 + `--stop` 优雅退出），自测通过但用户双击与停止按钮物理点击
+    验收未完成；Ubuntu 未验证。
 
 ## 6. 下一步优先级
 
@@ -190,8 +209,9 @@ TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数�
 6. M3：T-010 本机动作运行时 v0 已由用户验收并提交为 `6922979`。T-011 Agent 循环
    v0 已实现并通过用户复核（TDR-011 Accepted）。T-012 验收 B 已完成：真实
    `BITONE - dev` 的 `local_only` 策略阻止预检、模型调用与 Agent 循环首步，
-   不读密钥、不发请求；2026-12-02 用户验收通过。T-007 的前置（本机动作协议
-   v0）已稳定，下一步是在 T-007 与 Ubuntu 验证之间选择。
+   不读密钥、不发请求；2026-12-02 用户验收通过。T-008 Windows 单文件启动器
+   已构建并完成代理自测（重复启动弹窗与停止入口已实现并有测试），待用户双击
+   验收；之后按既定顺序进行 Ubuntu 验证，再做 T-007。
 
 ## 7. 已确认与待用户决策
 
@@ -205,9 +225,12 @@ T-000、T-001、T-002、T-003、T-004、T-005、T-006、T-009、T-010 验收通�
 
 T-010 已由用户验收并提交。T-011 已由用户复核（2026-12-02），TDR-011 转为
 `Accepted`。T-012 验收 B 已于 2026-12-02 通过用户验收，状态 `Done`；该任务无
-产品代码改动，验收记录已提交为 `b063747`，Done 状态与基线更新尚在工作区未提交。
-`AGENTS.md` §6 测试基线已按用户
-2026-12-02 批准更新为 120 passed（前端 27 passed）。
+产品代码改动，验收记录已提交为 `b063747`，Done 状态与基线更新已提交为
+`982ced8`。T-008 Windows 单文件启动器已构建并完成代理自测（含重复启动弹窗与
+停止入口），状态仍为 `In Progress`，待用户双击验收。
+`AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 120 passed（前端 27 passed）；
+T-008 新增停止入口与相关测试后实际为 **137 passed**（前端 28 passed），
+基线是否更新待用户批准。
 
 待用户决策或授权：
 
@@ -215,5 +238,8 @@ T-010 已由用户验收并提交。T-011 已由用户复核（2026-12-02），T
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人
    `main` 模式。
-4. 下一步任务顺序：T-007 Bifrost stdio MCP 桥接、Ubuntu 验证或 T-008 Windows
-   桌面打包。
+4. T-008 双击验收（启动、浏览器打开、重复启动出现“Harness 已在运行”弹窗、
+   顶栏“停止后台”确认后显示“Harness 已停止”并释放端口，可再试
+   `Harness.exe --stop`）；通过后按既定顺序进行 Ubuntu 验证，再做 T-007。
+5. 是否将 `AGENTS.md` §6 测试基线由 120 更新为 137（T-008 新增测试；
+   前端 27 → 28）。

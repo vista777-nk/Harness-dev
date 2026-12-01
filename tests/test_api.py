@@ -42,6 +42,25 @@ def test_bootstrap_rejects_bad_token(anon_client: TestClient) -> None:
     assert response.status_code == 401
 
 
+def test_shutdown_requires_session(anon_client: TestClient) -> None:
+    assert anon_client.post("/api/shutdown").status_code == 401
+
+
+def test_shutdown_requests_server_stop(client: TestClient) -> None:
+    stopped: list[bool] = []
+    client.app.state.stop_server = lambda: stopped.append(True)
+
+    response = client.post("/api/shutdown")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "stopping"}
+    assert stopped == [True]
+
+
+def test_shutdown_unavailable_without_server_callback(client: TestClient) -> None:
+    assert client.post("/api/shutdown").status_code == 503
+
+
 def test_run_lifecycle(client: TestClient) -> None:
     created = client.post(
         "/api/runs",

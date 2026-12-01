@@ -6,16 +6,18 @@
 并从合适的位置继续。当前只在 Windows 11 上验证，后台只监听回环地址。
 未来计划扩展到 Windows 桌面应用与 Ubuntu；在真实验证前不宣称已支持。
 
-当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0**。已有 Python CLI
-启动器、React + TypeScript Web UI、Windows Credential Manager 凭证存储、项目级
-数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用（DeepSeek 已实测，
-OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收关闭）、本机动作运行时
-v0（项目根登记、`run_command` 白名单、逐次审批与单独执行、输出产物、重启中断；
-T-010 已由用户验收，提交 `6922979`），以及 Agent 循环 v0（模型只能提议
-`run_command`，Harness 校验后创建待批准动作，人工批准执行后再手动继续；T-011
-已于 2026-12-02 通过用户复核）。验收 B（BITONE 项目级数据边界）已完成本机验证，
-并于 2026-12-02 通过用户复核；尚未实现自动继续、自动执行、文件读写工具、分层记忆、
-沙箱/网络隔离和桌面 `.exe` 启动器。
+当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器**。
+已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
+凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
+（DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
+关闭）、本机动作运行时 v0（项目根登记、`run_command` 白名单、逐次审批与单独执行、
+输出产物、重启中断；T-010 已由用户验收，提交 `6922979`），以及 Agent 循环 v0
+（模型只能提议 `run_command`，Harness 校验后创建待批准动作，人工批准执行后再手动
+继续；T-011 已于 2026-12-02 通过用户复核）。验收 B（BITONE 项目级数据边界）已完成
+本机验证，并于 2026-12-02 通过用户复核。T-008 新增 Windows 单文件启动器：
+`dist\Harness.exe` 已构建并完成代理自测，**待用户双击验收**。尚未实现自动继续、
+自动执行、文件读写工具、分层记忆、沙箱/网络隔离、安装器、签名与自动更新；
+Ubuntu 未验证。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
@@ -58,6 +60,11 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   手动「继续循环」，把 stdout/stderr 前 2 KiB 与元数据回填给模型；步数、单次
   token 与总 token 有上限；每步发送前都经过数据出机策略；失败不自动重试；
   后台重启把请求中的循环标为“中断”，不重放该步。
+- Windows 单文件启动器（T-008）：PyInstaller one-file 构建 `dist\Harness.exe`；
+  运行后启动本机后台、复用健康后台并打开系统浏览器；重复运行复用同一后台，
+  并通过 Windows 对话框提示“Harness 已在运行”和基础 URL；顶栏“停止后台”
+  或 `--stop` 可优雅退出并释放端口；强制终止后再次运行会清理过期 `runtime.json`。
+  未签名，无安装器、自动更新或托盘；双击验收待用户完成。
 
 ## 快速开始
 
@@ -72,14 +79,18 @@ python -m venv .venv
 # 推荐：启动器；已在运行时复用后台并打开浏览器
 .\.venv\Scripts\harness-launcher.exe
 
-# 仅启动后台（在前台控制台运行）
+# 停止该 home 的后台并释放端口
+.\.venv\Scripts\harness-launcher.exe --stop
+
+# 仅启动后台（在前台控制台运行，Ctrl+C 停止）
 .\.venv\Scripts\python.exe -m harness
 ```
 
 启动器在后台拉起 Python 后台，日志写入 `%LOCALAPPDATA%\Harness\logs\backend.log`；
 强制终止后留下的过期 `runtime.json` 会在下次启动时校验并清理。启动后会自动打开
 系统浏览器；也可以手动读取 `%LOCALAPPDATA%\Harness\runtime.json` 中的 `port` 与
-`token`，访问 `http://127.0.0.1:<port>/bootstrap?token=<token>`。
+`token`，访问 `http://127.0.0.1:<port>/bootstrap?token=<token>`。关闭浏览器标签页
+**不会**停止后台；请使用工作台顶栏的“停止后台”按钮或 `--stop`。
 
 无浏览器启动：
 
@@ -89,6 +100,27 @@ python -m venv .venv
 ```
 
 环境变量：`HARNESS_HOME` 覆盖状态目录（测试用）。
+
+### Windows 单文件版（T-008，待用户双击验收）
+
+```powershell
+# 构建（PyInstaller 是可选依赖）
+.\.venv\Scripts\python.exe -m pip install -e ".[packaging]"
+.\packaging\windows\build.ps1
+
+# 运行；重复运行会复用同一后台
+.\dist\Harness.exe
+
+# 停止后台并释放端口（也可用工作台顶栏“停止后台”）
+.\dist\Harness.exe --stop
+```
+
+产物 `dist\Harness.exe` 是未签名单文件，首次运行会解压到临时目录；后台仍只监听
+`127.0.0.1`，默认端口 `4276`。第二次运行复用已有后台，Windows 会弹出模态对话框
+“Harness 已在运行”，列出基础 URL 与浏览器打开结果；`--no-browser` 不弹窗。
+工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
+可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
+`runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
 
 ## 模型凭证
 
@@ -198,16 +230,16 @@ npm run test
 npm run build
 ```
 
-2026-11-29 基线：Python **120 passed**；前端 **27 passed**；Ruff 全绿；mypy strict
-无问题（19 个源文件）；构建 46 modules（JS 279.25 kB / CSS 17.03 kB）。真实进程、
+2026-12-02 基线：Python **137 passed**；前端 **28 passed**；Ruff 全绿；mypy strict
+无问题（21 个源文件）；构建 46 modules（JS 280.31 kB / CSS 17.49 kB）。真实进程、
 启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、真实
-DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作与 T-011 Agent 循环证据见
-[docs/STATUS.md](docs/STATUS.md)。
+DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环与 T-008
+单文件启动器证据见 [docs/STATUS.md](docs/STATUS.md)。
 
 ## 架构
 
 ```text
-Python CLI 启动器（桌面 .exe 后续）
+Python 启动器（源码）或 `dist\Harness.exe`（T-008 单文件，待用户验收）
         │  锁 / 读取 runtime.json / PID + 健康检查
         ▼
 Python 后台（FastAPI，127.0.0.1）
@@ -231,6 +263,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-004 数据出机策略](docs/decisions/TDR-004-data-egress-policy.md)
 - [TDR-005 模型适配器与真实调用边界](docs/decisions/TDR-005-model-adapter.md)
 - [TDR-006 长任务检查点与恢复语义](docs/decisions/TDR-006-checkpoint-recovery.md)
+- [TDR-008 Windows 启动器打包](docs/decisions/TDR-008-windows-packaging.md)
 - [TDR-010 本机动作运行时 v0](docs/decisions/TDR-010-local-action-runtime.md)
 - [TDR-011 Agent 循环 v0](docs/decisions/TDR-011-agent-loop.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
@@ -241,6 +274,7 @@ Python 后台（FastAPI，127.0.0.1）
 src/harness/          后台、存储、事件、产物
 src/harness/web/      Vite 构建后的静态资源（由前端构建生成）
 frontend/             React + TypeScript UI 源码
+packaging/windows/    PyInstaller 入口、spec 与构建脚本（T-008）
 tests/                Python 单元与集成测试
 docs/                 STATUS、WORKBOARD、协作纪律、TDR
 AGENTS.md             agent 强制入口
@@ -253,6 +287,8 @@ CHANGELOG.md          变更记录
 - 云模型只由本机后台在项目策略允许时主动调用；仅本地项目禁止自动回退到云模型。
 - 模型请求直连固定供应商地址，不继承环境代理；需要代理时必须显式配置并纳入策略与审计。
 - 密钥、运行时数据、本机路径不进入 Git。
+- Windows 单文件启动器未签名，无安装器、自动更新或托盘；首次运行会解压到临时
+  目录，升级 Python 环境或依赖后必须重新构建并实测。
 - 开发期不使用鼠标/键盘/UIA 自动化绕过 API 或测试；产品级桌面控制是未来的显式授权能力。
 
 ## 许可证

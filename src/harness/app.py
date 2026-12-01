@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -256,6 +256,18 @@ def create_app(
             path="/",
         )
         return response
+
+    @app.post("/api/shutdown", dependencies=[Depends(require_session)])
+    def shutdown(background_tasks: BackgroundTasks, request: Request) -> dict[str, str]:
+        # The response must reach the caller before uvicorn stops accepting
+        # requests. A background task sets the server flag after the response
+        # is sent; the lifespan hook then terminates child actions and removes
+        # the runtime manifest.
+        stop = getattr(request.app.state, "stop_server", None)
+        if not callable(stop):
+            raise HTTPException(status_code=503, detail="shutdown unavailable")
+        background_tasks.add_task(stop)
+        return {"status": "stopping"}
 
     @app.get("/api/runs", dependencies=[Depends(require_session)])
     def list_runs(limit: int = 100) -> list[Run]:

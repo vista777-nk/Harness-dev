@@ -46,6 +46,42 @@ All notable changes to Harness are documented in this file.
   请求、未创建动作；3 条 `egress.blocked` 审计不含正文，事件无提示词或工具输出；
   未读取 BITONE 文件内容。2026-12-02 用户验收通过，状态 `Done`。证据
   `data/evidence/t012-live-2026-12-02.json`（仓库忽略）。
+- 新增 T-008 Windows 单文件启动器：`packaging/windows/Harness.spec` 以
+  PyInstaller 6.22.3 one-file 构建 `dist\Harness.exe`；`packaging/windows/entry.py`
+  与 `src/harness/desktop.py` 在冻结态通过内部 `--backend` 把同一可执行文件分派
+  到后台入口，源码态仍使用 `-m harness`；静态 Web 资产、keyring 元数据与
+  Anaconda `Library/bin` 的 OpenSSL/SQLite/FFI 等 DLL 随包。冻结启动器派生后台时
+  设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，使后台独立解压，避免父进程清理
+  `_MEI*` 后静态资源丢失。`build.ps1` 一条命令构建；`dist/`、`build/` 继续忽略。
+- 新增 6 项 Python 测试（`desktop` 分派、冻结/源码命令、环境重置）、4 项通知
+  测试（Windows 弹窗分派、user32 调用、无 user32 回退、非 Windows 不弹窗）与
+  7 项停止入口测试（API 鉴权/回调/不可用、启动器 `--stop` 分派与保守停止、
+  真实进程优雅停止）；Python 总数 **137 passed**；Ruff 全绿；mypy strict
+  **21 source files**；前端 **28 passed**；构建 46 modules（JS 280.31 kB /
+  CSS 17.49 kB）。`AGENTS.md` §6 仍写 120，更新为 137 待用户批准。
+- 重复启动提示：复用健康后台时，Windows 启动器用 `MessageBoxW` 弹窗显示
+  “Harness 已在运行”与基础 URL；弹窗实现隔离在 `src/harness/notify.py`，非
+  Windows 保持控制台输出；`--no-browser` 不弹窗。启动器锁在打开浏览器与弹窗前
+  释放，避免模态弹窗阻塞后续启动。实际弹窗外观待用户双击复核。
+- 后台停止入口：新增会话鉴权的 `POST /api/shutdown`，在响应发送后由 uvicorn
+  `should_exit` 优雅退出（`timeout_graceful_shutdown=5`），lifespan 终止本进程
+  动作并清理 `runtime.json`；Web 顶栏新增“停止后台”按钮（二次确认，停止后显示
+  “Harness 已停止”页）；启动器新增 `--stop`，读取 `runtime.json`、校验 PID 与
+  health 后经 Bearer 令牌请求停止，只等待不强制杀 PID，遇到无法解析/不健康但
+  仍存活的进程时明确报错。停止后端口释放，可再次双击启动。
+- Windows 打包自测（2026-12-02，临时 home `data/t008-live/final4-home`）：
+  最终构建 `dist\Harness.exe` 21,559,902 字节，SHA-256
+  `dbbf41063be8f52c56a687bf413146f6e22002a29c8e718358f1c6d72006cb05`；
+  默认端口 4276。首次启动 PID **100428**，health/根页面/静态资源 200；
+  `Harness.exe --stop` 退出码 0，进程退出、`runtime.json` 删除、端口无 LISTENING。
+  再次启动 PID **101036**，应用内浏览器显示顶栏“停止后台”，触发后页面显示
+  “Harness 已停止”，后台日志记录完整 graceful shutdown，进程/端口/运行时文件
+  均已清理。第三次启动 PID **100780**，再次运行复用同一 PID，`--stop` 退出码 0。
+  弹窗与实际按钮点击待用户复核。证据 `data/t008-live/final4-home`（仓库忽略），
+  详见 `docs/WORKBOARD.md` 3.11。
+- 新增 `docs/decisions/TDR-008-windows-packaging.md`：one-file、冻结态自派生、
+  独立解压、DLL 白名单、console、重复启动弹窗、后台停止入口与未签名/无安装器/
+  无更新边界；状态 `Proposed`，待用户双击验收。
 - 建立 M0 本机纵切：FastAPI 回环后台、bootstrap 会话、任务登记、状态流转、
   JSONL 事件日志、SSE、SQLite 索引与 SHA-256 内容寻址产物。
 - 建立治理基线：`AGENTS.md`、`docs/COLLABORATION.md`、`docs/STATUS.md`、

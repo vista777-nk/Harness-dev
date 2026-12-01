@@ -26,7 +26,7 @@
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | Qoder | Done（2026-11-29 用户验收；记录已提交 378d120） | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | 见第 3.6 节 |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | Qoder | Done（2026-11-29 用户同意关闭；记录已提交 8a8a711） | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | 见第 3.7 节 |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Deferred（本机动作协议 v0 已稳定；待用户选择优先级） | 六个工具可调用；保留独立解释器与进程 | — |
-| T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
+| T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | In Progress（2026-12-02 实现与自测完成；用户复核新增停止入口，待再次双击验收） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器（用户复核）；重复启动复用同一后台并弹出“Harness 已在运行”（用户复核）；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -446,7 +446,61 @@
   必须复用同一策略门；BITONE 文件内容未读取，因此本验收不证明对内容识别的
   准确性；Ubuntu 与 OpenAI 未验证。验收后终止 pid 63228，端口 4280 无 LISTENING。
 - 状态：`Done`（2026-12-02 用户验收通过；本任务无产品代码改动；验收记录已提交
-  `b063747`，Done 状态与文档更新尚在工作区未提交）。
+  `b063747`，Done 状态与基线更新已提交 `982ced8`）。
+
+### 3.11 T-008 验证记录（2026-12-02，Windows 启动器打包）
+
+- 范围：构建单文件 `dist\Harness.exe`；双击/运行后启动本机后台并打开系统浏览器；
+  重复运行复用同一后台并显示可见提示；用完可停止后台并释放端口，不长期挂在
+  端口上；不改变回环绑定与端口范围。
+- 实现：`packaging/windows/entry.py`、`Harness.spec`、`build.ps1`；
+  `harness.desktop` 在冻结态把内部 `--backend` 分派到后台入口；
+  `launcher._backend_command` 在冻结态复用 `sys.executable --backend`，
+  源码态保持 `-m harness`。one-file 启动器派生后台时设置
+  `PYINSTALLER_RESET_ENVIRONMENT=1`（PyInstaller 6.22.3 官方机制），避免子进程
+  复用父进程 `_MEI` 解压目录、父进程退出清理后静态资源丢失。重复启动提示：
+  新增 `src/harness/notify.py`（Windows `MessageBoxW`，非 Windows 返回 `False`），
+  仅当复用健康后台且未指定 `--no-browser` 时弹窗“Harness 已在运行”，内容含
+  基础 URL 与浏览器打开结果；`launcher.lock` 在打开浏览器与弹窗前释放，避免
+  模态对话框阻塞后续启动。停止入口：`POST /api/shutdown` 需现有会话；路由用
+  `BackgroundTasks` 在响应发送后置 `uvicorn.Server.should_exit`，
+  `timeout_graceful_shutdown=5`；lifespan 关闭时终止本进程动作、把
+  `requesting/running` 的 Agent 循环标为 `interrupted` 并清理 `runtime.json`。
+  UI 顶栏“停止后台”二次确认后调用该接口，关闭 SSE 并显示“Harness 已停止”；
+  启动器新增 `--stop`，读 `runtime.json`、校验 PID 与 health、以 Bearer 令牌
+  请求停止并等待进程退出，损坏清单或“PID 存活但健康失败”时拒绝处理，不强制
+  结束进程。设计记录 `docs/decisions/TDR-008-windows-packaging.md`，
+  状态 `Proposed`。
+- 构建：PyInstaller **6.22.3** one-file，`packaging/windows/Harness.spec`；
+  产物 `dist\Harness.exe` **21,559,902 字节**，
+  SHA-256 `dbbf41063be8f52c56a687bf413146f6e22002a29c8e718358f1c6d72006cb05`
+  （仓库忽略）。Anaconda `Library/bin` 的 OpenSSL/SQLite/FFI 等 DLL 显式打入；
+  缺失时构建显式失败；未打入时导入 `_ssl` 失败，已实证修复。
+- 运行（最终构建，临时 home `data/t008-live/final4-home`，默认端口）：
+  首次运行输出 `Harness 已启动：http://127.0.0.1:4276`，PID **100428**；
+  `/api/health` 200，`/` 200，静态 JS/CSS 200；
+  bootstrap 200 且跳转 `/`、设置 `harness_session` cookie，`/api/projects` 200。
+- CLI 停止：`dist\Harness.exe --stop` 退出码 **0**；请求经 Bearer 令牌发送，
+  backend.log 记录 graceful shutdown（`Shutting down` / `Application shutdown
+  complete` / `Finished server process`）；PID 100428 退出、`runtime.json` 删除、
+  端口 4276 无 LISTENING、无残留 `_MEI*`。
+- UI 停止：再次启动 PID **101036**，应用内浏览器打开工作台，触发顶栏“停止后台”
+  （确认框由脚本接受；React `userEvent` 测试覆盖真实指针点击与确认流程），
+  页面显示“Harness 已停止”，后端优雅退出；进程、端口与 `runtime.json` 均清理。
+- 重复启动：第三次启动 PID **100780**，同一 home 再次运行复用该 PID 且退出码 0；
+  随后 `--stop` 退出码 0。成功信息只打印基础 URL，不回显 bootstrap token。
+  弹窗的 Windows 分派、调用参数、无 user32 回退与非 Windows 回退由
+  `tests/test_notify.py` 4 项单测覆盖，**实际弹窗外观未由代理展示**。
+- 进程与临时目录：启动器退出后仅保留后台自己的 `_MEI*` 目录；后台终止后无
+  残留 `_MEI*`。后台日志无 Error/Traceback/500。
+- 回归：Python **137 passed**（1 warning）；Ruff **All checks passed**；
+  mypy strict **no issues in 21 source files**；Vitest **28 passed**（8 文件）；
+  `npm run build` 通过（46 modules，JS 280.31 kB / CSS 17.49 kB）。
+- 未验证 / 限制：未签名、无安装器/更新/托盘；one-file 首次启动需解压；Anaconda
+  DLL 白名单需随环境升级复核；控制台窗口在双击期间短暂出现；打包版凭证
+  保存/读取与真实模型调用未实测；**双击 `.exe` 打开系统浏览器、重复双击复用、
+  实际弹窗外观与“停止后台”按钮的物理点击尚未由用户手工复核**；Ubuntu 未验证。
+- 状态：`In Progress`（实现与代理自测完成；待用户双击验收）。
 
 ## 4. 已确认与待用户决策
 
@@ -461,24 +515,34 @@ T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作�
 完成自动化、真实 API 与应用内浏览器验收，2026-12-02 用户复核无问题，TDR-011
 转为 `Accepted`；实现已提交为 `b7c604e`。T-012 验收 B 已于 2026-12-02 通过用户
 验收，状态 `Done`；该任务无产品代码改动，验收记录已提交为 `b063747`，
-Done 状态与基线更新尚在工作区未提交。
-`AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 120 passed（前端 27 passed）。
+Done 状态与基线更新已提交为 `982ced8`。
+`AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 120 passed（前端 27 passed）；
+T-008 新增重复启动弹窗、停止入口与相关测试后实际为 **137 passed**
+（前端 28 passed，mypy 21 源文件），基线是否更新待用户批准。
+2026-12-02 用户确定后续顺序：先 T-008 Windows 启动器打包，再 Ubuntu 验证，
+最后 T-007 Bifrost stdio MCP。T-008 已构建并完成代理自测（含重复启动弹窗与
+停止入口），待用户双击验收。
 
 待用户决定或授权的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. 下一步任务顺序：T-007 Bifrost stdio MCP 桥接、Ubuntu 验证或 T-008 Windows
-   桌面打包。
+4. T-008 待用户双击验收（启动、打开系统浏览器、重复启动出现“Harness 已在运行”
+   弹窗、顶栏“停止后台”确认后显示“Harness 已停止”并释放端口，可再试
+   `Harness.exe --stop`）；通过后按既定顺序进入 Ubuntu 验证，再做 T-007。
+5. 是否将 `AGENTS.md` §6 测试基线由 120 更新为 137（前端 27 → 28）。
 
 ## 5. 下一步建议
 
-- T-012 验收 B 已通过。下一步二选一：T-007 Bifrost stdio MCP 桥接（前置的本机
-  动作协议 v0 已稳定；需要 Bifrost 工程与独立解释器可用），或 Ubuntu 验证
-  （需要真实 Ubuntu 环境；验证启动、Secret Service、真实模型调用）。Windows
-  桌面 `.exe` 打包（T-008）可在之后做，或按用户优先级提前。
-- 仍未验证：T-007 stdio MCP、Windows 桌面 `.exe` 打包、Ubuntu / Secret Service、
-  OpenAI 真实调用与工具调用、流式、文件读写工具、跨项目记忆。
+- 用户复核 `dist\Harness.exe`：双击启动、浏览器打开、再次双击复用同一后台并
+  出现“Harness 已在运行”弹窗；用完点击顶栏“停止后台”确认，或运行
+  `dist\Harness.exe --stop`，确认进程退出、端口释放。T-008 当前为 `In Progress`，
+  验收通过后转 `Done`。
+- T-008 通过后，按顺序进行 Ubuntu 验证（需真实 Ubuntu 环境；启动、回环、
+  Secret Service、真实模型调用），最后做 T-007 Bifrost stdio MCP 桥接
+  （需 Bifrost 工程、MCP 配置与独立解释器可用）。
+- 仍未验证：T-007 stdio MCP、Ubuntu / Secret Service、Windows `.exe` 的用户
+  双击复核、OpenAI 真实调用与工具调用、流式、文件读写工具、跨项目记忆。
 - T-011 明确不做自动继续或自动执行；未来若需要，必须新立 TDR 定义权限、审计与
   停止条件。

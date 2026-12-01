@@ -83,6 +83,8 @@ export default function App() {
   const [streamState, setStreamState] = useState<StreamState>("idle");
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [shuttingDown, setShuttingDown] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const [credentials, setCredentials] = useState<Credential[]>([]);
   const [credentialsLoading, setCredentialsLoading] = useState(true);
   const [credentialBusy, setCredentialBusy] = useState(false);
@@ -219,6 +221,7 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (stopped) return;
     void loadHealth();
     void loadRuns();
     void loadCredentials();
@@ -226,7 +229,7 @@ export default function App() {
     void loadProjects();
     const timer = window.setInterval(() => void loadHealth(), 15_000);
     return () => window.clearInterval(timer);
-  }, [loadHealth, loadRuns, loadCredentials, loadPolicies, loadProjects]);
+  }, [loadHealth, loadRuns, loadCredentials, loadPolicies, loadProjects, stopped]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -590,9 +593,47 @@ export default function App() {
     }
   }
 
+  async function shutdownHarness(): Promise<void> {
+    if (shuttingDown) return;
+    const confirmed = window.confirm(
+      "停止 Harness 后台？正在运行的动作会被终止并标记为中断，未完成的 Agent 循环会中断。停止后可以关闭此页面，下次双击 Harness.exe 重新启动。",
+    );
+    if (!confirmed) return;
+    setShuttingDown(true);
+    try {
+      await api.shutdown();
+      sourceRef.current?.close();
+      sourceRef.current = null;
+      setStopped(true);
+    } catch (error) {
+      setShuttingDown(false);
+      reportError(error);
+    }
+  }
+
+  if (stopped) {
+    return (
+      <div className="shutdown-screen">
+        <div className="shutdown-card" role="status">
+          <span className="brand-mark">H</span>
+          <h1>Harness 已停止</h1>
+          <p>
+            本机后台已退出，端口已释放。可以关闭此页面；下次双击
+            Harness.exe 会重新启动。
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
-      <TopBar health={health} unreachable={unreachable} />
+      <TopBar
+        health={health}
+        unreachable={unreachable}
+        onShutdown={() => void shutdownHarness()}
+        shuttingDown={shuttingDown}
+      />
 
       {banner ? (
         <div className="banner" role="alert">
