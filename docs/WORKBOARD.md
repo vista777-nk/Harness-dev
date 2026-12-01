@@ -2,7 +2,7 @@
 
 > 这是唯一的任务状态通道。能力事实见 [STATUS.md](STATUS.md)，协作规则见
 > [AGENTS.md](../AGENTS.md) 与 [COLLABORATION.md](COLLABORATION.md)。
-> 最近更新：2026-11-29（Qoder）。
+> 最近更新：2026-12-02（Qoder）。
 
 ## 1. 使用规则
 
@@ -29,7 +29,8 @@
 | T-008 | P3 | Windows 启动器打包 | packaging | 待认领 | Proposed | 双击 `.exe` 启动后台并打开系统浏览器 | — |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
-| T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Review（实现与验收完成，待用户复核；未提交） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
+| T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
+| T-012 | P1 | 验收 B：BITONE 项目级数据边界 | acceptance | Qoder | Review（2026-12-02 证据完成，待用户复核） | `local_only` 项目禁止云模型；代码/日志/截图类别与 Agent 循环均被拒绝并审计；不读密钥、不发请求、不落正文 | 见第 3.10 节 |
 
 ## 3. T-000 验证记录
 
@@ -412,8 +413,39 @@
   循环分支/回滚、成本控制与限流；token 上限依赖供应商返回 usage，未知时只按
   步数限制；transcript 无保留策略与内容扫描；循环只能在 `running` 任务上启动；
   Ubuntu、OpenAI 真实工具调用未验证。
-- 设计记录：`docs/decisions/TDR-011-agent-loop.md`，状态 `Review`，待用户复核。
-- 状态：`Review`（2026-11-29 实现与证据完成，待用户验收；未提交）。
+- 设计记录：`docs/decisions/TDR-011-agent-loop.md`，状态 `Accepted`。
+- 状态：`Done`（2026-12-02 用户复核无问题，继续后续任务；源码、测试、构建与文档
+  已由用户手动提交为 `b7c604e`）。
+
+### 3.10 T-012 验证记录（2026-12-02，验收 B）
+
+- 范围：项目级数据边界。使用真实 `BITONE - dev` 项目（内部资料）验证
+  `local_only` 策略能否阻止云模型出机与 Agent 循环；**不读取项目文件正文**，
+  只登记项目根元数据，并使用合成占位文本。
+- 环境：临时 home `data/t012-live/home`，端口 4280，后台 pid 63228；
+  `policies.toml` 只有 `BITONE - dev` / `local_only`；项目根
+  `<用户文档目录>\BITONE - dev` 经 `POST /api/projects` 登记，启用
+  `run_command`。合成标记 `T012-SYNTHETIC-MARKER` 明确不是真实内容。
+- 实现：本任务不新增产品代码；复用 T-004 `CloudEgressGate`、T-003 模型调用与
+  T-011 Agent 循环。验收脚本 `data/t012-live/verify_bitone.py`（仓库忽略）。
+- API 结果：run `660f4e031d4d47fbae44b37a74a8b50d`。预检 8 个数据类别 →
+  **403 / `local_only`**；模型调用 `deepseek:missing-profile-t012` →
+  **403 / `local_only`**（若先读凭证会得到 404，实际未读）；Agent 循环首步 →
+  `failed` / `egress_blocked`，`steps=1`、`action_ids=[]`、无 `last_action`。
+  循环 transcript 仅有 system 与 user 两条消息，没有 assistant 或 tool 消息。
+- 事件与审计：事件仅 5 条 `run.created`、`run.status_changed`、`agent.started`、
+  `agent.step_requested`、`agent.failed`；无 `model.requested`、
+  `model.responded`、`model.failed`、`action.requested` 或
+  `agent.tool_proposed`。`data/audit.jsonl` 3 条 `egress.blocked`，mode 均为
+  `local_only`，数据类别为全部 8 类；合成标记在事件与审计文件中 **0 命中**。
+  未创建动作、未启动进程、无网络请求。
+- 证据：`data/evidence/t012-live-2026-12-02.json`（完整决策、循环、事件、
+  审计与检查项，仓库忽略）；`data/t012-live/home`（策略、项目登记、SQLite、
+  事件与审计，仓库忽略）。
+- 未验证 / 限制：策略是标签级，不做内容扫描；跨项目记忆尚未实现，未来实现时
+  必须复用同一策略门；BITONE 文件内容未读取，因此本验收不证明对内容识别的
+  准确性；Ubuntu 与 OpenAI 未验证。验收后终止 pid 63228，端口 4280 无 LISTENING。
+- 状态：`Review`（2026-12-02 证据完成，待用户复核；未提交）。
 
 ## 4. 已确认与待用户决策
 
@@ -425,9 +457,10 @@ DeepSeek key 经用户确认保留（Windows Credential Manager，`Harness-dev`�
 
 T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作运行时 v0 已由用户
 验收并提交为 `6922979`；TDR-010 转为 `Accepted`。T-011 Agent 循环 v0 已实现并
-完成自动化、真实 API 与应用内浏览器验收，现为 `Review`；TDR-011 待用户复核。
-`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 120 / 27 不一致；
-修改该契约需用户明确批准。
+完成自动化、真实 API 与应用内浏览器验收，2026-12-02 用户复核无问题，TDR-011
+转为 `Accepted`；实现已提交为 `b7c604e`。T-012 验收 B 已完成真实 BITONE 项目的
+`local_only` 边界验证，现为 `Review`。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前
+120 / 27 不一致；修改该契约需用户明确批准。
 
 待用户决定或授权的还有：
 
@@ -438,9 +471,9 @@ T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作�
 
 ## 5. 下一步建议
 
-- 等待用户复核 T-011 与 TDR-011；若通过，下一步做验收 B（BITONE 数据边界），
-  再评估 T-007 与 Ubuntu 验证的先后。
-- 仍未验证：验收 B、T-007 stdio MCP、Windows 桌面 `.exe` 打包、Ubuntu /
-  Secret Service、OpenAI 真实调用与工具调用、流式、文件读写工具。
+- 等待用户复核 T-012 验收 B；若通过，再决定 T-007 stdio MCP 与 Ubuntu 验证的
+  先后，并评估 Windows 桌面 `.exe` 打包（T-008）。
+- 仍未验证：T-007 stdio MCP、Windows 桌面 `.exe` 打包、Ubuntu / Secret Service、
+  OpenAI 真实调用与工具调用、流式、文件读写工具、跨项目记忆。
 - T-011 明确不做自动继续或自动执行；未来若需要，必须新立 TDR 定义权限、审计与
   停止条件。

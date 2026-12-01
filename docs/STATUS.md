@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-11-29（Qoder）。阶段：**M0.2、T-009、T-004、T-003、T-005、T-006、T-010 已用户验收；T-011 待用户复核**。
+> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/009/010/011 已用户验收；T-012 验收 B 待用户复核**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -20,9 +20,13 @@ OpenAI 未真测）、Python CLI 启动器（复用健康后台、清理过期 `
 v0**：模型只能按 OpenAI 兼容 `tools` 提议至多一个 `run_command`，Harness 校验后
 创建普通待批准动作；用户批准并执行后，手动继续把有界结果回填给模型；步数与 token
 有上限，失败不自动重试；每步发送前都经过数据出机策略。真实 DeepSeek 工具循环、
-两轮 UI 驱动循环与真实动作执行均已验收，T-011 现处 **Review**，等待用户复核。
-**尚未实现自动继续、自动执行、多工具/并行工具、文件读写工具、流式、分层记忆、
-沙箱/网络隔离、进程树终止和桌面 `.exe` 启动器。**
+两轮 UI 驱动循环与真实动作执行均已验收，2026-12-02 用户复核无问题，T-011 与
+TDR-011 转为 `Accepted`。T-012 接着完成**验收 B：BITONE 项目级数据边界**：
+真实 `BITONE - dev` 项目根只作为元数据登记，策略为 `local_only`；预检、真实
+模型调用（不存在的 profile）与 Agent 循环首步全部被 **403 / egress_blocked**
+拒绝，未读取密钥、未发网络请求、未创建动作；3 条 `egress.blocked` 审计不含
+正文。**尚未实现自动继续、自动执行、多工具/并行工具、文件读写工具、流式、
+分层记忆、沙箱/网络隔离、进程树终止和桌面 `.exe` 启动器。**
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
 `4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
@@ -56,8 +60,9 @@ v0**：模型只能按 OpenAI 兼容 `tools` 提议至多一个 `run_command`，
 | 动作 UI（T-010） | Windows 通过；应用内浏览器；Ubuntu 未验证 | run `3b85e94ba3184192933269729ee88d9b`：UI 创建任务并运行；项目面板显示 `t010-live`；动作表单提议 `.venv\Scripts\python.exe smoke.py`（cwd `.`、超时 300、期望 0），说明为空时批准/拒绝禁用；填写审批说明后批准 → 已批准 → 执行 → **成功**（53 ms，stdout 40 / stderr 18 字节，预览与产物链接）；事件 #1–#6 经 SSE 实时出现；当前页面会话控制台 0 error/warn。截图 `data/evidence/t010-ui-2026-11-29.png`，记录 `data/evidence/t010-ui-2026-11-29.txt`（仓库忽略） |
 | Agent 循环 API（T-011） | Windows 通过；真实 DeepSeek 工具调用；Ubuntu、OpenAI 工具调用未验证 | 临时 home `data/t011-live/home`、端口 4282，后台 pid 167496；run `3a7c17d6d66c4f8f81b5ca9f98ac0b58`，项目 `t011-live`。`deepseek-flash` 提议 `python -c print(open('marker.txt').read().strip())`，动作 `d2dd31a4…` 先为 `pending_approval`，未批准前无新进程；批准后执行 **succeeded**（exit 0、36 ms、stdout 14 字节 `T011-TOOL-OK`）；继续后第 2 步类别 `["prompt","logs","metadata"]`，模型返回中文总结，循环 **completed**（2 步、1969 tokens）。19 条事件覆盖 started/step/request/action/continued/completed；提示词、工具输出与回复原文在事件日志中 **0 命中**。证据 `data/evidence/t011-live-2026-11-29.json`（仓库忽略） |
 | Agent 循环 UI（T-011） | Windows 通过；应用内浏览器；Ubuntu 未验证 | 同一 run 打开 `/?run=3a7c17d6…`：Agent 面板显示已完成循环、transcript、工具结果与动作。UI 再启动第二轮循环：填 `deepseek-flash` 与提示词 → 开始新循环 → 等待动作/待批准 → 填审批说明并批准 → 执行（pid 170672、exit 0、40 ms、stdout 14 字节）→ 继续 → **已完成**（2 步、2187/10000 tokens），中文总结显示；事件 20–27 覆盖完整序列；控制台 **0 error / 0 warn**。截图 `data/evidence/t011-ui-agent.png`、`t011-ui-tool-result.png`、`t011-ui-summary.png`、`t011-ui-second-loop.png`；AX 记录 `data/evidence/t011-ui-2026-11-29.txt`（仓库忽略）。验收后已终止 pid 167496，端口 428x 无 LISTENING |
+| BITONE 数据边界（T-012 验收 B） | Windows 通过；无真实内容读取；Ubuntu、跨项目记忆未验证 | 临时 home `data/t012-live/home`、端口 4280，后台 pid 63228；真实项目根 `<用户文档目录>\BITONE - dev` 仅登记为元数据，策略 `local_only`。run `660f4e031d4d47fbae44b37a74a8b50d`；预检 8 个数据类别 → **403 / local_only**；模型调用使用不存在的 profile `missing-profile-t012` → **403 / local_only**（证明先过策略、未读凭证）；Agent 循环首步 → `failed` / `egress_blocked`，`steps=1`、`action_ids=[]`。事件仅 5 条（`run.created`、`run.status_changed`、`agent.started`、`agent.step_requested`、`agent.failed`），无 `model.requested`、`action.requested` 或工具提议；`audit.jsonl` 3 条 `egress.blocked`，类别齐全，合成标记在事件与审计中 **0 命中**。未读取 BITONE 文件正文，未发送任何网络请求。证据 `data/evidence/t012-live-2026-12-02.json`（仓库忽略） |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；11 个提交 `a675fda` → … → `8a8a711` → `6922979`，均由用户手工完成、无 `Agent` trailer；T-010 已作为 `6922979` 提交；T-011 与 T-010 文档更新仍在工作区未提交 | `git status --short --branch`、`git log -3 --oneline`（2026-11-29） |
+| 仓库复检 | `main...origin/main` 同步；12 个提交 `a675fda` → … → `8a8a711` → `6922979` → `b7c604e`，均由用户手工完成、无 `Agent` trailer；T-011 实现已作为 `b7c604e` 提交；T-011 验收状态与 T-012 文档更新仍在工作区未提交 | `git status --short --branch`、`git log -4 --oneline`（2026-12-02） |
 
 ## 3. 环境事实（本机）
 
@@ -91,7 +96,8 @@ v0**：模型只能按 OpenAI 兼容 `tools` 提议至多一个 `run_command`，
 | 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **27 项**（8 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
-| Agent 循环 / 工具 | ✅ Windows 本机验收完成，待用户复核（T-011 Review） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
+| Agent 循环 / 工具 | ✅ Windows 本机验收通过（T-011 Done，TDR-011 Accepted） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
+| 项目级数据边界（T-012 验收 B） | ✅ Windows 本机验收完成，待用户复核 | 真实 `BITONE - dev` 项目根仅作为元数据登记，策略 `local_only`；预检、真实模型调用与 Agent 循环首步均被 403 / `egress_blocked` 拒绝；不读密钥、不发请求、不创建动作；3 条 `egress.blocked` 审计不含正文；事件无提示词/工具输出 | 只验证了标签级策略，不做内容扫描；跨项目记忆尚未实现，未来实现时必须复用同一策略门；BITONE 内容未读取；Ubuntu 未验证 |
 | 数据出机策略 | ✅ Windows 基础 | 本机 `policies.toml`；未配置默认拒绝；`local_only` 禁止云模型；`cloud_allowed` 精确模型与数据类别白名单；发送前 `CloudEgressGate`；允许/拒绝写入 `audit.jsonl`；审计失败按拒绝处理；只读 UI 与检查表单；T-003 真实调用已强制经过同一检查，拒绝时 403 且不读密钥 | 数据类别由调用方声明，无内容扫描；策略文件依赖 OS 用户账户；无逐次发送确认；Ubuntu 未验证 |
 | 跨模型续跑验收 | ✅ 本机验收（T-005） | 同一 run 内记录外部实验命令的计划、失败、换模型分析、同命令修复复跑与续跑摘要；输入哈希、工具版本、事件、审计、产物可追溯 | 命令由验收驱动执行，Harness 不执行命令；无自动恢复/重试；仅本次实验项目；OpenAI/Ubuntu 未验证 |
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
@@ -132,8 +138,10 @@ v0**：模型只能按 OpenAI 兼容 `tools` 提议至多一个 `run_command`，
     路径未构造独立回归测试，正常启动、复用与过期恢复均有测试。
 14. **数据出机策略范围**：T-004 已实现文件解析、默认拒绝、项目白名单、审计与只读
     UI；T-003 已让真实模型调用强制经过同一检查（拒绝时不读密钥、不发请求）。
-    数据类别仍是调用方标签而非内容扫描；策略文件与审计依赖 OS 用户账户隔离；
-    无逐次发送确认；Ubuntu 路径未运行。
+    T-012 已用真实 `BITONE - dev` 项目验证 `local_only` 对 8 个数据类别、真实
+    模型调用与 Agent 循环首步的拒绝，且未读取项目正文。数据类别仍是调用方标签
+    而非内容扫描；策略文件与审计依赖 OS 用户账户隔离；无逐次发送确认；跨项目
+    记忆尚未实现，未来实现时必须复用同一策略门；Ubuntu 路径未运行。
 15. **策略拒绝的浏览器控制台**：策略检查或模型调用返回 4xx 时，浏览器会记录资源
     加载错误。这是预期网络日志，不是 JavaScript 异常；T-004/T-003 验收记录已注明。
 16. **模型适配范围**：只验证了 DeepSeek；OpenAI 使用同一兼容协议但未用真实 key
@@ -180,9 +188,9 @@ v0**：模型只能按 OpenAI 兼容 `tools` 提议至多一个 `run_command`，
 5. M2：T-005 已用户验收（记录提交 `378d120`）；T-006 已用户验收并关闭（记录提交
    `8a8a711`）。
 6. M3：T-010 本机动作运行时 v0 已由用户验收并提交为 `6922979`。T-011 Agent 循环
-   v0 已实现并完成自动化、真实 DeepSeek API 与应用内浏览器验收，现处 `Review`，
-   等待用户复核；TDR-011 同步为 `Review`。T-007 继续等动作协议稳定；验收 B
-   （BITONE 数据边界）仍未开始。
+   v0 已实现并通过用户复核（TDR-011 Accepted）。T-012 验收 B 已完成：真实
+   `BITONE - dev` 的 `local_only` 策略阻止预检、模型调用与 Agent 循环首步，
+   不读密钥、不发请求；现待用户复核。T-007 继续等动作协议稳定。
 
 ## 7. 已确认与待用户决策
 
@@ -194,9 +202,10 @@ T-000、T-001、T-002、T-003、T-004、T-005、T-006、T-009、T-010 验收通�
 真实 DeepSeek key 经用户确认保留在 Windows Credential Manager（显示名
 `Harness-dev`）。
 
-T-010 已由用户验收并提交。T-011 已实现并完成当天验收，现为 `Review`，等待用户
-复核与验收；TDR-011 待复核。`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），
-与当前 120 / 27 不一致，修改该契约需用户明确批准。
+T-010 已由用户验收并提交。T-011 已由用户复核（2026-12-02），TDR-011 转为
+`Accepted`。T-012 验收 B 已完成证据，现为 `Review`，等待用户复核。
+`AGENTS.md` §6 仍写着 87 passed（前端 11 passed），与当前 120 / 27 不一致，
+修改该契约需用户明确批准。
 
 待用户决策或授权：
 

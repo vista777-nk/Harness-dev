@@ -38,7 +38,14 @@ All notable changes to Harness are documented in this file.
   `data/evidence/t011-ui-*.png`、`data/evidence/t011-ui-2026-11-29.txt`
   （仓库忽略）。
 - 新增 `docs/decisions/TDR-011-agent-loop.md`：Agent 循环 v0 的状态、预算、审批
-  分离、有界回填、出机与重启语义；状态 `Review`，待用户复核。
+  分离、有界回填、出机与重启语义；2026-12-02 用户复核无问题，状态 `Accepted`；
+  实现已由用户手动提交为 `b7c604e`。
+- 完成 T-012 验收 B（BITONE 项目级数据边界）：真实 `BITONE - dev` 项目根仅作为
+  元数据登记，策略 `local_only`；8 个数据类别的预检、使用不存在 profile 的真实
+  模型调用与 Agent 循环首步全部被 403 / `egress_blocked` 拒绝，未读密钥、未发
+  请求、未创建动作；3 条 `egress.blocked` 审计不含正文，事件无提示词或工具输出；
+  未读取 BITONE 文件内容。证据 `data/evidence/t012-live-2026-12-02.json`
+  （仓库忽略）。
 - 建立 M0 本机纵切：FastAPI 回环后台、bootstrap 会话、任务登记、状态流转、
   JSONL 事件日志、SSE、SQLite 索引与 SHA-256 内容寻址产物。
 - 建立治理基线：`AGENTS.md`、`docs/COLLABORATION.md`、`docs/STATUS.md`、
@@ -262,8 +269,11 @@ All notable changes to Harness are documented in this file.
 - T-011 Agent 循环仍是人工逐步推进：无自动继续、自动执行、多工具/并行工具与
   文件读写工具；token 上限依赖供应商 usage，未知时只按步数限制；transcript 存
   本机 SQLite（含提示词与有界工具输出），无保留策略或内容扫描；同任务只允许
-  一个活动循环；Ubuntu 与 OpenAI 真实工具调用未验证。T-011 现为 `Review`，
-  验收临时数据在 `data/t011-live`（仓库忽略）。
+  一个活动循环；Ubuntu 与 OpenAI 真实工具调用未验证。T-011 已于 2026-12-02
+  通过用户复核。验收临时数据在 `data/t011-live`（仓库忽略）。
+- T-012 验收 B 只验证标签级策略：不做内容扫描；跨项目记忆尚未实现，未来实现时
+  必须复用同一策略门；BITONE 内容未读取；Ubuntu 未验证。验收临时数据在
+  `data/t012-live`（仓库忽略）。
 - `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 120 / 27；
   修改该契约需用户批准。
 - 正式名称与许可证未定。
