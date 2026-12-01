@@ -39,13 +39,13 @@ All notable changes to Harness are documented in this file.
   （仓库忽略）。
 - 新增 `docs/decisions/TDR-011-agent-loop.md`：Agent 循环 v0 的状态、预算、审批
   分离、有界回填、出机与重启语义；2026-12-02 用户复核无问题，状态 `Accepted`；
-  实现已由用户手动提交为 `b7c604e`。
+  实现已由用户手动提交为 `b7c604e`，验收记录为 `b063747`。
 - 完成 T-012 验收 B（BITONE 项目级数据边界）：真实 `BITONE - dev` 项目根仅作为
   元数据登记，策略 `local_only`；8 个数据类别的预检、使用不存在 profile 的真实
   模型调用与 Agent 循环首步全部被 403 / `egress_blocked` 拒绝，未读密钥、未发
   请求、未创建动作；3 条 `egress.blocked` 审计不含正文，事件无提示词或工具输出；
-  未读取 BITONE 文件内容。证据 `data/evidence/t012-live-2026-12-02.json`
-  （仓库忽略）。
+  未读取 BITONE 文件内容。2026-12-02 用户验收通过，状态 `Done`。证据
+  `data/evidence/t012-live-2026-12-02.json`（仓库忽略）。
 - 建立 M0 本机纵切：FastAPI 回环后台、bootstrap 会话、任务登记、状态流转、
   JSONL 事件日志、SSE、SQLite 索引与 SHA-256 内容寻址产物。
 - 建立治理基线：`AGENTS.md`、`docs/COLLABORATION.md`、`docs/STATUS.md`、
@@ -205,16 +205,17 @@ All notable changes to Harness are documented in this file.
   `ModelGateway.chat` 保留并委托 `complete`，原有单轮调用行为不变。
 - `create_app` 挂载 Agent 循环运行时；T-011 前端构建产物更新为 46 modules
   （JS 279.25 kB / CSS 17.03 kB），新增 Agent 面板并调整动作面板容器。
-- `AGENTS.md` §6 仍为 87 passed（前端 11 passed），当前实际为 120 / 27；
-  更新该契约需用户批准。
+- 2026-12-02 经用户批准更新 `AGENTS.md` §6 测试基线为 120 passed
+  （前端 27 passed）。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
 - TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 于 2026-11-29
   通过用户验收，TDR-005 转为 Accepted；T-005 记录由用户提交为 `378d120`。
   验收用真实 DeepSeek key 经用户确认保留在 Windows Credential Manager
   （`Harness-dev`）。T-006 已由用户验收关闭并提交为 `8a8a711`。T-010 已由用户
-  验收并提交为 `6922979`，TDR-010 转为 Accepted；`AGENTS.md` §6 仍为 87 passed
-  （前端 11 passed），更新基线需用户批准。
+  验收并提交为 `6922979`，TDR-010 转为 Accepted；T-011 已由用户复核并提交为
+  `b7c604e`，TDR-011 转为 Accepted；T-012 验收 B 已由用户验收通过。`AGENTS.md`
+  §6 测试基线已按用户批准更新为 120 / 27。
 
 ### Fixed
 
@@ -272,8 +273,6 @@ All notable changes to Harness are documented in this file.
   一个活动循环；Ubuntu 与 OpenAI 真实工具调用未验证。T-011 已于 2026-12-02
   通过用户复核。验收临时数据在 `data/t011-live`（仓库忽略）。
 - T-012 验收 B 只验证标签级策略：不做内容扫描；跨项目记忆尚未实现，未来实现时
-  必须复用同一策略门；BITONE 内容未读取；Ubuntu 未验证。验收临时数据在
-  `data/t012-live`（仓库忽略）。
-- `AGENTS.md` §6 测试基线仍为 87 passed（前端 11 passed），当前实际为 120 / 27；
-  修改该契约需用户批准。
+  必须复用同一策略门；BITONE 内容未读取；Ubuntu 未验证。该验收已于 2026-12-02
+  通过用户验收。验收临时数据在 `data/t012-live`（仓库忽略）。
 - 正式名称与许可证未定。

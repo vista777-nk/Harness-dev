@@ -1,6 +1,6 @@
 # AGENTS.md — Harness agent 强制入口
 
-> 版本 0.3（2026-11-29）。工作名 **Harness**；正式名称、许可证与开源时间由用户决定。
+> 版本 0.3（2026-11-29；2026-12-02 更新测试基线）。工作名 **Harness**；正式名称、许可证与开源时间由用户决定。
 > 这是 Harness 专属契约，不沿用其他项目的纪律；修改必须由用户批准。
 > 当前实现 agent：Qoder。用户是唯一产品负责人、验收人与推送授权人。
 
@@ -98,7 +98,7 @@ Windows 启动器 + 本机 Python 后台 + 系统浏览器 Web UI。后台只监
 # 接手前检查
 git status --short --branch
 
-# 测试（2026-11-29 基线：87 passed；前端 11 passed）
+# 测试（2026-12-02 基线：120 passed；前端 27 passed）
 .\.venv\Scripts\python.exe -m pytest
 
 # Lint 与类型检查（strict）
