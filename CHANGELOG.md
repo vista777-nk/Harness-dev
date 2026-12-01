@@ -6,6 +6,36 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-013 Ubuntu 26.04 分发构建：`packaging/linux/` 提供冻结入口、PyInstaller
+  one-file spec、`build.sh` 与无头验收 `verify.sh`，以及 `.deb` 元数据、`.desktop`
+  入口、SVG 图标和包内 README。构建产物为 `Harness` one-file 与
+  `harness-workbench_0.0.1_amd64.deb`；安装布局为 `/opt/harness/Harness`、
+  `/usr/bin/harness` 符号链接与桌面菜单，不安装服务、开机自启或托盘。
+- Linux 通知适配：`src/harness/notify.py` 在 Linux 使用 `zenity --info`，无 zenity
+  或启动失败时回退控制台 `False`；Windows `MessageBoxW` 行为不变。`tests/test_notify.py`
+  扩为 9 项，Python 总数 **142 passed**。
+- Ubuntu 26.04 构建与冒烟（WSL **26.04.1 LTS**，x86_64，Python 3.14.4，
+  PyInstaller 6.22.3）：`dist/Harness` **23,769,536 字节** SHA-256
+  `30a4340123569306ac53df399defbd50f50194ae2fad3a70ae4f30ed9d4d1700`；
+  `dist/harness-workbench_0.0.1_amd64.deb` **23,430,486 字节** SHA-256
+  `178569d962db0cd2be2b65ef7275bd37222491107353afac63b6d05272f87186`。
+  `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303
+  port=53707`，停止后端口释放且 backend.log 无 Traceback。WSL 内启动后 Windows
+  侧 health 200，应用内浏览器显示完整工作台；重复启动复用同一后台，UI“停止后台”
+  优雅退出并清理 PID/端口/`runtime.json`；修复 Windows 专属文案后重建，
+  端口 60573 / PID 1000 复验通过。`.deb` 解包后的二进制 health 200（PID 1098、
+  端口 44937）且 `--stop` 退出码 0。产物已复制到 Windows `dist/`
+  （`Harness-linux-x86_64` 与 `.deb`），两侧 SHA-256 一致。
+  **WSL 证据不等于原生验收**；详见 `docs/WORKBOARD.md` 3.12。
+- 新增 `docs/decisions/TDR-013-ubuntu-packaging.md`（`Proposed`）：仅面向
+  Ubuntu 26.04 LTS x86_64，不允许交叉编译；one-file + `.deb`；不装服务/自启；
+  zenity 可选；Secret Service fail closed；WSL 仅用于构建与冒烟，不替代原生验收。
+- 停止页文案去 Windows 化：`App.tsx` 改为“下次启动 Harness 会重新打开工作台”，
+  避免 Ubuntu 包内出现“双击 Harness.exe”。
+- 2026-12-02 用户验收 T-008：Windows 单文件启动器、重复启动 `MessageBoxW` 提示与
+  停止入口（UI“停止后台”/`--stop`）通过；TDR-008 转 `Accepted`，代码与文档由
+  用户提交为 `281a003`。`AGENTS.md` §6 基线先更新为 **137 passed / 28**，
+  T-013 新增 Linux 通知测试后当前实际 **142 passed / 28**。
 - 新增 T-011 Agent 循环 v0：`src/harness/agent.py` 使用 OpenAI 兼容
   `tools` / `tool_calls`，模型每步至多提议一个 `run_command`；Harness 校验项目
   白名单与参数后创建普通 `pending_approval` 动作，循环本身不批准、不执行。
@@ -58,11 +88,12 @@ All notable changes to Harness are documented in this file.
   7 项停止入口测试（API 鉴权/回调/不可用、启动器 `--stop` 分派与保守停止、
   真实进程优雅停止）；Python 总数 **137 passed**；Ruff 全绿；mypy strict
   **21 source files**；前端 **28 passed**；构建 46 modules（JS 280.31 kB /
-  CSS 17.49 kB）。`AGENTS.md` §6 仍写 120，更新为 137 待用户批准。
+  CSS 17.49 kB）。用户 2026-12-02 验收后，`AGENTS.md` §6 基线更新为
+  **137 passed / 28**；T-013 新增 Linux 通知测试后实际 **142 passed / 28**。
 - 重复启动提示：复用健康后台时，Windows 启动器用 `MessageBoxW` 弹窗显示
   “Harness 已在运行”与基础 URL；弹窗实现隔离在 `src/harness/notify.py`，非
   Windows 保持控制台输出；`--no-browser` 不弹窗。启动器锁在打开浏览器与弹窗前
-  释放，避免模态弹窗阻塞后续启动。实际弹窗外观待用户双击复核。
+  释放，避免模态弹窗阻塞后续启动。弹窗、停止入口与双击流程已由用户验收。
 - 后台停止入口：新增会话鉴权的 `POST /api/shutdown`，在响应发送后由 uvicorn
   `should_exit` 优雅退出（`timeout_graceful_shutdown=5`），lifespan 终止本进程
   动作并清理 `runtime.json`；Web 顶栏新增“停止后台”按钮（二次确认，停止后显示
@@ -81,7 +112,7 @@ All notable changes to Harness are documented in this file.
   详见 `docs/WORKBOARD.md` 3.11。
 - 新增 `docs/decisions/TDR-008-windows-packaging.md`：one-file、冻结态自派生、
   独立解压、DLL 白名单、console、重复启动弹窗、后台停止入口与未签名/无安装器/
-  无更新边界；状态 `Proposed`，待用户双击验收。
+  无更新边界；2026-12-02 用户验收后状态 `Accepted`（`281a003`）。
 - 建立 M0 本机纵切：FastAPI 回环后台、bootstrap 会话、任务登记、状态流转、
   JSONL 事件日志、SSE、SQLite 索引与 SHA-256 内容寻址产物。
 - 建立治理基线：`AGENTS.md`、`docs/COLLABORATION.md`、`docs/STATUS.md`、
@@ -241,8 +272,8 @@ All notable changes to Harness are documented in this file.
   `ModelGateway.chat` 保留并委托 `complete`，原有单轮调用行为不变。
 - `create_app` 挂载 Agent 循环运行时；T-011 前端构建产物更新为 46 modules
   （JS 279.25 kB / CSS 17.03 kB），新增 Agent 面板并调整动作面板容器。
-- 2026-12-02 经用户批准更新 `AGENTS.md` §6 测试基线为 120 passed
-  （前端 27 passed）。
+- 2026-12-02 经用户批准更新 `AGENTS.md` §6 测试基线为 137 passed
+  （前端 28 passed）；T-013 新增 Linux 通知测试后当前实际 142 passed。
 - 新增 `docs/decisions/TDR-004-data-egress-policy.md`：本机策略文件、默认拒绝、
   发送前检查与审计；状态 Review，待用户复核。
 - TDR-004 随 T-004 用户验收转为 Accepted；T-003 与 TDR-005 于 2026-11-29
@@ -251,7 +282,7 @@ All notable changes to Harness are documented in this file.
   （`Harness-dev`）。T-006 已由用户验收关闭并提交为 `8a8a711`。T-010 已由用户
   验收并提交为 `6922979`，TDR-010 转为 Accepted；T-011 已由用户复核并提交为
   `b7c604e`，TDR-011 转为 Accepted；T-012 验收 B 已由用户验收通过。`AGENTS.md`
-  §6 测试基线已按用户批准更新为 120 / 27。
+  §6 测试基线已按用户批准更新为 137 / 28；T-013 后实际 142 / 28。
 
 ### Fixed
 
@@ -272,9 +303,10 @@ All notable changes to Harness are documented in this file.
 
 ### Known issues
 
-- 强制终止后台仍会留下过期 `runtime.json`；Python 启动器会校验 PID 与 `/api/health`
-  并清理，直接运行后台不会；桌面 `.exe` 启动器尚未实现。
-- 启动器自动打开系统浏览器只有单元测试，未做实机点击验收。
+- 强制终止后台仍会留下过期 `runtime.json`；Windows 启动器会校验 PID 与
+  `/api/health` 并清理，直接运行后台不会。
+- Windows 启动器自动打开系统浏览器、重复启动弹窗与停止入口已在打包版实测并由
+  用户验收；Ubuntu 原生桌面的浏览器打开与桌面菜单仍未验证。
 - 启动器超时清理依赖 `runtime.json` 中的真实 PID（Windows venv 的 `python.exe`
   是 redirector），该失败路径未构造独立回归测试。
 - SSE 未处理 `Last-Event-ID`，客户端按 seq 去重。
@@ -300,7 +332,8 @@ All notable changes to Harness are documented in this file.
 - 本机动作运行时不是沙箱：命令以当前 Windows 用户权限运行，可读写项目根以外的
   文件并自行联网；无网络/资源隔离；超时/取消只终止直接子进程，孙进程可能存活；
   强制杀死后台后不探活、不接管；argv 密钥检查只是形态启发，输出与环境不扫描；
-  无自动重试、文件读写工具或 Agent 工具循环。
+  无自动重试、文件读写工具；Agent 循环为人工逐步推进（T-011），无自动继续、
+  自动执行、多工具或并行工具。
 - T-010 动作运行时已由用户验收并提交为 `6922979`；验收临时数据在
   `data/t010-live`（仓库忽略）。
 - T-011 Agent 循环仍是人工逐步推进：无自动继续、自动执行、多工具/并行工具与
@@ -311,4 +344,9 @@ All notable changes to Harness are documented in this file.
 - T-012 验收 B 只验证标签级策略：不做内容扫描；跨项目记忆尚未实现，未来实现时
   必须复用同一策略门；BITONE 内容未读取；Ubuntu 未验证。该验收已于 2026-12-02
   通过用户验收。验收临时数据在 `data/t012-live`（仓库忽略）。
+- Ubuntu T-013 仅在 WSL 26.04.1 完成构建、无头验收与 UI 停止冒烟；未执行
+  `apt install`/卸载，桌面菜单、`/usr/bin/harness` 符号链接、系统浏览器、
+  zenity 实际弹窗、Secret Service 凭证库与真实模型调用均未在原生 Ubuntu 验证。
+  `.deb` 未签名，仅依赖 `libc6`，zenity 与 gnome-keyring 为 Recommends；
+  WSL 证据不能替代原生双系统验收。
 - 正式名称与许可证未定。

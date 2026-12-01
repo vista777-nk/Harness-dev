@@ -1,0 +1,12 @@
+Package: harness-workbench
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: @ARCH@
+Installed-Size: @SIZE_KB@
+Maintainer: Harness Maintainers <harness@example.invalid>
+Depends: libc6
+Recommends: zenity, gnome-keyring
+Description: Local-first agent workbench for a single workstation
+ Harness runs a loopback-only backend and opens the system browser.
+ It records runs, events, artifacts and credentials on the local machine.

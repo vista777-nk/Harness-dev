@@ -98,7 +98,7 @@ Windows 启动器 + 本机 Python 后台 + 系统浏览器 Web UI。后台只监
 # 接手前检查
 git status --short --branch
 
-# 测试（2026-12-02 基线：120 passed；前端 27 passed）
+# 测试（2026-12-02 基线：142 passed；前端 28 passed）
 .\.venv\Scripts\python.exe -m pytest
 
 # Lint 与类型检查（strict）
@@ -112,8 +112,9 @@ git status --short --branch
 .\.venv\Scripts\python.exe -m harness --no-browser
 ```
 
-Ubuntu 命令与环境尚未验证；在 `STATUS.md` 记录真实验证前，不得把 Linux 运行方式
-写成已支持能力。
+Ubuntu 命令与环境尚未在原生系统验证；WSL Ubuntu 26.04.1 仅完成构建、无头验收与
+UI 停止冒烟（见 `docs/WORKBOARD.md` 3.12）。在 `STATUS.md` 记录原生验证前，
+不得把 Linux 运行方式写成已支持能力。
 
 ## 7. 冲突与不确定
 

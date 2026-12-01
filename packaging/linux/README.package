@@ -1,0 +1,28 @@
+Harness for Ubuntu 26.04
+=======================
+
+Start from the application menu or run:
+
+    Harness
+
+The launcher starts the loopback-only backend and opens the system browser.
+If Harness is already running, it reuses the existing backend and shows a
+zenity dialog when zenity is installed.
+
+Stop the backend from the workbench top bar ("停止后台") or run:
+
+    harness --stop
+
+Runtime state and logs live in ~/.harness. The package does not install a
+system service, does not start at login, and does not listen on a public
+interface. Only 127.0.0.1 is used; preferred ports are 4276-4279.
+
+Credentials use the unlocked Secret Service (normally gnome-keyring). If the
+service is unavailable, Harness fails closed and does not write secrets to
+disk.
+
+Uninstall with:
+
+    sudo apt remove harness-workbench
+
+Removing the package does not delete ~/.harness.

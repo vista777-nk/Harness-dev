@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Harness
+Comment=Local-first agent workbench for one researcher
+Exec=/opt/harness/Harness
+TryExec=/opt/harness/Harness
+Icon=harness
+Terminal=false
+Categories=Development;Utility;
+Keywords=harness;agent;workbench;
+StartupNotify=true

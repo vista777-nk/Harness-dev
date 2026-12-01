@@ -26,7 +26,8 @@
 | T-005 | P1 | 验收 A：实验作业2 跨模型续跑 | acceptance | Qoder | Done（2026-11-29 用户验收；记录已提交 378d120） | 同 run 换模型恢复并复跑；参数/版本/证据可追溯 | 见第 3.6 节 |
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | Qoder | Done（2026-11-29 用户同意关闭；记录已提交 8a8a711） | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | 见第 3.7 节 |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Deferred（本机动作协议 v0 已稳定；待用户选择优先级） | 六个工具可调用；保留独立解释器与进程 | — |
-| T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | In Progress（2026-12-02 实现与自测完成；用户复核新增停止入口，待再次双击验收） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器（用户复核）；重复启动复用同一后台并弹出“Harness 已在运行”（用户复核）；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
+| T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
+| T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | In Progress（2026-12-02 开始；WSL Ubuntu 26.04.1 构建环境已确认） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -498,9 +499,65 @@
   `npm run build` 通过（46 modules，JS 280.31 kB / CSS 17.49 kB）。
 - 未验证 / 限制：未签名、无安装器/更新/托盘；one-file 首次启动需解压；Anaconda
   DLL 白名单需随环境升级复核；控制台窗口在双击期间短暂出现；打包版凭证
-  保存/读取与真实模型调用未实测；**双击 `.exe` 打开系统浏览器、重复双击复用、
-  实际弹窗外观与“停止后台”按钮的物理点击尚未由用户手工复核**；Ubuntu 未验证。
-- 状态：`In Progress`（实现与代理自测完成；待用户双击验收）。
+  保存/读取与真实模型调用未实测；Ubuntu 未验证。
+- 用户验收（2026-12-02）：用户回复“均批准”，确认 Windows 启动器、重复启动
+  弹窗与停止入口验收通过；TDR-008 转 `Accepted`，`AGENTS.md` §6 基线更新为
+  **137 passed / 前端 28 passed**。代码与文档已由用户手动提交为 `281a003`。
+- 状态：`Done`（2026-12-02 用户验收通过）。
+
+### 3.12 T-013 验证记录（2026-12-02，Ubuntu 26.04 分发构建）
+
+- 范围：在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与
+  `harness-workbench_0.0.1_amd64.deb`；启动本机后台、health/静态资源/bootstrap
+  可用；重复启动复用；`--stop` 与 UI 停止释放端口。**当前证据来自 WSL，
+  不是原生双系统桌面验收**。
+- 环境：WSL **Ubuntu 26.04.1 LTS**，内核 6.18.33.2-microsoft-standard-WSL2，
+  x86_64，Python **3.14.4**，用户 `chisato`，systemd 运行中。WSL 缺少
+  `ensurepip`/`python3-venv` 且 sudo 需要交互密码；未索取密码，改用
+  `python3 -m venv --without-pip` + `get-pip.py` 引导 pip。构建 venv
+  `/home/chisato/harness-build-src/.venv-linux`（Python 3.14.4），
+  PyInstaller **6.22.3**。
+- 实现：`packaging/linux/entry.py`（冻结态默认启动器，`--backend` 分派后台）、
+  `Harness.spec`（one-file，收集 uvicorn/keyring/secretstorage/jeepney 子模块，
+  打入 `harness/web` 与发行版元数据）、`build.sh`（Linux-only；自动引导 pip；
+  构建 PyInstaller 产物与 `.deb`；显式打印哈希）、`verify.sh`（临时 home +
+  `--port 0` 的无头验收）、`deb/control.in`、`harness.desktop`、`harness.svg`、
+  `README.package`。`src/harness/notify.py` 增加 Linux `zenity --info` 适配；
+  `tests/test_notify.py` 扩为 9 项。`App.tsx` 停止页文案去掉 Windows 专属说法，
+  改为“下次启动 Harness 会重新打开工作台”。
+- 构建命令（WSL）：`bash packaging/linux/build.sh`。产物：
+  - `dist/Harness` **23,769,536 字节**，
+    SHA-256 `30a4340123569306ac53df399defbd50f50194ae2fad3a70ae4f30ed9d4d1700`；
+  - `dist/harness-workbench_0.0.1_amd64.deb` **23,430,486 字节**，
+    SHA-256 `178569d962db0cd2be2b65ef7275bd37222491107353afac63b6d05272f87186`。
+  两份产物已复制到 Windows 侧被 Git 忽略的 `dist/`（`Harness-linux-x86_64` 与
+  `.deb`），两侧 SHA-256 一致。
+- 无头验收：`bash packaging/linux/verify.sh ./dist/Harness` 输出
+  `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=53707`，
+  随后 `Harness 已停止`、`port=53707 released`、“Linux executable acceptance
+  passed.”；`backend.log` 无 Traceback。
+- 真实进程与 UI（WSL 内运行，Windows 侧访问）：临时 home 启动后端口 **59205**、
+  PID **470**；Windows `curl` health 200；应用内浏览器经 localhost 转发打开
+  工作台，AX 显示 `v0.0.1 · 59205 · pid 470` 与完整面板；第二次启动复用同一
+  后台并输出“Harness 已在运行”（WSL 无 zenity，未验证图形弹窗）；点击“停止后台”后显示已停止页，PID、端口与
+  `runtime.json` 均清理。修复文案后重建，端口 **60573**、PID **1000** 复验
+  同样通过。**未取得截图**（应用内浏览器视口不可用），仅结构/AX 证据。
+- `.deb` 验证：`dpkg-deb -I` 读取包名/版本/架构/依赖与安装体积；解包到
+  `/tmp/harness-deb` 后运行 `opt/harness/Harness --no-browser --home
+  /tmp/harness-deb-home --port 0`，health 200（PID 1098、端口 44937），根路径
+  200；`--stop` 退出码 0 且删除 `runtime.json`。**未执行 `apt install`**
+  （sudo 需密码），因此桌面菜单、`/usr/bin/harness` 符号链接与卸载流程未实测。
+- 回归：Python **142 passed**（新增 Linux 通知测试）；Ruff **All checks passed**；
+  mypy strict **no issues in 21 source files**；Vitest **28 passed**（8 文件）；
+  `npm run build` 通过（46 modules，JS 280.31 kB / CSS 17.49 kB）。
+- 未验证 / 限制：WSL 不等于原生 Ubuntu 26.04 桌面；系统浏览器打开、桌面菜单、
+  zenity 弹窗、Secret Service 凭证库、真实模型调用、安装/卸载与开机自启均未在
+  原生系统验证。`/api/credentials` 在 WSL 中返回空列表，未证明 Secret Service
+  可用；按 TDR-003 在原生验证前保持“未验证”。构建未签名；`.deb` 仅 `libc6`
+  依赖，zenity/gnome-keyring 为 Recommends。
+- 状态：`In Progress`。等待用户在本机双系统 Ubuntu 26.04 上安装 `dist/` 中的
+  `.deb` 并按第 4 节第 4 项复核；原生验收通过后 T-013 转 `Done`、TDR-013 转
+  `Accepted`。
 
 ## 4. 已确认与待用户决策
 
@@ -516,33 +573,31 @@ T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作�
 转为 `Accepted`；实现已提交为 `b7c604e`。T-012 验收 B 已于 2026-12-02 通过用户
 验收，状态 `Done`；该任务无产品代码改动，验收记录已提交为 `b063747`，
 Done 状态与基线更新已提交为 `982ced8`。
-`AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 120 passed（前端 27 passed）；
-T-008 新增重复启动弹窗、停止入口与相关测试后实际为 **137 passed**
-（前端 28 passed，mypy 21 源文件），基线是否更新待用户批准。
+`AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 **137 passed**
+（前端 28 passed，mypy 21 源文件）；T-013 新增 Linux 通知测试后当前实际
+**142 passed**，待随原生验收确认。
 2026-12-02 用户确定后续顺序：先 T-008 Windows 启动器打包，再 Ubuntu 验证，
-最后 T-007 Bifrost stdio MCP。T-008 已构建并完成代理自测（含重复启动弹窗与
-停止入口），待用户双击验收。
+最后 T-007 Bifrost stdio MCP。T-008 已由用户验收通过（`281a003`）；TDR-008
+转 `Accepted`。用户指示进入 **Ubuntu 26.04 分发构建**（本机双系统），T-013
+已登记并开始。
 
 待用户决定或授权的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-008 待用户双击验收（启动、打开系统浏览器、重复启动出现“Harness 已在运行”
-   弹窗、顶栏“停止后台”确认后显示“Harness 已停止”并释放端口，可再试
-   `Harness.exe --stop`）；通过后按既定顺序进入 Ubuntu 验证，再做 T-007。
-5. 是否将 `AGENTS.md` §6 测试基线由 120 更新为 137（前端 27 → 28）。
+4. T-013 原生 Ubuntu 26.04 验收：安装/运行 `.deb`，确认桌面入口、浏览器打开、
+   重复启动提示、停止入口与 Secret Service 凭证路径；WSL 证据不能替代。
+5. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
 
 ## 5. 下一步建议
 
-- 用户复核 `dist\Harness.exe`：双击启动、浏览器打开、再次双击复用同一后台并
-  出现“Harness 已在运行”弹窗；用完点击顶栏“停止后台”确认，或运行
-  `dist\Harness.exe --stop`，确认进程退出、端口释放。T-008 当前为 `In Progress`，
-  验收通过后转 `Done`。
-- T-008 通过后，按顺序进行 Ubuntu 验证（需真实 Ubuntu 环境；启动、回环、
-  Secret Service、真实模型调用），最后做 T-007 Bifrost stdio MCP 桥接
-  （需 Bifrost 工程、MCP 配置与独立解释器可用）。
-- 仍未验证：T-007 stdio MCP、Ubuntu / Secret Service、Windows `.exe` 的用户
-  双击复核、OpenAI 真实调用与工具调用、流式、文件读写工具、跨项目记忆。
+- T-013 构建与 WSL 无头/UI 冒烟已完成（见 3.12），产物在 `dist/`；下一步由用户
+  在本机双系统 Ubuntu 26.04 原生桌面验收，未原生验证前 STATUS 只写 WSL 证据与
+  未验证项。
+- T-013 通过后，按既定顺序做 T-007 Bifrost stdio MCP 桥接（需 Bifrost 工程、
+  MCP 配置与独立解释器可用）。
+- 仍未验证：原生 Ubuntu 桌面/Secret Service、T-007 stdio MCP、OpenAI 真实调用
+  与工具调用、流式、文件读写工具、跨项目记忆。
 - T-011 明确不做自动继续或自动执行；未来若需要，必须新立 TDR 定义权限、审计与
   停止条件。

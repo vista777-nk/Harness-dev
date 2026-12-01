@@ -596,7 +596,7 @@ export default function App() {
   async function shutdownHarness(): Promise<void> {
     if (shuttingDown) return;
     const confirmed = window.confirm(
-      "停止 Harness 后台？正在运行的动作会被终止并标记为中断，未完成的 Agent 循环会中断。停止后可以关闭此页面，下次双击 Harness.exe 重新启动。",
+      "停止 Harness 后台？正在运行的动作会被终止并标记为中断，未完成的 Agent 循环会中断。停止后可以关闭此页面，下次启动 Harness 重新打开。",
     );
     if (!confirmed) return;
     setShuttingDown(true);
@@ -618,8 +618,8 @@ export default function App() {
           <span className="brand-mark">H</span>
           <h1>Harness 已停止</h1>
           <p>
-            本机后台已退出，端口已释放。可以关闭此页面；下次双击
-            Harness.exe 会重新启动。
+            本机后台已退出，端口已释放。可以关闭此页面；下次启动
+            Harness 会重新打开工作台。
           </p>
         </div>
       </div>
