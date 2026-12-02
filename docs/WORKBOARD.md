@@ -27,7 +27,8 @@
 | T-006 | P2 | 长任务检查点与恢复语义 | runtime | Qoder | Done（2026-11-29 用户同意关闭；记录已提交 8a8a711） | 杀进程/关标签页后按任务 ID 接回；外部状态先核实 | 见第 3.7 节 |
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Deferred（本机动作协议 v0 已稳定；待用户选择优先级） | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
-| T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | In Progress（2026-12-02 开始；WSL Ubuntu 26.04.1 构建环境已确认） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
+| T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
+| T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -555,9 +556,57 @@
   原生系统验证。`/api/credentials` 在 WSL 中返回空列表，未证明 Secret Service
   可用；按 TDR-003 在原生验证前保持“未验证”。构建未签名；`.deb` 仅 `libc6`
   依赖，zenity/gnome-keyring 为 Recommends。
-- 状态：`In Progress`。等待用户在本机双系统 Ubuntu 26.04 上安装 `dist/` 中的
-  `.deb` 并按第 4 节第 4 项复核；原生验收通过后 T-013 转 `Done`、TDR-013 转
-  `Accepted`。
+- 用户验收（2026-12-02）：用户在本机双系统 Ubuntu 26.04 测试后反馈
+  “Ubuntu测试非常良好”，T-013 转 `Done`，TDR-013 转 `Accepted`。用户未逐项
+  提供安装命令、桌面截图或 Secret Service 结果，代理也未复跑原生命令；因此
+  本条只记录用户整体验收，不把 WSL 证据升级为原生逐项证据。
+- 状态：`Done`（2026-12-02 用户验收）。
+
+### 3.13 T-014 UI 设计刷新（2026-12-02，实现完成，待用户视觉复核）
+
+- 范围：仅调整 Web UI 的信息架构与视觉系统，不改变任务、事件、凭证、策略、
+  动作与 Agent 循环的 API 和语义；不引入 DSH 的 Cordis 插件容器、动态模块表、
+  dockkit 或声明合并类型体系。
+- 方向：宽屏三栏工作台（任务导航 / 任务详情 / 运行控制）；统一 token、
+  明暗主题、焦点态与 reduced-motion；窄屏退化为单列并保留全部操作。
+
+实现结果：
+
+- 页面外壳改为三栏：左栏任务导航与接回，中栏任务详情与事件，右栏运行控制；
+  右栏五个标签（新建/项目/凭证/策略/模型）只挂载当前面板。
+- 新增语义 token 层与明暗主题；首屏前脚本读取 `harness-theme` 或
+  `prefers-color-scheme`，顶栏可手动切换并写入 `localStorage`，不涉及任务数据。
+- 检查点与执行区改为可折叠 disclosure；无待处理动作时事件时间线保持首屏可见。
+- 窄屏 `≤1120px` 右栏变为抽屉，`≤820px` 退化为单列；顶栏按钮显式开关并带
+  `aria-expanded`/`aria-controls`，焦点态与 reduced-motion 已覆盖。
+- 构建产物更新为 `assets/index-CMxJmXje.css` 与 `assets/index-DJjTpwVi.js`。
+
+验证（2026-12-02）：
+
+- 前端 `npm run test`：**31 passed**（8 文件；新增主题/标签切换、折叠面板与
+  窄屏默认收起测试）。
+- 前端 `npm run build`：**47 modules**；JS **284.90 kB**（gzip 87.19）、
+  CSS **26.09 kB**（gzip 5.65）、`index.html` 1.02 kB。
+- Python `pytest`：**142 passed**，1 warning；`ruff check .`：**All checks passed**；
+  `mypy`：**no issues found in 21 source files**。
+- 回环 UI 布局实测（临时 home、端口 4276）：
+  - 1440×900：三栏 `292 / 744 / 360`，无横向溢出；详情高度 844/844，
+    事件列表 442/1428 内部滚动；检查点与执行默认折叠。
+  - 1024×900：两栏 `280 / 710`，右栏抽屉默认收起；无横向溢出。
+  - 390×844：单列 374px，右栏收起；详情 752/752，事件列表 388/1535；无溢出。
+  - 明暗切换后 `data-theme=light`、`localStorage=light`，背景
+    `rgb(243,244,242)`、文本 `rgb(27,33,29)`。
+- 证据目录（仓库忽略）：`build/ui-smoke-t014/shots/`，含
+  `desktop-1440.png`、`tablet-1024.png`、`mobile-390.png`、
+  `run-detail-dark-1440.png`、`run-detail-light-1440.png`、
+  `run-detail-checkpoint-1440.png`、`run-detail-mobile-390.png`、
+  `policy-light-1440.png`。截图由 headless Edge CDP 按精确视口生成；
+  应用内浏览器本次返回 `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`（viewport 0x0），
+  未取得应用内截图，也未使用 OS 级鼠标/键盘/UIA。
+- 状态：`In Progress`，等待用户视觉与交互复核；批准前 TDR-014 保持
+  `Proposed`，不写成已验收能力。`AGENTS.md` 基线仍为用户已批准的
+  **142 / 28**，T-014 新增 3 项前端测试后当前实际 **142 / 31**；基线更新
+  待用户复核时一并批准。
 
 ## 4. 已确认与待用户决策
 
@@ -575,29 +624,31 @@ T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作�
 Done 状态与基线更新已提交为 `982ced8`。
 `AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 **137 passed**
 （前端 28 passed，mypy 21 源文件）；T-013 新增 Linux 通知测试后当前实际
-**142 passed**，待随原生验收确认。
+**142 passed**，已随 T-013 用户验收成为新基线。
 2026-12-02 用户确定后续顺序：先 T-008 Windows 启动器打包，再 Ubuntu 验证，
 最后 T-007 Bifrost stdio MCP。T-008 已由用户验收通过（`281a003`）；TDR-008
 转 `Accepted`。用户指示进入 **Ubuntu 26.04 分发构建**（本机双系统），T-013
-已登记并开始。
+已由用户整体验收（反馈“Ubuntu测试非常良好”），TDR-013 转 `Accepted`。
+验收后用户指示调整 UI，并提供了 DSH Web UI 源码参考包；T-014 已实现，
+等待用户视觉与交互复核。
 
 待用户决定或授权的还有：
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-013 原生 Ubuntu 26.04 验收：安装/运行 `.deb`，确认桌面入口、浏览器打开、
-   重复启动提示、停止入口与 Secret Service 凭证路径；WSL 证据不能替代。
+4. T-014 的视觉方向与信息架构需由用户复核；在用户明确批准前，三栏布局与
+   明暗主题只作为候选实现，不写成已验收能力。
 5. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
 
 ## 5. 下一步建议
 
-- T-013 构建与 WSL 无头/UI 冒烟已完成（见 3.12），产物在 `dist/`；下一步由用户
-  在本机双系统 Ubuntu 26.04 原生桌面验收，未原生验证前 STATUS 只写 WSL 证据与
-  未验证项。
-- T-013 通过后，按既定顺序做 T-007 Bifrost stdio MCP 桥接（需 Bifrost 工程、
+- T-014 UI 刷新已实现（见 3.13），待用户查看回环工作台并复核视觉与交互；
+  批准后再更新 TDR-014、测试基线并进入 T-007 Bifrost stdio MCP 桥接。
+- UI 复核后，按既定顺序做 T-007 Bifrost stdio MCP 桥接（需 Bifrost 工程、
   MCP 配置与独立解释器可用）。
-- 仍未验证：原生 Ubuntu 桌面/Secret Service、T-007 stdio MCP、OpenAI 真实调用
-  与工具调用、流式、文件读写工具、跨项目记忆。
+- 仍未逐项复验：原生 Ubuntu 的安装/卸载、桌面菜单、zenity、Secret Service
+  细节；T-007 stdio MCP、OpenAI 真实调用与工具调用、流式、文件读写工具、
+  跨项目记忆。
 - T-011 明确不做自动继续或自动执行；未来若需要，必须新立 TDR 定义权限、审计与
   停止条件。

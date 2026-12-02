@@ -1,6 +1,8 @@
 # TDR-013 Ubuntu 26.04 分发构建
 
-- 状态：Proposed（2026-12-02 开始实现；WSL 构建与无头冒烟后仍需原生验收）
+- 状态：Accepted（2026-12-02 用户整体验收：反馈“Ubuntu测试非常良好”）
+- 验收边界：用户未逐项提供安装命令、桌面截图或 Secret Service 结果，代理未复跑
+  原生验收；WSL 证据仍只作构建/冒烟证据，不升级为原生逐项证据。
 - 日期：2026-12-02
 - 决策人：用户（产品负责人，指定 Ubuntu 26.04、本机双系统）；实现：Qoder
 - 关联：T-013；复用 T-001 启动器、T-008 冻结态进程模型与 TDR-003 凭证边界
@@ -125,4 +127,7 @@ Linux 可执行文件，因此构建必须在 Ubuntu 26.04 上完成。
 6. 原生 Ubuntu 26.04 桌面复核 Secret Service 凭证保存/轮换/删除与 fail closed；
    WSL 结果只作辅助证据。
 7. 全量 `pytest`、`ruff`、`mypy`、前端测试与构建通过；证据写入
-   `docs/WORKBOARD.md` 3.12；用户验收前状态保持 `Proposed`/`In Progress`。
+   `docs/WORKBOARD.md` 3.12。
+8. 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后整体验收通过；由于用户未
+   提供逐项命令/截图，第 3–6 项的关键细节（`apt install`、桌面菜单、zenity、
+   Secret Service）仍按“用户未逐项书面确认”记录，不伪造代理复验证据。

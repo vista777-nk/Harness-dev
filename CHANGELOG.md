@@ -6,6 +6,27 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，
+  T-013 整体验收通过，TDR-013 转 `Accepted`。用户未逐项提供安装命令、桌面截图
+  或 Secret Service 结果，代理未复跑原生细节；WSL 证据仍只作构建/冒烟证据。
+  `AGENTS.md` §6 测试基线更新为 **142 passed / 前端 28 passed**。
+- 新增 T-014 UI 设计刷新（实现完成，待用户视觉复核）：参考
+  `dsh-web-ui-reference/`，只借布局、token、控件与响应式思想，不引入 Cordis
+  插件容器、动态模块表、dockkit 或声明合并类型体系。Web UI 改为宽屏三栏
+  （任务导航 / 任务详情 / 运行控制），右栏五个标签只挂载当前面板；新增语义
+  token 层与系统/手动明暗主题（`harness-theme` 存 `localStorage`），首屏前
+  按存储或 `prefers-color-scheme` 设置；检查点与执行区改为可折叠 disclosure，
+  无待处理动作时事件时间线保持首屏可见；`≤1120px` 右栏转抽屉、`≤820px` 单列，
+  顶栏按钮带 `aria-expanded`/`aria-controls`；补齐 `:focus-visible` 与
+  `prefers-reduced-motion`。功能 API、事件语义与凭证边界未变。
+  验证：前端 **31 passed**（新增主题/标签切换、折叠面板、窄屏默认收起 3 项）；
+  Python **142 passed**；Ruff 全绿；mypy strict 21 源文件；构建 **47 modules**
+  （JS 284.90 kB / gzip 87.19；CSS 26.09 kB / gzip 5.65；index 1.02 kB），
+  产物 `assets/index-CMxJmXje.css`、`assets/index-DJjTpwVi.js`。回环 1440 /
+  1024 / 390 视口实测无横向溢出，明暗切换与抽屉/单列生效；证据
+  `build/ui-smoke-t014/shots/`（仓库忽略，headless Edge CDP；应用内浏览器本次
+  viewport 0x0，未取得应用内截图）。`AGENTS.md` 基线仍为 142 / 28，待用户
+  视觉复核时一并决定是否更新为 142 / 31；TDR-014 保持 `Proposed`。
 - 新增 T-013 Ubuntu 26.04 分发构建：`packaging/linux/` 提供冻结入口、PyInstaller
   one-file spec、`build.sh` 与无头验收 `verify.sh`，以及 `.deb` 元数据、`.desktop`
   入口、SVG 图标和包内 README。构建产物为 `Harness` one-file 与

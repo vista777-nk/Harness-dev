@@ -46,6 +46,36 @@ const RUN_STATUSES: RunStatus[] = [
   "unknown",
 ];
 
+const CONTROL_TABS = [
+  { id: "task", label: "新建" },
+  { id: "project", label: "项目" },
+  { id: "credentials", label: "凭证" },
+  { id: "policy", label: "策略" },
+  { id: "model", label: "模型" },
+] as const;
+
+type ControlTab = (typeof CONTROL_TABS)[number]["id"];
+type Theme = "light" | "dark";
+
+function initialTheme(): Theme {
+  if (typeof window === "undefined") return "light";
+  try {
+    const stored = window.localStorage.getItem("harness-theme");
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // 本地存储不可用时按系统偏好，不阻塞工作台。
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+function initialInspectorOpen(): boolean {
+  if (typeof window === "undefined") return true;
+  // 窄屏上右侧控制面板是抽屉；默认收起，避免首屏遮住任务详情。
+  return !window.matchMedia?.("(max-width: 1120px)").matches;
+}
+
 function runIdFromLocation(): string | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("run");
@@ -104,6 +134,9 @@ export default function App() {
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
+  const [controlTab, setControlTab] = useState<ControlTab>("task");
   const sourceRef = useRef<EventSource | null>(null);
 
   const reportError = useCallback((error: unknown) => {
@@ -219,6 +252,18 @@ export default function App() {
     },
     [reportError],
   );
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("harness-theme", theme);
+    } catch {
+      // 主题只是本地偏好，写入失败不影响工作台。
+    }
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", theme === "dark" ? "#121513" : "#f3f4f2");
+  }, [theme]);
 
   useEffect(() => {
     if (stopped) return;
@@ -626,13 +671,30 @@ export default function App() {
     );
   }
 
+  const activeTab =
+    CONTROL_TABS.find((tab) => tab.id === controlTab) ?? CONTROL_TABS[0];
+
+  function openControl(tab: ControlTab) {
+    setControlTab(tab);
+    setInspectorOpen(true);
+  }
+
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-inspector={inspectorOpen ? "open" : "closed"}
+    >
       <TopBar
         health={health}
         unreachable={unreachable}
         onShutdown={() => void shutdownHarness()}
         shuttingDown={shuttingDown}
+        theme={theme}
+        onToggleTheme={() =>
+          setTheme((current) => (current === "dark" ? "light" : "dark"))
+        }
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => setInspectorOpen((open) => !open)}
       />
 
       {banner ? (
@@ -650,38 +712,15 @@ export default function App() {
       ) : null}
 
       <main className="workspace">
-        <aside className="panel sidebar">
-          <CreateRunForm busy={busy} onCreate={createRun} />
-          <ProjectPanel
-            projects={projects}
-            loading={projectsLoading}
-            error={projectsError}
-            busy={projectBusy}
-            onCreate={createProject}
-            onRefresh={() => void loadProjects()}
-          />
-          <CredentialPanel
-            credentials={credentials}
-            loading={credentialsLoading}
-            busy={credentialBusy}
-            error={credentialError}
-            onSave={saveCredential}
-            onDelete={deleteCredential}
-            onRefresh={() => void loadCredentials()}
-          />
-          <PolicyPanel
-            summary={policies}
-            loading={policiesLoading}
-            error={policiesError}
-            onRefresh={() => void loadPolicies()}
-            onCheck={checkEgress}
-          />
-          <ModelPanel
-            run={current}
-            credentials={credentials}
-            onProbe={probeModels}
-            onChat={sendModelCall}
-          />
+        <aside className="panel nav-panel" aria-label="任务导航">
+          <button
+            type="button"
+            className="nav-create"
+            onClick={() => openControl("task")}
+          >
+            <span aria-hidden="true">＋</span>
+            新建任务
+          </button>
           <RunList
             runs={runs}
             selectedId={selectedId}
@@ -741,13 +780,121 @@ export default function App() {
             />
           ) : (
             <div className="center-state">
+              <span className="state-mark" aria-hidden="true">
+                H
+              </span>
               <h2>选择一个任务</h2>
               <p>
                 左侧任务会显示事件时间线；后台写入的事件会通过 SSE 实时到达。
               </p>
+              <button
+                type="button"
+                className="ghost compact"
+                onClick={() => openControl("task")}
+              >
+                新建任务
+              </button>
             </div>
           )}
         </section>
+
+        {inspectorOpen ? (
+          <button
+            type="button"
+            className="control-backdrop"
+            aria-label="关闭运行控制"
+            onClick={() => setInspectorOpen(false)}
+          />
+        ) : null}
+
+        <aside
+          id="run-controls"
+          className="panel control-panel"
+          aria-label="运行控制"
+          hidden={!inspectorOpen}
+        >
+          <div className="control-heading">
+            <div>
+              <p className="eyebrow">CONTROL</p>
+              <h2>运行控制</h2>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => setInspectorOpen(false)}
+              aria-label="关闭运行控制"
+              title="关闭运行控制"
+            >
+              ×
+            </button>
+          </div>
+
+          <div
+            className="control-tabs"
+            role="group"
+            aria-label="运行控制面板"
+          >
+            {CONTROL_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className="control-tab"
+                aria-pressed={controlTab === tab.id}
+                onClick={() => setControlTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="control-body"
+            role="region"
+            aria-label={`运行控制：${activeTab.label}`}
+          >
+            {controlTab === "task" ? (
+              <CreateRunForm busy={busy} onCreate={createRun} />
+            ) : null}
+            {controlTab === "project" ? (
+              <ProjectPanel
+                projects={projects}
+                loading={projectsLoading}
+                error={projectsError}
+                busy={projectBusy}
+                onCreate={createProject}
+                onRefresh={() => void loadProjects()}
+              />
+            ) : null}
+            {controlTab === "credentials" ? (
+              <CredentialPanel
+                credentials={credentials}
+                loading={credentialsLoading}
+                busy={credentialBusy}
+                error={credentialError}
+                onSave={saveCredential}
+                onDelete={deleteCredential}
+                onRefresh={() => void loadCredentials()}
+              />
+            ) : null}
+            {controlTab === "policy" ? (
+              <PolicyPanel
+                summary={policies}
+                loading={policiesLoading}
+                error={policiesError}
+                onRefresh={() => void loadPolicies()}
+                onCheck={checkEgress}
+              />
+            ) : null}
+            {controlTab === "model" ? (
+              <ModelPanel
+                run={current}
+                credentials={credentials}
+                onProbe={probeModels}
+                onChat={sendModelCall}
+              />
+            ) : null}
+          </div>
+        </aside>
       </main>
 
       <footer className="footer">

@@ -157,8 +157,8 @@ export function ActionPanel({
 
       {commandProjects.length === 0 ? (
         <p className="muted">
-          没有启用 <span className="mono">run_command</span> 的项目；请先在左侧
-          「本机项目」登记项目根并启用工具。
+          没有启用 <span className="mono">run_command</span> 的项目；请先在右侧
+          「项目」标签登记项目根并启用工具。
         </p>
       ) : (
         <form className="stack action-form" onSubmit={handleCreate}>

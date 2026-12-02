@@ -3,12 +3,12 @@
 > 本机优先的个人 Agent 工作台。工作名 **Harness**；正式名称与许可证待定。
 
 目标：隔天换一个模型，仍能找到昨天用的工程、数据、参数、工具版本和验证结果，
-并从合适的位置继续。当前只在 Windows 11 原生验证；Ubuntu 26.04 已在 WSL 完成
-分发构建与冒烟，原生双系统验收待完成。后台只监听回环地址。未来计划扩展到
-Windows 桌面应用与 Ubuntu；在原生验证前不宣称已支持。
+并从合适的位置继续。Windows 11 与 Ubuntu 26.04 均由用户完成整体验收；Ubuntu
+的逐项安装细节尚待补充。后台只监听回环地址。未来目标包括 Windows 桌面应用与
+Ubuntu 的持续维护。
 
 当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器 +
-Ubuntu 26.04 分发构建（WSL 冒烟通过，原生待验收）**。
+Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -19,10 +19,11 @@ Ubuntu 26.04 分发构建（WSL 冒烟通过，原生待验收）**。
 本机验证，并于 2026-12-02 通过用户复核。T-008 Windows 单文件启动器已于
 2026-12-02 用户验收通过（`281a003`）：`dist\Harness.exe` 启动本机后台、复用健康
 后台、重复启动弹窗，并支持工作台“停止后台”与 `--stop` 优雅退出。T-013 已完成
-Ubuntu 26.04 分发构建的代理侧工作：WSL 26.04.1 产出 one-file `Harness` 与
-`harness-workbench` `.deb`，无头验收、UI 停止与 `.deb` 解包运行均通过；**原生
-双系统桌面验收仍待用户完成**。尚未实现自动继续、自动执行、文件读写工具、分层
-记忆、沙箱/网络隔离、安装器、签名与自动更新；原生 Ubuntu 未验证。
+Ubuntu 26.04 分发构建：WSL 26.04.1 产出 one-file `Harness` 与
+`harness-workbench` `.deb`，无头验收、UI 停止与 `.deb` 解包运行均通过；用户
+2026-12-02 在本机双系统 Ubuntu 测试后反馈“Ubuntu测试非常良好”，整体验收通过。
+尚未实现自动继续、自动执行、文件读写工具、分层记忆、沙箱/网络隔离、安装器、
+签名与自动更新；用户未逐项书面确认 Ubuntu 安装/Secret Service 细节。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
@@ -44,8 +45,10 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   检查点存为 `run.checkpoint`；恢复只接受最新检查点、人工核实的外部状态与非空
   依据；可从 `?run=<id>` 或粘贴任务 ID 接回。恢复不探活外部进程、不自动重放或
   重试，也不校验产物。
-- React 19 + TypeScript 5.9 + Vite 7 Web UI：任务登记、状态更新、事件时间线、
-  人工备注与 SSE 实时追加；构建产物随包分发，运行时不依赖 Node。
+- React 19 + TypeScript 5.9 + Vite 7 Web UI：宽屏三栏工作台（任务导航 / 任务
+  详情 / 运行控制），右栏五标签，系统/手动明暗主题，检查点与执行区可折叠；
+  任务登记、状态更新、事件时间线、人工备注与 SSE 实时追加；窄屏右栏转抽屉、
+  更窄时单列；构建产物随包分发，运行时不依赖 Node。
 - 模型凭证：本机 UI 录入/轮换/删除；密钥写入操作系统凭证库（Windows Credential
   Manager；Ubuntu Secret Service 未验证），SQLite 只存 provider/profile、掩码与
   SHA-256 指纹；API 不回传完整密钥，审计日志不含密钥。
@@ -70,11 +73,12 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   并通过 Windows 对话框提示“Harness 已在运行”和基础 URL；顶栏“停止后台”
   或 `--stop` 可优雅退出并释放端口；强制终止后再次运行会清理过期 `runtime.json`。
   未签名，无安装器、自动更新或托盘；2026-12-02 用户验收通过。
-- Ubuntu 26.04 分发包（T-013，WSL 构建与冒烟通过，原生待验收）：
+- Ubuntu 26.04 分发包（T-013，用户整体验收通过）：
   PyInstaller one-file `Harness` 与 `harness-workbench_0.0.1_amd64.deb`；
   `.deb` 安装 `/opt/harness/Harness`、`/usr/bin/harness` 符号链接、桌面菜单与
   SVG 图标，不安装服务或开机自启。Linux 复用 zenity 提示；无 zenity 时回退
-  控制台。产物在 `dist/`，WSL 证据不等于原生 Ubuntu 验收。
+  控制台。产物在 `dist/`。用户 2026-12-02 反馈原生测试通过；安装/卸载与
+  Secret Service 细节未逐项书面确认。
 
 ## 快速开始
 
@@ -132,7 +136,7 @@ python -m venv .venv
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
 
-### Ubuntu 26.04 分发包（T-013，WSL 构建与冒烟通过；原生待验收）
+### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
 
 只能在 Ubuntu 26.04 x86_64 上构建，不支持从 Windows 交叉编译。构建脚本会创建或
 复用 `.venv-linux`，缺 pip 时尝试自动引导，并调用 PyInstaller 与 `dpkg-deb`：
@@ -165,9 +169,9 @@ harness --stop
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
 `Harness-linux-x86_64` 与 `harness-workbench_0.0.1_amd64.deb`（构建产物被 Git
-忽略）。但桌面菜单、系统浏览器、zenity 弹窗、Secret Service、`apt install`/
-卸载与真实模型调用必须在原生双系统上复核；**WSL 结果不能替代原生验收，当前
-不宣称已支持 Ubuntu**。
+忽略）。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收通过，但未逐项
+书面提供桌面菜单、系统浏览器、zenity、Secret Service、`apt install`/卸载与真实
+模型调用的结果；这些细节仍标“未单独复验”。
 
 ## 模型凭证
 
@@ -277,12 +281,14 @@ npm run test
 npm run build
 ```
 
-2026-12-02 基线：Python **142 passed**；前端 **28 passed**；Ruff 全绿；mypy strict
-无问题（21 个源文件）；构建 46 modules（JS 280.31 kB / CSS 17.49 kB）。真实进程、
+2026-12-02 基线：Python **142 passed**；前端 **31 passed**；Ruff 全绿；mypy strict
+无问题（21 个源文件）；构建 47 modules（JS 284.90 kB / CSS 26.09 kB）。真实进程、
 启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、真实
 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
-单文件启动器与 T-013 Ubuntu WSL 构建/冒烟证据见
-[docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md) 3.12。
+单文件启动器、T-013 Ubuntu 构建/冒烟与 T-014 回环布局证据见
+[docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
+3.12–3.13。T-014 视觉与交互尚待用户复核；`AGENTS.md` 基线仍为 142 / 28，
+待复核时一并决定是否更新为 142 / 31。
 
 ## 架构
 
@@ -340,7 +346,7 @@ CHANGELOG.md          变更记录
 - Windows 单文件启动器未签名，无安装器、自动更新或托盘；首次运行会解压到临时
   目录，升级 Python 环境或依赖后必须重新构建并实测。
 - Ubuntu `.deb` 未签名，无服务、开机自启、托盘或自动更新；zenity 与
-  gnome-keyring 仅为 Recommends；WSL 构建/冒烟通过不代表原生桌面已验证。
+  gnome-keyring 仅为 Recommends；原生整体验收已由用户完成，逐项细节未复验。
 - 开发期不使用鼠标/键盘/UIA 自动化绕过 API 或测试；产品级桌面控制是未来的显式授权能力。
 
 ## 许可证

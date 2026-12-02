@@ -268,7 +268,7 @@ export function ModelPanel({ run, credentials, onProbe, onChat }: Props) {
         <p className={saved ? "hint" : "policy-empty"}>
           {saved
             ? `已保存凭证：${saved.masked}（sha256:${saved.fingerprint}）`
-            : "该 provider/profile 尚未保存凭证；请先在上方「模型凭证」面板录入。"}
+            : "该 provider/profile 尚未保存凭证；请先在「凭证」标签录入。"}
         </p>
       </form>
 

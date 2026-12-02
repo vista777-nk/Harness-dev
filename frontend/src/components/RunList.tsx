@@ -44,7 +44,10 @@ export function RunList({
   return (
     <section className="runs-section" aria-labelledby="runs-heading">
       <div className="section-head">
-        <h2 id="runs-heading">任务</h2>
+        <span className="section-heading">
+          <h2 id="runs-heading">任务</h2>
+          <span className="count-pill">{runs.length}</span>
+        </span>
         <button
           type="button"
           className="ghost compact"
@@ -71,7 +74,9 @@ export function RunList({
       {loading && runs.length === 0 ? (
         <p className="muted">正在加载任务…</p>
       ) : runs.length === 0 ? (
-        <p className="muted">还没有任务。先在左侧登记一条。</p>
+        <p className="muted empty-runs">
+          还没有任务。点击上方「新建任务」，在运行控制中登记一条。
+        </p>
       ) : (
         <ul className="run-list" aria-label="任务列表">
           {runs.map((run) => (

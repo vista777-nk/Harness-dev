@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012 已用户验收；T-013 Ubuntu 26.04 分发构建进行中（WSL 26.04.1 构建、无头验收与 UI 停止冒烟已通过；原生双系统验收待用户完成）；之后 T-007**。
+> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新已实现、待用户视觉复核；之后 T-007**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -43,24 +43,28 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
 静态资源、未认证 401、bootstrap 303、`--stop` 与端口释放；WSL 内启动后 Windows
 侧 health 200、应用内浏览器 AX 显示完整工作台，重复启动复用同一后台，UI
 “停止后台”优雅退出并清理 PID/端口/`runtime.json`；`.deb` 解包后的二进制同样
-通过 health 与 `--stop`。**WSL 证据不等于原生 Ubuntu 桌面验收**：桌面菜单、
-系统浏览器、zenity、Secret Service、`apt install`/卸载与真实模型调用尚未在
-原生系统验证。**尚未实现自动继续、自动执行、多工具/并行工具、文件读写工具、流式、
-分层记忆、沙箱/网络隔离与进程树终止；Ubuntu 原生桌面、安装器、代码签名与
-自动更新未验证。**
+通过 health 与 `--stop`。**2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后
+反馈“Ubuntu测试非常良好”，T-013 整体验收通过，TDR-013 转 `Accepted`。**
+用户未逐项提供安装命令、桌面截图或 Secret Service 结果，代理也未复跑原生命令；
+因此 WSL 证据仍只作构建/冒烟证据，不升级为原生逐项证据。**尚未实现自动继续、
+自动执行、多工具/并行工具、文件读写工具、流式、分层记忆、沙箱/网络隔离与
+进程树终止；安装器、代码签名与自动更新未验证。** T-014 已完成 Web UI 候选
+实现：三栏工作台（任务导航 / 任务详情 / 运行控制）、右栏标签、统一 token 与
+明暗主题、窄屏抽屉/单列；功能 API 不变。Python 142、前端 31 测试与构建通过，
+回环布局截图已留证；**视觉与交互尚未经用户验收，TDR-014 仍为 `Proposed`**。
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
 `4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
-当前只有 Windows 11 原生实机验证；Windows 单文件启动器已用户验收，Ubuntu
-26.04 分发构建与 WSL 冒烟已完成（WSL 26.04.1 仅作构建/冒烟环境，原生未验证）。
+Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.04.1 仅作
+构建/冒烟环境。
 
 ## 2. 当天验证事实
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
 | 单元与集成测试 | **142 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **28 passed**（8 文件：事件合并 2、主流程 5、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（46 modules；JS 280.31 kB / CSS 17.49 kB） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 前端测试 | Vitest **31 passed**（8 文件：事件合并 2、主流程 8、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（47 modules；JS 284.90 kB / CSS 26.09 kB；gzip 87.19 / 5.65） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
 | mypy strict | **no issues found in 21 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
@@ -85,9 +89,9 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
 | BITONE 数据边界（T-012 验收 B） | Windows 通过；无真实内容读取；Ubuntu、跨项目记忆未验证 | 临时 home `data/t012-live/home`、端口 4280，后台 pid 63228；真实项目根 `<用户文档目录>\BITONE - dev` 仅登记为元数据，策略 `local_only`。run `660f4e031d4d47fbae44b37a74a8b50d`；预检 8 个数据类别 → **403 / local_only**；模型调用使用不存在的 profile `missing-profile-t012` → **403 / local_only**（证明先过策略、未读凭证）；Agent 循环首步 → `failed` / `egress_blocked`，`steps=1`、`action_ids=[]`。事件仅 5 条（`run.created`、`run.status_changed`、`agent.started`、`agent.step_requested`、`agent.failed`），无 `model.requested`、`action.requested` 或工具提议；`audit.jsonl` 3 条 `egress.blocked`，类别齐全，合成标记在事件与审计中 **0 命中**。未读取 BITONE 文件正文，未发送任何网络请求。证据 `data/evidence/t012-live-2026-12-02.json`（仓库忽略） |
 | Windows 单文件启动器（T-008） | ✅ Windows 本机验收通过（2026-12-02 用户验收，`281a003`）；Ubuntu 未验证 | PyInstaller **6.22.3** one-file 构建 `dist\Harness.exe`（21,559,902 字节，SHA-256 `dbbf4106…`）；临时 home `data/t008-live/final4-home`，默认端口 **4276**。首次运行 PID 100428：`/api/health` 200、`/` 200、静态 JS/CSS 200；bootstrap 200 设置 `harness_session`。`Harness.exe --stop` 退出码 0，进程退出、`runtime.json` 删除、端口无 LISTENING。再次启动 PID 101036，应用内浏览器加载页面并触发顶栏“停止后台”，页面显示“Harness 已停止”，backend.log 记录完整 graceful shutdown，进程/端口/运行时文件均清理。第三次启动 PID 100780，再次运行复用同一 PID，`--stop` 退出码 0。重复启动提示为 Windows `MessageBoxW`（标题“Harness 已在运行”，含基础 URL），实现在 `notify.py`；T-008 时 4 项单测，T-013 扩为 9 项，实际弹窗已由用户验收。证据 `data/t008-live/final4-home`（仓库忽略）；详见 `WORKBOARD.md` 3.11 与 `docs/decisions/TDR-008-windows-packaging.md` | 未签名、无安装器/更新/托盘；one-file 首次启动需解压；Anaconda `Library/bin` DLL 白名单需随环境升级复核；控制台窗口短暂出现；打包版凭证保存/读取与真实模型调用未实测；弹窗与停止入口已由用户验收；Ubuntu 未验证 |
 | Ubuntu 构建（T-013） | WSL Ubuntu 26.04.1 构建通过；原生未验证 | WSL 26.04.1 LTS（内核 6.18.33.2-microsoft-standard-WSL2，x86_64，Python 3.14.4）用 PyInstaller **6.22.3** 构建：`dist/Harness` **23,769,536 字节** SHA-256 `30a43401…`；`harness-workbench_0.0.1_amd64.deb` **23,430,486 字节** SHA-256 `178569d9…`。产物已复制到 Windows `dist/`（`Harness-linux-x86_64` 与 `.deb`），两侧哈希一致。`packaging/linux/verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=53707`，停止后端口释放、backend.log 无 Traceback。证据见 `WORKBOARD.md` 3.12 |
-| Ubuntu 运行与停止（T-013） | WSL 运行通过；Windows 侧访问；原生桌面未验证 | WSL 内启动端口 **59205**、PID **470**：Windows `curl` health 200；应用内浏览器经 localhost 转发显示完整工作台（`v0.0.1 · 59205 · pid 470`）；第二次启动复用同一 PID 并提示已在运行；UI “停止后台”后显示已停止页，PID/端口/`runtime.json` 清理。修复文案后重建，端口 **60573**、PID **1000** 复验同样通过；未取得截图（视口不可用），仅有 AX/结构证据。`.deb` 解包到 `/tmp/harness-deb` 后运行，health 200（PID 1098、端口 44937）、根页面 200，`--stop` 退出码 0 并删除 runtime。**未执行 `apt install`**（sudo 需交互密码），桌面菜单、符号链接与卸载未实测 |
+| Ubuntu 运行与停止（T-013） | 用户原生整体验收通过；WSL/代理证据如下 | 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，整体验收通过；未逐项提供安装命令、桌面截图或 Secret Service 结果。代理 WSL 证据：WSL 内启动端口 **59205**、PID **470**：Windows `curl` health 200；应用内浏览器经 localhost 转发显示完整工作台（`v0.0.1 · 59205 · pid 470`）；第二次启动复用同一 PID 并提示已在运行；UI “停止后台”后显示已停止页，PID/端口/`runtime.json` 清理。修复文案后重建，端口 **60573**、PID **1000** 复验同样通过；未取得截图（视口不可用），仅有 AX/结构证据。`.deb` 解包到 `/tmp/harness-deb` 后运行，health 200（PID 1098、端口 44937）、根页面 200，`--stop` 退出码 0 并删除 runtime。**WSL 内未执行 `apt install`**（sudo 需交互密码），桌面菜单、符号链接与卸载未实测 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；最新提交 `281a003`（T-008 验收）由用户手工完成、无 `Agent` trailer；T-013 的 Linux 打包、通知适配、测试与文档改动仍在工作区，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
+| 仓库复检 | `main...origin/main` 同步；最新提交 `281a003`（T-008 验收）由用户手工完成、无 `Agent` trailer；T-013 与 T-014 的打包、UI、测试与文档改动仍在工作区，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
 
 ## 3. 环境事实（本机）
 
@@ -118,8 +122,8 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
 | 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错；检查点事件严格解析，非法事件显式失败 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础 | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；应用内浏览器实测并截图 | 真实浏览器 E2E 未自动化；Ubuntu 未验证 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **28 项**（8 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| Web UI | ✅ 基础（T-014 待视觉验收） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏五标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | 视觉与交互待用户验收；T-014 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **31 项**（8 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ✅ Windows 本机验收通过（T-011 Done，TDR-011 Accepted） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
@@ -133,7 +137,7 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
 | 桌面打包（Windows） | ✅ Windows 本机验收通过（T-008，2026-12-02） | PyInstaller 6.22.3 one-file `dist\Harness.exe`；冻结态以 `--backend` 复用同一可执行文件启动后台；静态 Web 资产与 keyring 元数据随包；`PYINSTALLER_RESET_ENVIRONMENT=1` 让后台独立解压；health、根页面、静态资源、bootstrap、重复启动复用与过期恢复已实测；重复启动用 Windows `MessageBoxW` 提示，非 Windows 回退控制台，`--no-browser` 不弹窗；工作台顶栏“停止后台”二次确认后调用 `POST /api/shutdown`（需会话），响应后 uvicorn 优雅退出，UI 显示“Harness 已停止”；`dist\Harness.exe --stop` 已在打包版实测，进程、端口与 `runtime.json` 均清理 | 未签名、无安装器/自动更新/托盘；控制台窗口短暂出现；Anaconda `Library/bin` DLL 白名单需随环境升级复核；弹窗与停止入口已由用户验收；Ubuntu 未验证 |
 | 桌面打包（Ubuntu 26.04） | ⚠️ WSL 构建与无头/UI 冒烟通过；原生未验证 | `packaging/linux/`：one-file `Harness` 与 `harness-workbench` `.deb`（`/opt/harness/Harness`、`/usr/bin/harness` 符号链接、`.desktop`、SVG 图标、README）；Linux 通知经 `zenity --info`，无 zenity 时回退控制台；`build.sh` 仅限 Linux，缺 pip 时自动引导；`verify.sh` 覆盖 health/根页面/静态资源/未认证 401/bootstrap 303/`--stop`/端口释放。WSL 26.04.1 实测通过，`.deb` 解包后的二进制也已实测；产物已复制到 `dist/` 并校验哈希 | 未在原生 Ubuntu 桌面验证；`apt install`/卸载、桌面菜单、系统浏览器、zenity 实际弹窗、Secret Service 凭证库、真实模型调用均未实测；未签名；WSL 结果不能替代原生验收；不得宣称已支持 Ubuntu |
 | Bifrost 桥接 | ❌ | — | 未接 stdio MCP |
-| Windows 桌面 / Ubuntu | ⚠️ Windows 单文件启动器已用户验收；Ubuntu 26.04 构建与 WSL 冒烟通过，原生未验证 | 单文件 `.exe` 启动本机后台、复用同一后台，并支持 UI 停止与 `--stop` 优雅退出；Ubuntu one-file 与 `.deb` 已构建并通过 WSL 无头/UI 停止冒烟 | Ubuntu 原生启动、桌面入口、Secret Service 与真实模型调用均未验证；不得宣称已支持 Ubuntu |
+| Windows 桌面 / Ubuntu | ✅ 两个平台均由用户完成整体验收（Ubuntu 2026-12-02 反馈） | 单文件 `.exe` 启动本机后台、复用同一后台，并支持 UI 停止与 `--stop` 优雅退出；Ubuntu one-file 与 `.deb` 已构建、通过 WSL 无头/UI 停止冒烟，并由用户在本机双系统测试 | 用户未逐项书面确认安装/卸载、桌面菜单、zenity 与 Secret Service；代理未复跑原生细节，相关细节仍标“未单独复验” |
 
 ## 5. 已知工程债
 
@@ -207,10 +211,10 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
     桌面未验证。
 24. **Ubuntu 打包范围**：T-013 为 PyInstaller one-file + `harness-workbench`
     `.deb`，未签名，无服务/开机自启/托盘/自动更新；`.deb` 仅依赖 `libc6`，
-    zenity 与 gnome-keyring 只是 Recommends；WSL 26.04.1 已构建并完成无头与
-    UI 停止冒烟，但未执行 `apt install`（sudo 需交互密码），桌面菜单、
-    `/usr/bin/harness` 符号链接、系统浏览器、zenity 弹窗与 Secret Service
-    均未在原生 Ubuntu 验证；WSL 证据不能替代原生验收。
+    zenity 与 gnome-keyring 只是 Recommends。用户已于 2026-12-02 在原生
+    Ubuntu 26.04 整体验收；但未逐项书面确认安装/卸载、桌面菜单、
+    `/usr/bin/harness` 符号链接、zenity 弹窗与 Secret Service，代理也未复跑，
+    这些细节仍标“未单独复验”。
 
 ## 6. 下一步优先级
 
@@ -231,8 +235,8 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
    `BITONE - dev` 的 `local_only` 策略阻止预检、模型调用与 Agent 循环首步，
    不读密钥、不发请求；2026-12-02 用户验收通过。T-008 Windows 单文件启动器
    已由用户验收（2026-12-02，`281a003`）。T-013 Ubuntu 26.04 分发构建已完成
-   代理侧工作并在 WSL 26.04.1 通过构建、无头验收与 UI 停止冒烟，产物在
-   `dist/`；仍需用户在本机双系统原生桌面验收；之后做 T-007。
+   代理侧工作，并在 2026-12-02 由用户在本机双系统整体验收（反馈“Ubuntu测试
+   非常良好”）；产物在 `dist/`。T-014 UI 刷新已实现，待用户视觉复核；之后做 T-007。
 
 ## 7. 已确认与待用户决策
 
@@ -249,10 +253,12 @@ T-010 已由用户验收并提交。T-011 已由用户复核（2026-12-02），T
 产品代码改动，验收记录已提交为 `b063747`，Done 状态与基线更新已提交为
 `982ced8`。T-008 Windows 单文件启动器已于 2026-12-02 用户验收通过，状态
 `Done`，代码与文档提交为 `281a003`，TDR-008 转 `Accepted`。
-`AGENTS.md` §6 测试基线已按用户批准更新为 **137 passed**（前端 28 passed）；
-T-013 新增 Linux 通知测试后当前实际 **142 passed**，待随原生验收确认。
-用户随后指示进入 Ubuntu 26.04 分发构建（本机双系统），T-013 `In Progress`；
-WSL Ubuntu 26.04.1 仅用于构建与无头/UI 冒烟，原生验收仍待用户完成。
+`AGENTS.md` §6 测试基线已按用户批准更新为 **142 passed**（前端 28 passed）；
+T-013 用户整体验收通过，Linux 通知测试计入基线。用户随后指示调整 UI，并提供
+DSH Web UI 源码参考包；T-014 已实现三栏工作台、右栏标签、统一 token、明暗
+主题与窄屏适配，不引入 DSH 插件架构；前端新增 3 项测试后当前实际
+**142 / 31**，`AGENTS.md` 基线仍保持用户已批准的 **142 / 28**，待视觉复核时
+一并申请更新。TDR-014 保持 `Proposed`，视觉与交互尚未由用户验收。
 
 待用户决策或授权：
 
@@ -260,7 +266,6 @@ WSL Ubuntu 26.04.1 仅用于构建与无头/UI 冒烟，原生验收仍待用户
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人
    `main` 模式。
-4. T-013 原生 Ubuntu 26.04 验收：安装 `.deb` 或直接运行 one-file，确认桌面
-   入口、浏览器打开、重复启动提示、UI/`--stop` 停止与 Secret Service 凭证路径；
-   WSL 结果不能替代原生验收。
+4. T-014 视觉方向、三栏信息架构与明暗主题需用户复核；在批准前只作为候选实现，
+   并请一并决定是否把前端测试基线从 28 更新为 31。
 5. 构建产物是否进入后续发布、正式名称与许可证（开源前必须确定）。

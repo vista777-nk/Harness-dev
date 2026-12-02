@@ -24,6 +24,7 @@ import type {
 import { ActionPanel } from "./ActionPanel";
 import { AgentPanel } from "./AgentPanel";
 import { CheckpointPanel } from "./CheckpointPanel";
+import { Disclosure } from "./Disclosure";
 import { StatusBadge } from "./StatusBadge";
 
 const STATUS_ACTIONS: Array<{ status: RunStatus; label: string }> = [
@@ -93,6 +94,12 @@ export function RunDetail({
   const [note, setNote] = useState("");
   const eventListRef = useRef<HTMLOListElement>(null);
   const { checkpoints, invalidSeqs } = parseCheckpoints(events);
+  const executionAttention =
+    agentLoop?.status === "requesting" ||
+    agentLoop?.status === "waiting_action" ||
+    actions.some((action) =>
+      ["pending_approval", "approved", "running"].includes(action.status),
+    );
 
   useEffect(() => {
     const list = eventListRef.current;
@@ -108,79 +115,93 @@ export function RunDetail({
 
   return (
     <>
-      <div className="detail-head">
-        <div>
-          <p className="eyebrow">RUN {run.id}</p>
-          <h2>{run.title}</h2>
-          <p className="detail-meta">
-            {projectLabel(run.project)} · {modelLabel(run.model)} · 创建{" "}
-            {formatTime(run.created_at)}
-          </p>
+      <div className="run-overview">
+        <div className="detail-head">
+          <div>
+            <p className="eyebrow">RUN {run.id}</p>
+            <h2>{run.title}</h2>
+            <p className="detail-meta">
+              {projectLabel(run.project)} · {modelLabel(run.model)} · 创建{" "}
+              {formatTime(run.created_at)}
+            </p>
+          </div>
+          <StatusBadge status={run.status} />
         </div>
-        <StatusBadge status={run.status} />
+
+        <div className="actions" role="group" aria-label="更新任务状态">
+          {STATUS_ACTIONS.map((action) => {
+            const requiresResume =
+              action.status === "running" &&
+              (run.status === "interrupted" || run.status === "unknown");
+            return (
+              <button
+                key={action.status}
+                type="button"
+                className="ghost compact"
+                disabled={run.status === action.status || requiresResume}
+                title={
+                  requiresResume
+                    ? "请先核实外部状态，并通过检查点恢复"
+                    : undefined
+                }
+                onClick={() => void onStatus(action.status)}
+              >
+                {action.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="actions" role="group" aria-label="更新任务状态">
-        {STATUS_ACTIONS.map((action) => {
-          const requiresResume =
-            action.status === "running" &&
-            (run.status === "interrupted" || run.status === "unknown");
-          return (
-            <button
-              key={action.status}
-              type="button"
-              className="ghost compact"
-              disabled={run.status === action.status || requiresResume}
-              title={
-                requiresResume
-                  ? "请先核实外部状态，并通过检查点恢复"
-                  : undefined
-              }
-              onClick={() => void onStatus(action.status)}
-            >
-              {action.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <CheckpointPanel
-        run={run}
-        checkpoints={checkpoints}
-        invalidSeqs={invalidSeqs}
-        onCreate={onCreateCheckpoint}
-        onResume={onResume}
-      />
-
-      <div className="execution-panel">
-        <AgentPanel
+      <Disclosure
+        title="检查点与接回"
+        meta={`${checkpoints.length} 个检查点`}
+        initialOpen={run.status === "interrupted" || run.status === "unknown"}
+      >
+        <CheckpointPanel
           run={run}
-          loop={agentLoop}
-          actions={actions}
-          loading={agentLoading}
-          error={agentError}
-          busy={agentBusy}
-          onStart={onStartAgent}
-          onContinue={onContinueAgent}
-          onCancel={onCancelAgent}
-          onRefresh={onRefreshAgent}
+          checkpoints={checkpoints}
+          invalidSeqs={invalidSeqs}
+          onCreate={onCreateCheckpoint}
+          onResume={onResume}
         />
+      </Disclosure>
 
-        <ActionPanel
-          run={run}
-          projects={projects}
-          actions={actions}
-          loading={actionsLoading}
-          error={actionsError}
-          busy={actionBusy}
-          onCreate={onCreateAction}
-          onApprove={onApproveAction}
-          onReject={onRejectAction}
-          onCancel={onCancelAction}
-          onExecute={onExecuteAction}
-          onRefresh={onRefreshActions}
-        />
-      </div>
+      <Disclosure
+        title="执行与动作"
+        meta={agentLoop ? "已有循环" : "尚未启动"}
+        initialOpen={executionAttention}
+      >
+        <div className="execution-panel">
+          <AgentPanel
+            run={run}
+            loop={agentLoop}
+            actions={actions}
+            loading={agentLoading}
+            error={agentError}
+            busy={agentBusy}
+            onStart={onStartAgent}
+            onContinue={onContinueAgent}
+            onCancel={onCancelAgent}
+            onRefresh={onRefreshAgent}
+          />
+
+          <ActionPanel
+            run={run}
+            projects={projects}
+            actions={actions}
+            loading={actionsLoading}
+            error={actionsError}
+            busy={actionBusy}
+            onCreate={onCreateAction}
+            onApprove={onApproveAction}
+            onReject={onRejectAction}
+            onCancel={onCancelAction}
+            onExecute={onExecuteAction}
+            onRefresh={onRefreshActions}
+          />
+        </div>
+      </Disclosure>
 
       <section className="events" aria-labelledby="events-heading">
         <div className="section-head">

@@ -152,8 +152,11 @@ function installFetch(routes: Record<string, Handler>) {
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
+  window.localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
   FakeEventSource.instances = [];
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.stubGlobal("EventSource", FakeEventSource);
 });
 
@@ -285,6 +288,100 @@ describe("App", () => {
     ).toBe(true);
   });
 
+  it("toggles the theme and switches control tabs", async () => {
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([]),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("还没有任务。点击上方「新建任务」，在运行控制中登记一条。");
+    await user.click(
+      screen.getByRole("button", { name: "切换到深色主题" }),
+    );
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("harness-theme")).toBe("dark");
+
+    await user.click(screen.getByRole("button", { name: "策略" }));
+    expect(
+      screen.getByRole("heading", { name: "数据出机策略" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "新建任务" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "隐藏控制" }));
+    const controls = document.getElementById("run-controls");
+    expect(controls).not.toBeNull();
+    expect(controls).toHaveAttribute("hidden");
+    expect(controls).not.toBeVisible();
+  });
+
+  it("collapses secondary run panels until they are opened", async () => {
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([RUN]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([PROJECT]),
+      "GET /api/runs/run-1": () => jsonResponse(RUN),
+      "GET /api/runs/run-1/events": () => jsonResponse([FIRST_EVENT]),
+      "GET /api/runs/run-1/actions": () => jsonResponse([]),
+      "GET /api/runs/run-1/agent": () => jsonResponse(null),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /实验作业2 · 基线复跑/ }),
+    );
+    await screen.findByRole("heading", { name: RUN.title });
+
+    const disclosures = document.querySelectorAll("details.disclosure");
+    const checkpoints = disclosures[0];
+    const execution = disclosures[1];
+    expect(checkpoints).not.toHaveAttribute("open");
+    expect(execution).not.toHaveAttribute("open");
+    expect(
+      screen.getByRole("heading", { name: "事件时间线" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByText("执行与动作"));
+    expect(execution).toHaveAttribute("open");
+  });
+
+  it("starts with the control drawer closed on narrow screens", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query.includes("max-width"),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([]),
+    });
+
+    render(<App />);
+
+    await screen.findByText(
+      "还没有任务。点击上方「新建任务」，在运行控制中登记一条。",
+    );
+    expect(document.getElementById("run-controls")).toHaveAttribute("hidden");
+  });
+
   it("creates a run from the form and selects it", async () => {
     const created: Run = {
       ...RUN,
@@ -314,7 +411,9 @@ describe("App", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByText("还没有任务。先在左侧登记一条。");
+    await screen.findByText(
+      "还没有任务。点击上方「新建任务」，在运行控制中登记一条。",
+    );
     await user.type(screen.getByLabelText("标题"), "新实验 · 冒烟");
     await user.click(screen.getByRole("button", { name: "登记任务" }));
 
