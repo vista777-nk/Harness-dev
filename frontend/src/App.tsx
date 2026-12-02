@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, streamUrl } from "./api";
 import { CreateRunForm } from "./components/CreateRunForm";
 import { CredentialPanel } from "./components/CredentialPanel";
+import { GiteaPanel } from "./components/GiteaPanel";
 import { ModelPanel } from "./components/ModelPanel";
 import { PolicyPanel } from "./components/PolicyPanel";
 import { ProjectPanel } from "./components/ProjectPanel";
@@ -21,6 +22,9 @@ import type {
   EgressCheckInput,
   EgressDecision,
   Event,
+  GiteaRepo,
+  GiteaRepoDetail,
+  GiteaStatus,
   Health,
   ModelChatInput,
   ModelChatResult,
@@ -52,6 +56,7 @@ const CONTROL_TABS = [
   { id: "credentials", label: "凭证" },
   { id: "policy", label: "策略" },
   { id: "model", label: "模型" },
+  { id: "gitea", label: "Gitea" },
 ] as const;
 
 type ControlTab = (typeof CONTROL_TABS)[number]["id"];
@@ -134,6 +139,14 @@ export default function App() {
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
+  const [giteaStatus, setGiteaStatus] = useState<GiteaStatus | null>(null);
+  const [giteaRepos, setGiteaRepos] = useState<GiteaRepo[]>([]);
+  const [giteaSelected, setGiteaSelected] = useState<GiteaRepoDetail | null>(
+    null,
+  );
+  const [giteaLoading, setGiteaLoading] = useState(false);
+  const [giteaDetailLoading, setGiteaDetailLoading] = useState(false);
+  const [giteaError, setGiteaError] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
   const [controlTab, setControlTab] = useState<ControlTab>("task");
@@ -217,6 +230,48 @@ export default function App() {
     }
   }, [reportError]);
 
+  const loadGitea = useCallback(async () => {
+    setGiteaLoading(true);
+    setGiteaError(null);
+    try {
+      const next = await api.giteaStatus();
+      setGiteaStatus(next);
+      if (!next.configured || !next.authenticated) {
+        setGiteaRepos([]);
+        setGiteaSelected(null);
+        return;
+      }
+      const listed = await api.listGiteaRepos();
+      setGiteaRepos(listed.repos);
+    } catch (error) {
+      setGiteaError(error instanceof Error ? error.message : String(error));
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+    } finally {
+      setGiteaLoading(false);
+    }
+  }, [reportError]);
+
+  const selectGiteaRepo = useCallback(
+    async (repo: GiteaRepo) => {
+      setGiteaDetailLoading(true);
+      setGiteaSelected(null);
+      setGiteaError(null);
+      try {
+        setGiteaSelected(await api.getGiteaRepo(repo.owner, repo.name));
+      } catch (error) {
+        setGiteaError(error instanceof Error ? error.message : String(error));
+        if (error instanceof ApiError && error.status === 401) {
+          reportError(error);
+        }
+      } finally {
+        setGiteaDetailLoading(false);
+      }
+    },
+    [reportError],
+  );
+
   const loadActions = useCallback(
     async (runId: string) => {
       setActionsLoading(true);
@@ -275,6 +330,11 @@ export default function App() {
     const timer = window.setInterval(() => void loadHealth(), 15_000);
     return () => window.clearInterval(timer);
   }, [loadHealth, loadRuns, loadCredentials, loadPolicies, loadProjects, stopped]);
+
+  useEffect(() => {
+    if (stopped || !inspectorOpen || controlTab !== "gitea") return;
+    void loadGitea();
+  }, [controlTab, inspectorOpen, loadGitea, stopped]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -891,6 +951,19 @@ export default function App() {
                 credentials={credentials}
                 onProbe={probeModels}
                 onChat={sendModelCall}
+              />
+            ) : null}
+            {controlTab === "gitea" ? (
+              <GiteaPanel
+                status={giteaStatus}
+                repos={giteaRepos}
+                selected={giteaSelected}
+                loading={giteaLoading}
+                detailLoading={giteaDetailLoading}
+                error={giteaError}
+                onRefresh={() => void loadGitea()}
+                onSelect={(repo) => void selectGiteaRepo(repo)}
+                onOpenCredentials={() => openControl("credentials")}
               />
             ) : null}
           </div>

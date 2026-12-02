@@ -42,6 +42,13 @@ from .credentials import (
     KeyringBackend,
 )
 from .events import EventLog, EventLogError
+from .gitea import (
+    GiteaError,
+    GiteaRepoDetail,
+    GiteaRepoList,
+    GiteaService,
+    GiteaStatus,
+)
 from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
 from .models import (
     ActionApproval,
@@ -121,11 +128,16 @@ def _agent_http_error(exc: AgentError) -> HTTPException:
     return HTTPException(status_code=exc.http_status, detail=exc.message)
 
 
+def _gitea_http_error(exc: GiteaError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail=exc.message)
+
+
 def create_app(
     settings: Settings,
     *,
     credential_backend: CredentialBackend | None = None,
     model_transport: httpx.BaseTransport | None = None,
+    gitea_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Build the app with explicit stores so tests can use a temporary home."""
     settings.ensure_dirs()
@@ -138,6 +150,7 @@ def create_app(
         credential_backend or KeyringBackend(),
     )
     egress_gate = CloudEgressGate(settings.policies_path, settings.audit_path)
+    gitea_service = GiteaService(credentials, transport=gitea_transport)
     model_gateway = ModelGateway(
         store,
         event_log,
@@ -189,6 +202,7 @@ def create_app(
     app.state.artifacts = artifacts
     app.state.credentials = credentials
     app.state.egress_gate = egress_gate
+    app.state.gitea = gitea_service
     app.state.model_gateway = model_gateway
     app.state.projects = project_registry
     app.state.action_store = action_store
@@ -511,6 +525,36 @@ def create_app(
         except CredentialError as exc:
             raise _credential_http_error(exc) from exc
         return Response(status_code=204)
+
+    @app.get(
+        "/api/gitea/status",
+        response_model=GiteaStatus,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_status() -> GiteaStatus:
+        return gitea_service.status()
+
+    @app.get(
+        "/api/gitea/repos",
+        response_model=GiteaRepoList,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_repos() -> GiteaRepoList:
+        try:
+            return gitea_service.list_repos()
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.get(
+        "/api/gitea/repos/{owner}/{repo}",
+        response_model=GiteaRepoDetail,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_repo(owner: str, repo: str) -> GiteaRepoDetail:
+        try:
+            return gitea_service.get_repo(owner, repo)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
 
     @app.get("/api/policies", dependencies=[Depends(require_session)])
     def list_policies() -> PolicySummary:

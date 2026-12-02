@@ -350,3 +350,81 @@ export type StreamState =
   | "live"
   | "reconnecting"
   | "closed";
+
+export interface GiteaUser {
+  login: string;
+  full_name: string;
+}
+
+export interface GiteaStatus {
+  configured: boolean;
+  base_url: string;
+  provider: string;
+  profile: string;
+  reachable: boolean;
+  authenticated: boolean;
+  version: string;
+  user: GiteaUser | null;
+  detail: string;
+  checked_at: string;
+}
+
+export interface GiteaRepo {
+  id: number;
+  owner: string;
+  name: string;
+  full_name: string;
+  private: boolean;
+  description: string;
+  default_branch: string;
+  html_url: string;
+  updated_at: string;
+}
+
+export interface GiteaRepoList {
+  repos: GiteaRepo[];
+  truncated: boolean;
+}
+
+export interface GiteaBranch {
+  name: string;
+  protected: boolean;
+  commit_id: string;
+  message: string;
+}
+
+export interface GiteaCommit {
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+  html_url: string;
+}
+
+export interface GiteaPullRequest {
+  number: number;
+  title: string;
+  state: string;
+  user: string;
+  head: string;
+  base: string;
+  updated_at: string;
+  html_url: string;
+}
+
+export interface GiteaIssue {
+  number: number;
+  title: string;
+  state: string;
+  user: string;
+  updated_at: string;
+  html_url: string;
+}
+
+export interface GiteaRepoDetail {
+  repo: GiteaRepo;
+  branches: GiteaBranch[];
+  commits: GiteaCommit[];
+  pulls: GiteaPullRequest[];
+  issues: GiteaIssue[];
+}

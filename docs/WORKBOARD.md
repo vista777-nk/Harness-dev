@@ -29,6 +29,7 @@
 | T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
+| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A 连接与只读浏览已实现，待真实令牌与隧道验收） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；`pytest`、`ruff`、`mypy`、前端测试与构建通过；真实 Gitea 由用户验收 | 见第 3.14 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -644,6 +645,42 @@
 - 回归不受影响：Python **142 passed**、前端 **31 passed**、Ruff 与 mypy 全绿。
   T-014 仍在等待用户视觉复核；分发包已与当前 `src/harness/web` 对齐。
 
+### 3.14 T-015A Gitea 只读连接与浏览（2026-12-02，实现完成，待真实令牌/隧道验收）
+
+- 范围：按 TDR-015 先交付只读层；没有克隆、分支、提交、推送、PR 创建或 SSH
+  隧道管理代码。Gitea 基址固定 `http://127.0.0.1:13000`，令牌存
+  `harness:gitea:lab`，隧道由用户手动建立。
+- 实现：`src/harness/gitea.py` 使用 `httpx.Client(trust_env=False,
+  follow_redirects=False)`，只在 `Authorization` 头发送令牌；状态接口区分
+  未配置、不可达、401/403、正常连接；仓库列表最多 50 个；详情读取仓库、分支、
+  最近提交、开放 PR 与 Issue。响应结构缺字段/非 JSON 显式报错，路径参数校验
+  拒绝 `..`、斜杠和控制字符。
+- API：`GET /api/gitea/status`、`GET /api/gitea/repos`、
+  `GET /api/gitea/repos/{owner}/{repo}`，均要求 Harness 会话。
+- 前端：`GiteaPanel.tsx` 加入右侧「Gitea」标签；无令牌引导到「凭证」面板；
+  隧道未开、令牌被拒、正常连接显示不同状态；仓库详情只读展示，不含写按钮。
+- 文档：README 同步六标签、Gitea 只读边界、当前回归数字与分发包待重建说明。
+- 测试（2026-12-02）：Python **152 passed**（新增 10 项 Gitea 测试，覆盖无凭证
+  不访问网络、版本/用户、不可达、403、404、列表/详情、默认分支提交查询、
+  路径注入与畸形响应、令牌不回显）；前端 **36 passed**（新增 Gitea 面板 4 项
+  与 App 标签加载 1 项）；`ruff check .` **All checks passed**；mypy strict
+  **22 source files**；`npm run build` **48 modules**（JS 291.19 kB / gzip
+  88.72；CSS 28.66 kB / gzip 6.03；`index-CdwGci3f.js` /
+  `index-5cHBhjYk.css`）。
+- 回环冒烟（2026-12-02）：临时 home `build/verify-gitea`、端口 4279；未认证
+  `/api/gitea/status` **401**；带会话 **200**，`configured=false`、
+  `reachable=false`、`authenticated=false`，detail 含 provider/profile，
+  响应不含会话令牌；根页面 **200** 且引用新 JS；`POST /api/shutdown` 后
+  `runtime.json` 删除、4279 端口释放。未保存任何 Gitea 令牌，未向真实 Gitea
+  发送请求。
+- 未验证：真实 `gitea:lab` 令牌、真实 SSH 隧道、实际仓库列表/分支/PR/Issue
+  数据、令牌 scope 与桌面/Ubuntu 表现；T-015A 完成前不宣称 Gitea 端到端可用。
+- 状态：`In Progress`；TDR-015 保持 `Proposed`。用户验收 T-015A 后再进入
+  T-015B；克隆/写入需要新的用户授权与一次性测试分支。
+- 注意：当前 `dist/Harness.exe`、`dist/Harness` 与 `.deb` 仍是 T-014 UI
+  源码构建，尚未包含本次 Gitea 标签；待 T-015A 验收后统一重建，避免把候选
+  功能打进分发产物。
+
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
@@ -673,15 +710,20 @@ Done 状态与基线更新已提交为 `982ced8`。
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-014 的视觉方向与信息架构需由用户复核；在用户明确批准前，三栏布局与
-   明暗主题只作为候选实现，不写成已验收能力。
-5. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
+4. T-014 的视觉方向与信息架构需由用户复核；T-015A 的真实令牌、可信仓库范围
+   与只读交互需用户验收。在用户明确批准前，三栏布局、明暗主题与 Gitea 只读面板
+   只作为候选实现，不写成已验收能力。
+5. T-015B 是否按 TDR-015 改用全宽“代码工作区”；写入阶段使用独立的最小权限令牌。
+6. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
 
 ## 5. 下一步建议
 
-- T-014 UI 刷新已实现（见 3.13），待用户查看回环工作台并复核视觉与交互；
-  批准后再更新 TDR-014、测试基线并进入 T-007 Bifrost stdio MCP 桥接。
-- UI 复核后，按既定顺序做 T-007 Bifrost stdio MCP 桥接（需 Bifrost 工程、
+- T-014 UI 刷新与 T-015A Gitea 只读层已实现（见 3.13、3.14），待用户查看
+  回环工作台并复核视觉/交互；T-015A 还需用真实 `gitea:lab` 令牌与手动隧道
+  验收。批准后再更新 TDR-014/TDR-015 与测试基线。
+- T-015A 验收后按 TDR-015 做 T-015B 克隆与本机工作区，再做 T-015C 分支/提交/
+  推送/PR；写入前必须取得当次授权，并使用一次性功能分支。
+- Gitea 工作完成后再回到 T-007 Bifrost stdio MCP 桥接（需 Bifrost 工程、
   MCP 配置与独立解释器可用）。
 - 仍未逐项复验：原生 Ubuntu 的安装/卸载、桌面菜单、zenity、Secret Service
   细节；T-007 stdio MCP、OpenAI 真实调用与工具调用、流式、文件读写工具、

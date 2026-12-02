@@ -6,6 +6,24 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-015A Gitea 只读集成候选（待真实令牌与手动隧道验收）：固定访问
+  `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌只从 OS 凭证库
+  `harness:gitea:lab` 读取并放在 `Authorization` 头，API 响应、页面、日志与
+  SQLite 均不回传。后端新增 `/api/gitea/status`、`/api/gitea/repos` 与
+  `/api/gitea/repos/{owner}/{repo}`，只读仓库、分支、最近提交、开放 PR 与
+  Issue；未保存令牌返回 200/`configured=false` 且不访问网络；401/403、404、
+  隧道不可达与畸形响应分别显式报错。前端右侧新增「Gitea」标签，显示连接状态、
+  仓库列表与只读详情，不提供任何写入按钮。TDR-015（`Proposed`）定义后续
+  T-015B 克隆/工作区与 T-015C 分支/提交/推送/PR，写入必须逐次确认且禁止
+  force push、禁止直推受保护 `main`。验证：Python **152 passed**（新增 10 项）、
+  前端 **36 passed**（新增 Gitea 面板 4 项与 App 标签 1 项）、Ruff 全绿、
+  mypy 22 源文件、构建 **48 modules**（JS 291.19 kB / gzip 88.72；CSS
+  28.66 kB / gzip 6.03；`index-CdwGci3f.js` / `index-5cHBhjYk.css`）。
+  回环临时 home 冒烟：未认证 `/api/gitea/status` 401，认证后 200、
+  `configured=false`，detail 含 provider/profile，令牌字符串未出现在响应；
+  根页面引用新 JS；停止后 runtime 删除、4279 释放。README 同步六标签、
+  Gitea 只读边界与当前回归数字。真实 Gitea 令牌、隧道与仓库数据尚未验收。
+  `AGENTS.md` 基线仍为 142 / 28，待批准后更新为 152 / 36。
 - 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，
   T-013 整体验收通过，TDR-013 转 `Accepted`。用户未逐项提供安装命令、桌面截图
   或 Secret Service 结果，代理未复跑原生细节；WSL 证据仍只作构建/冒烟证据。

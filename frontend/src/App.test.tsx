@@ -382,6 +382,54 @@ describe("App", () => {
     expect(document.getElementById("run-controls")).toHaveAttribute("hidden");
   });
 
+  it("loads Gitea status and repositories when the tab is opened", async () => {
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([]),
+      "GET /api/gitea/status": () =>
+        jsonResponse({
+          configured: true,
+          base_url: "http://127.0.0.1:13000",
+          provider: "gitea",
+          profile: "lab",
+          reachable: true,
+          authenticated: true,
+          version: "28.4.0",
+          user: { login: "vista777-nk", full_name: "Lab Researcher" },
+          detail: "",
+          checked_at: "2026-12-02T12:00:00+00:00",
+        }),
+      "GET /api/gitea/repos": () =>
+        jsonResponse({
+          repos: [
+            {
+              id: 17,
+              owner: "RZTL",
+              name: "pilot-sandbox",
+              full_name: "RZTL/pilot-sandbox",
+              private: true,
+              description: "integration sandbox",
+              default_branch: "main",
+              html_url: "http://127.0.0.1:13000/RZTL/pilot-sandbox",
+              updated_at: "2026-12-02T10:00:00+08:00",
+            },
+          ],
+          truncated: false,
+        }),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Gitea" }));
+
+    expect(await screen.findByText("已连接 · v28.4.0")).toBeInTheDocument();
+    expect(await screen.findByText("RZTL/pilot-sandbox")).toBeInTheDocument();
+  });
+
   it("creates a run from the form and selects it", async () => {
     const created: Run = {
       ...RUN,

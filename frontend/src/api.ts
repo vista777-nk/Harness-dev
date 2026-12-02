@@ -10,6 +10,9 @@ import type {
   EgressCheckInput,
   EgressDecision,
   Event,
+  GiteaRepoDetail,
+  GiteaRepoList,
+  GiteaStatus,
   Health,
   ModelChatInput,
   ModelChatResult,
@@ -264,6 +267,15 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       },
+    ),
+
+  giteaStatus: () => request<GiteaStatus>("/api/gitea/status"),
+
+  listGiteaRepos: () => request<GiteaRepoList>("/api/gitea/repos"),
+
+  getGiteaRepo: (owner: string, repo: string) =>
+    request<GiteaRepoDetail>(
+      `/api/gitea/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
     ),
 };
 

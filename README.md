@@ -8,7 +8,8 @@
 Ubuntu 的持续维护。
 
 当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器 +
-Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）**。
+Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）+
+Gitea 只读集成（T-015A 实现完成，待真实令牌与隧道验收）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -46,9 +47,13 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   依据；可从 `?run=<id>` 或粘贴任务 ID 接回。恢复不探活外部进程、不自动重放或
   重试，也不校验产物。
 - React 19 + TypeScript 5.9 + Vite 7 Web UI：宽屏三栏工作台（任务导航 / 任务
-  详情 / 运行控制），右栏五标签，系统/手动明暗主题，检查点与执行区可折叠；
+  详情 / 运行控制），右栏六标签，系统/手动明暗主题，检查点与执行区可折叠；
   任务登记、状态更新、事件时间线、人工备注与 SSE 实时追加；窄屏右栏转抽屉、
   更窄时单列；构建产物随包分发，运行时不依赖 Node。
+- 实验室 Gitea 只读集成（T-015A，待真实令牌与隧道验收）：固定访问手动 SSH
+  转发后的 `127.0.0.1:13000`；令牌存操作系统凭证库，只在请求头中发送；提供连接
+  诊断与仓库、分支、最近提交、开放 PR/Issue 浏览。不管理隧道，不含克隆、分支、
+  提交、推送或 PR 创建；后续阶段见 TDR-015。
 - 模型凭证：本机 UI 录入/轮换/删除；密钥写入操作系统凭证库（Windows Credential
   Manager；Ubuntu Secret Service 未验证），SQLite 只存 provider/profile、掩码与
   SHA-256 指纹；API 不回传完整密钥，审计日志不含密钥。
@@ -285,14 +290,15 @@ npm run test
 npm run build
 ```
 
-2026-12-02 基线：Python **142 passed**；前端 **31 passed**；Ruff 全绿；mypy strict
-无问题（21 个源文件）；构建 47 modules（JS 284.90 kB / CSS 26.09 kB）。真实进程、
-启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、真实
-DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
+2026-12-02 当前回归：Python **152 passed**；前端 **36 passed**；Ruff 全绿；
+mypy strict 无问题（22 个源文件）；构建 48 modules（JS 291.19 kB / CSS 28.66 kB）。
+真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、
+真实 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
 单文件启动器、T-013 Ubuntu 构建/冒烟与 T-014 回环布局证据见
 [docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
-3.12–3.13。T-014 视觉与交互尚待用户复核；`AGENTS.md` 基线仍为 142 / 28，
-待复核时一并决定是否更新为 142 / 31。
+3.12–3.14。T-014 视觉与交互、T-015A 真实 Gitea 连接尚待用户复核；`AGENTS.md`
+用户验收基线仍为 142 / 28，待复核时一并决定是否更新。现有 Windows/Linux 分发包
+仍是 T-014 构建，不含 Gitea 标签，待 T-015A 验收后重建。
 
 ## 架构
 
