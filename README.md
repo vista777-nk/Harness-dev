@@ -105,6 +105,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m harness
 ```
 
+注意：`python -m harness` 只接受 `--home`、`--port`、`--no-browser`，是前台
+后台进程，不支持 `--stop`；停止源码后台请用 Ctrl+C，或另开终端运行
+`harness-launcher.exe --stop`。打包后的 `dist\Harness.exe` 同时支持启动与
+`--stop`。
+
 启动器在后台拉起 Python 后台，日志写入 `%LOCALAPPDATA%\Harness\logs\backend.log`；
 强制终止后留下的过期 `runtime.json` 会在下次启动时校验并清理。启动后会自动打开
 系统浏览器；也可以手动读取 `%LOCALAPPDATA%\Harness\runtime.json` 中的 `port` 与
@@ -140,8 +145,10 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
-2026-12-02 已按 T-014 UI 重建当前 `dist\Harness.exe`（21,564,505 字节，
-SHA-256 `5c42461a…`），包内引用新的三栏界面资源。
+2026-12-02 已按 T-015A 源码重建当前 `dist\Harness.exe`（21,576,931 字节，
+SHA-256 `42db736a…`）。包内引用 `index-CdwGci3f.js` / `index-5cHBhjYk.css`，
+包含右栏「Gitea」标签；未保存 Gitea 令牌时状态接口返回 200/`configured=false`。
+`--stop` 在本次包上复验通过，运行文件和端口均已清理。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
 
@@ -175,9 +182,11 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64`（23,774,712 字节，SHA-256 `fef546c1…`）与
-`harness-workbench_0.0.1_amd64.deb`（23,435,482 字节，SHA-256 `795ce428…`），
-均为 2026-12-02 按 T-014 UI 重建，构建产物被 Git 忽略。用户已于 2026-12-02
+`Harness-linux-x86_64`（23,787,992 字节，SHA-256 `dd2e77b7…`）与
+`harness-workbench_0.0.1_amd64.deb`（23,450,530 字节，SHA-256 `c7dc0c3a…`），
+均为 2026-12-02 按 T-015A 源码重建，包含 Gitea 只读面板，构建产物被 Git 忽略。
+`.deb` 内 `/opt/harness/Harness` 与 one-file 哈希一致，解包二进制已通过
+health/静态资源/bootstrap/停止冒烟及 Gitea UI/API 检查。用户已于 2026-12-02
 在本机双系统 Ubuntu 26.04 整体验收通过，但未逐项
 书面提供桌面菜单、系统浏览器、zenity、Secret Service、`apt install`/卸载与真实
 模型调用的结果；这些细节仍标“未单独复验”。
@@ -297,8 +306,9 @@ mypy strict 无问题（22 个源文件）；构建 48 modules（JS 291.19 kB / 
 单文件启动器、T-013 Ubuntu 构建/冒烟与 T-014 回环布局证据见
 [docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
 3.12–3.14。T-014 视觉与交互、T-015A 真实 Gitea 连接尚待用户复核；`AGENTS.md`
-用户验收基线仍为 142 / 28，待复核时一并决定是否更新。现有 Windows/Linux 分发包
-仍是 T-014 构建，不含 Gitea 标签，待 T-015A 验收后重建。
+用户验收基线仍为 142 / 28，待复核时一并决定是否更新。Windows/Linux 三份分发包
+已于 2026-12-02 按 T-015A 源码重建，包含 Gitea 只读面板并通过包内冒烟；仍未在
+原生 Ubuntu 桌面逐项复验。
 
 ## 架构
 

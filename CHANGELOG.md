@@ -295,6 +295,19 @@ All notable changes to Harness are documented in this file.
 
 ### Changed
 
+- 2026-12-02 按 T-015A 源码重建三份分发包，修复此前只更新 `src/harness/web`
+  而未更新 `.exe`/`.deb` 的遗漏：`dist/Harness.exe` **21,576,931 字节**
+  SHA-256 `42db736a…`；`Harness-linux-x86_64` **23,787,992 字节**
+  SHA-256 `dd2e77b7…`；`harness-workbench_0.0.1_amd64.deb`
+  **23,450,530 字节** SHA-256 `c7dc0c3a…`。Windows 包复验 health/根页面 200、
+  `index-CdwGci3f.js`/`index-5cHBhjYk.css` 200、JS 含 Gitea UI、未认证
+  `/api/gitea/status` 401、bootstrap 后 200/`configured=false`，`--stop`
+  清理 runtime 与 4278；Linux `verify.sh` 输出 `health=200 root=200 js=200
+  css=200 runs=401 bootstrap=303 port=43707`，`.deb` 内二进制哈希与 one-file
+  一致，解包二进制复验 Gitea UI/API 与停止，两份 Linux 产物已复制到
+  Windows `dist/`。README 同时澄清 `python -m harness` 不支持 `--stop`，
+  源码停止用 Ctrl+C 或 `harness-launcher.exe --stop`。真实 Gitea 令牌/隧道
+  仍未验收。
 - 默认端口选定 4276（HARN 九宫格映射），候选 4276–4279，用户已确认保持该范围；
   全部占用时回退到系统分配；实际端口与启动令牌写入 `runtime.json`。
 - 任务排序改为 SQLite `rowid`，避免同一秒创建时排序不确定。

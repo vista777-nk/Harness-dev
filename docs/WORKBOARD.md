@@ -29,7 +29,7 @@
 | T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
-| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A 连接与只读浏览已实现，待真实令牌与隧道验收） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；`pytest`、`ruff`、`mypy`、前端测试与构建通过；真实 Gitea 由用户验收 | 见第 3.14 节 |
+| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A 连接与只读浏览已实现，待真实令牌与隧道验收） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；`pytest`、`ruff`、`mypy`、前端测试与构建通过；三份分发包已重建并冒烟；真实 Gitea 由用户验收 | 见第 3.14 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -644,6 +644,8 @@
   用户验收结论不变。
 - 回归不受影响：Python **142 passed**、前端 **31 passed**、Ruff 与 mypy 全绿。
   T-014 仍在等待用户视觉复核；分发包已与当前 `src/harness/web` 对齐。
+- 后续：T-015A 完成后已按同一源码再次重建三份产物，见 3.14；本节的旧哈希只作
+  T-014 当时证据，不再代表当前 `dist/`。
 
 ### 3.14 T-015A Gitea 只读连接与浏览（2026-12-02，实现完成，待真实令牌/隧道验收）
 
@@ -677,9 +679,22 @@
   数据、令牌 scope 与桌面/Ubuntu 表现；T-015A 完成前不宣称 Gitea 端到端可用。
 - 状态：`In Progress`；TDR-015 保持 `Proposed`。用户验收 T-015A 后再进入
   T-015B；克隆/写入需要新的用户授权与一次性测试分支。
-- 注意：当前 `dist/Harness.exe`、`dist/Harness` 与 `.deb` 仍是 T-014 UI
-  源码构建，尚未包含本次 Gitea 标签；待 T-015A 验收后统一重建，避免把候选
-  功能打进分发产物。
+- 分发包重建（2026-12-02，用户指出旧包缺少 Gitea 标签）：Windows
+  `dist/Harness.exe` **21,576,931 字节** SHA-256 `42db736a…`；Linux
+  one-file `Harness-linux-x86_64` **23,787,992 字节** SHA-256 `dd2e77b7…`；
+  `.deb` **23,450,530 字节** SHA-256 `c7dc0c3a…`。Windows 包以临时 home
+  `build/package-verify-win-gitea`、端口 4278 复验 health/根页面 200，
+  `index-CdwGci3f.js` 与 `index-5cHBhjYk.css` 均 200，JS 含 Gitea UI，
+  未认证 `/api/gitea/status` 401，bootstrap 后 200/`configured=false`；
+  `--stop` 后 runtime 删除、端口释放。Linux `verify.sh` 输出
+  `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=43707`；
+  `.deb` 内 `/opt/harness/Harness` 与 one-file 哈希一致，解包二进制复验
+  Gitea UI/API 和停止；两份产物已复制到 Windows `dist/`，哈希一致。
+- 流程修正：`python -m harness` 是前台后台进程，只接受 `--home/--port/
+  --no-browser`，不支持 `--stop`；停止源码后台用 Ctrl+C 或另开终端执行
+  `harness-launcher.exe --stop`。打包版 `Harness.exe` 支持 `--stop`。
+  今后涉及 Web UI 或后端能力的分发改动，验收前必须同步重建 Windows
+  `.exe` 与 Linux one-file/`.deb`，不能再留旧包。
 
 ## 4. 已确认与待用户决策
 
