@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；T-007 待定**。
+> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；Workspace v1（TDR-016）已起草待评审，T-016–T-020 为建议顺序；T-007 待定**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -51,8 +51,8 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
 进程树终止；安装器、代码签名与自动更新未验证。** T-014 已完成 Web UI 候选
 实现：三栏工作台（任务导航 / 任务详情 / 运行控制）、右栏标签、统一 token 与
 明暗主题、窄屏抽屉/单列；功能 API 不变。Windows `dist/Harness.exe` 与 Linux
-one-file/`.deb` 已按同一 UI 源码重建并冒烟。Python 152、前端 36 测试与构建通过，
-回环布局截图已留证；**视觉与交互尚未经用户验收，TDR-014 仍为 `Proposed`**。
+one-file/`.deb` 已按同一 UI 源码重建并冒烟。测试与构建通过，回环布局截图已留证；
+**视觉与交互尚未经用户验收，TDR-014 仍为 `Proposed`**。
 T-015A **Gitea 只读集成已由用户实机验收**（2026-12-02 截图：`已连接 ·
 v28.4.0`、`@vista777-nk`、四个仓库）：固定访问 `http://127.0.0.1:13000`，
 SSH 本地转发由用户手动建立；令牌存操作系统凭证库 `harness:gitea:lab`，API
@@ -129,10 +129,10 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | Gitea 写操作（T-015C） | Windows 通过；真实回环 Gitea 读 + 本机提交；真实远端 push/PR 未执行 | 临时 home `build/ui-smoke-t015c/home`，复用真实 `harness:gitea:lab` 令牌与手动隧道；初始 `main` 被识别为默认/受保护分支，提交与推送按钮禁用；从 `main` 创建 `feature/ui-smoke-1796224633402` 后显示可写；写入未跟踪文件 `notes-ui-smoke.txt` 并提交成功（`06e75a1`，作者 `vista777-nk <1687305011@qq.com>`），无 inline error/warning；推送按钮可用，PR 按钮因“尚未推送”禁用；1440/390 视口无横向溢出；两次 `window.confirm` 分别用于创建分支与提交。截图 `build/ui-smoke-t015c/shots/code-workspace-write-1440.png`、`code-workspace-write-390.png`、`code-workspace-forms-1440.png`（仓库忽略） | 未点击 push 或创建 PR，未向远端写入；受保护分支的远端拒绝、PR 字段/审批规则与原生 Ubuntu 包内写操作未验证 |
 | 分发包重建（T-015A） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015A 源码重建：`dist/Harness.exe` **21,576,931 字节** SHA-256 `42db736a…`；`Harness-linux-x86_64` **23,787,992 字节** SHA-256 `dd2e77b7…`；`.deb` **23,450,530 字节** SHA-256 `c7dc0c3a…`。Windows 包：health 200、根页面 200、`index-CdwGci3f.js`/`index-5cHBhjYk.css` 均 200，JS 含 Gitea UI，未认证 `/api/gitea/status` 401，bootstrap 后 200/`configured=false`；`--stop` 清理 runtime 与 4278 端口。Linux one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=43707`；`.deb` 内二进制哈希与 one-file 一致，解包二进制复验 Gitea UI、未认证 401、bootstrap 后 `configured=false`，停止后端口释放。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.14 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；当次尚未验收真实 Gitea 令牌/隧道（后由 T-015B 实机验证） |
 | 分发包重建（T-015B + 超时修复） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015B 最终源码与详情超时修复重建：`dist/Harness.exe` **21,598,313 字节** SHA-256 `8795c91da2345d2c8108bf361ed2e0b1a0aa04bc2dbeeb9795bc0af67ebe9e3b`；`Harness-linux-x86_64` **23,982,496 字节** SHA-256 `d196ed0410f9bf027f35e02cf59cfa88dc9deda7b6fba80f54e2c7b31e745b9a`；`.deb` **23,647,896 字节** SHA-256 `27bd7239cd68b70ebc917f5c3ac6fc42988082cd0771c05c3583c768353ec5a4`。Windows 包以临时 home `build/package-verify-win-t015c-1796223033`、端口 4278 复验 health/根页面 200，`index-4MZv8PH6.js`/`index-BYOAbhUi.css` 均 200，JS 含“代码工作区”与“详情失败”，未认证 `/api/gitea/status` 401，bootstrap 后 `configured=false`；`--stop` 退出码 0，runtime 删除、端口释放。Linux 用修正后的 `build.sh` 完整重建，one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=50855`；另测包内引用新资源、JS 含“代码工作区/详情失败”、未认证 Gitea 401 与 bootstrap 后 `configured=false`，停止后 runtime 删除；`.deb` 解包二进制哈希与 one-file 一致，同一套检查通过。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.16 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名 |
-| 分发包重建（T-015C） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015C 源码重建：`dist/Harness.exe` **21,616,591 字节** SHA-256 `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`；`Harness-linux-x86_64` **23,829,584 字节** SHA-256 `f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`；`.deb` **23,489,950 字节** SHA-256 `9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`。Windows 包以临时 home `build/package-verify-win-t015c-1796224822`、端口 4278 复验 health/根页面 200，`index-vNhdSs0u.js`/`index-kNO_3O6R.css` 均 200，JS 含 `write-context` 与 `pull-requests`，未认证 `/api/gitea/status` 401，bootstrap 后 `configured=false`；`--stop` 退出码 0，runtime 删除、端口释放。Linux 用同一源码在 WSL 完整重建，one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=54693`；另测根页面引用同一对资源、JS 含 `write-context`/`pull-requests`、未认证 Gitea 401、bootstrap 后 200/`configured=false`，停止后 runtime 删除；`.deb` 解包二进制 SHA-256 与 one-file 一致。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.17 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；未执行真实远端 push/PR |
+| 分发包重建（T-015C，2026-12-02 文档收口后） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 文档收口后按当前 T-015C 源码再次重建：`dist/Harness.exe` **21,615,591 字节** SHA-256 `8e3dc366c82c0d98d079823101daff89bb6c02b906ddab78c00a9d01843762bf`；`Harness-linux-x86_64` **23,828,152 字节** SHA-256 `1ff92c66dbf6e7aafc301ea0f748784ee4a9ff92d4fb31370ff7a30e099db8c0`；`.deb` **23,488,612 字节** SHA-256 `1857e95b3664cb6ee22de05853c50a64e3ac90adedb6ab1b2b5495feffeb23f4`。Windows 包以临时 home `build/package-verify-win-docs-1796226755`、端口 4278 复验 `/api/health` 200/`status=ok`/端口一致、根页面 200，`index-vNhdSs0u.js`/`index-kNO_3O6R.css` 均 200，JS 含 `write-context` 与 `pull-requests`，未认证 `/api/gitea/status` 401，bootstrap 后 `configured=false`；`--stop` 退出码 0，runtime 删除、端口释放；日志 `build/win-package-check-docs-20261202.log`。Linux 在 WSL 完整重建：one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=40577`，停止后端口释放；另测根页面引用同一对资源、JS 含 `write-context`/`pull-requests`、未认证 Gitea 401、bootstrap 后 200/`configured=false`（端口 35943），停止后 runtime 删除；`.deb` 解包二进制 SHA-256 与 one-file 一致，解包二进制复验 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=44523` 并停止释放。两份 Linux 产物与 `dist/Harness` 均已复制/更新到 Windows `dist/`，哈希一致。证据日志 `build/linux-build-docs-20261202.log`、`linux-verify-docs-20261202.log`、`linux-package-check-docs-20261202.log`、`linux-deb-check-docs-20261202.log`。详见 `WORKBOARD.md` 3.17 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；未执行真实远端 push/PR |
 | Ubuntu 运行与停止（T-013） | 用户原生整体验收通过；WSL/代理证据如下 | 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，整体验收通过；未逐项提供安装命令、桌面截图或 Secret Service 结果。代理 WSL 证据：WSL 内启动端口 **59205**、PID **470**：Windows `curl` health 200；应用内浏览器经 localhost 转发显示完整工作台（`v0.0.1 · 59205 · pid 470`）；第二次启动复用同一 PID 并提示已在运行；UI “停止后台”后显示已停止页，PID/端口/`runtime.json` 清理。修复文案后重建，端口 **60573**、PID **1000** 复验同样通过；未取得截图（视口不可用），仅有 AX/结构证据。`.deb` 解包到 `/tmp/harness-deb` 后运行，health 200（PID 1098、端口 44937）、根页面 200，`--stop` 退出码 0 并删除 runtime。**WSL 内未执行 `apt install`**（sudo 需交互密码），桌面菜单、符号链接与卸载未实测 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；最新提交 `281a003`（T-008 验收）由用户手工完成、无 `Agent` trailer；T-013、T-014 与 T-015 的打包、UI、测试与文档改动仍在工作区，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
+| 仓库复检 | `main...origin/main` 同步；最新提交 `c1dd6b8`（T-015C 实现、分发包重建与测试基线更新）由用户手工提交；2026-12-02 工作区只剩本轮文档改动——`AGENTS.md`、`CHANGELOG.md`、`README.md`、`docs/STATUS.md`、`docs/WORKBOARD.md`、`docs/decisions/TDR-015-gitea-integration.md` 与新增 `TDR-016`、交接快照，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`、`git show --stat c1dd6b8`（2026-12-02） |
 
 ## 3. 环境事实（本机）
 
@@ -174,7 +174,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
 | 本机动作运行时（T-010） | ✅ Windows 本机验收通过（用户已验收，`6922979`） | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
 | Gitea 集成（T-015A/B 已验收，T-015C 待远端写验收） | ⚠️ T-015A/B 已实机验收；T-015C 本机写操作与 UI 冒烟通过 | 固定 `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌从 OS 凭证库 `harness:gitea:lab` 读取，只在 `Authorization` 头发送；`/api/gitea/status` 与仓库/分支/提交/开放 PR/Issue 只读接口；无令牌时 200/`configured=false` 且不访问网络；401/403、404、不可达、请求超时、畸形响应均显式分级，令牌不回显；T-015B 新增克隆、本机工作区状态/变更/diff、fetch 与 `pull --ff-only`，脏工作区/detached/非快进一律 409；T-015C 新增写上下文、从显式基线创建分支、逐文件提交（本机身份、拒绝预暂存/未知/忽略/冲突路径）、确认后 push（不 force、不推标签）与创建 PR（只创建，不合并/批准/删除），默认/受保护分支在提交与推送前由 Gitea API 复核；每次 push/PR 写本地审计，审计失败则取消远程写。真实 Gitea 28.4.0 克隆 `RZTL/pilot-sandbox`、fetch、干净 pull、脏工作区拒绝 18/18 通过；`RZTL/RZTL` 详情超时已修复为精简提交请求（约 0.5 秒）；T-015C UI 冒烟用真实回环 Gitea 创建功能分支并提交本机文件成功 | 真实远端 push 与 PR 创建未执行（需用户逐次确认与一次性功能分支）；T-015C 用户视觉/交互验收未完成；令牌 scope 最小化与轮换未验证；原生 Ubuntu 包内 Gitea 操作未验证 |
-| 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
+| 工作区 / 远程执行 | ❌ | — | Windows/WSL2/SSH 三端工作区尚未实现；TDR-016 已起草待评审；当前只有 Windows 本机项目根与本地 `run_command` |
+| 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升；后续索引需预留 `workspace_id` |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘；自动打开系统浏览器已由启动器命令实测；复用健康后台时打印已在运行；`--stop` 读取并校验 `runtime.json`，用 Bearer 令牌请求优雅停止并等待 PID 退出，拒绝强制结束 | 无托盘；`--stop` 遇到损坏清单或“PID 存活但健康失败”会拒绝处理；打包版重复启动弹窗与停止入口已由用户验收；Ubuntu 原生未验证 |
 | 桌面打包（Windows） | ✅ Windows 本机验收通过（T-008，2026-12-02） | PyInstaller 6.22.3 one-file `dist\Harness.exe`；冻结态以 `--backend` 复用同一可执行文件启动后台；静态 Web 资产与 keyring 元数据随包；`PYINSTALLER_RESET_ENVIRONMENT=1` 让后台独立解压；health、根页面、静态资源、bootstrap、重复启动复用与过期恢复已实测；重复启动用 Windows `MessageBoxW` 提示，非 Windows 回退控制台，`--no-browser` 不弹窗；工作台顶栏“停止后台”二次确认后调用 `POST /api/shutdown`（需会话），响应后 uvicorn 优雅退出，UI 显示“Harness 已停止”；`dist\Harness.exe --stop` 已在打包版实测，进程、端口与 `runtime.json` 均清理 | 未签名、无安装器/自动更新/托盘；控制台窗口短暂出现；Anaconda `Library/bin` DLL 白名单需随环境升级复核；弹窗与停止入口已由用户验收；Ubuntu 未验证 |
 | 桌面打包（Ubuntu 26.04） | ⚠️ WSL 构建与无头/UI 冒烟通过；原生未验证 | `packaging/linux/`：one-file `Harness` 与 `harness-workbench` `.deb`（`/opt/harness/Harness`、`/usr/bin/harness` 符号链接、`.desktop`、SVG 图标、README）；Linux 通知经 `zenity --info`，无 zenity 时回退控制台；`build.sh` 仅限 Linux，缺 pip 时自动引导；`verify.sh` 覆盖 health/根页面/静态资源/未认证 401/bootstrap 303/`--stop`/端口释放。WSL 26.04.1 实测通过，`.deb` 解包后的二进制也已实测；产物已复制到 `dist/` 并校验哈希 | 未在原生 Ubuntu 桌面验证；`apt install`/卸载、桌面菜单、系统浏览器、zenity 实际弹窗、Secret Service 凭证库、真实模型调用均未实测；未签名；WSL 结果不能替代原生验收；不得宣称已支持 Ubuntu |
@@ -257,6 +258,10 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
     Ubuntu 26.04 整体验收；但未逐项书面确认安装/卸载、桌面菜单、
     `/usr/bin/harness` 符号链接、zenity 弹窗与 Secret Service，代理也未复跑，
     这些细节仍标“未单独复验”。
+25. **工作区模型尚未实现**：当前项目仍等于 Windows 本机根目录，没有
+    `workspace_id`、目标环境快照、WSL2/SSH target 或远程数据出机授权。TDR-016
+    只记录设计，不能据此宣称三端工作区可用；文件读写、插件/MCP 与桌面操作
+    继续排在 TDR-016 评审之后。
 
 ## 6. 下一步优先级
 
@@ -281,7 +286,13 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
    非常良好”）；产物在 `dist/`。T-014 UI 刷新已实现，待用户视觉复核。T-015A
    只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；
    T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，真实远端 push/PR 仍待
-   用户逐次授权验收。之后回到 T-007 Bifrost stdio MCP 桥接。
+   用户逐次授权验收。
+
+7. 下一步按 WORKBOARD 5.1：先收口 T-015C 与 T-014；T-017 工作记忆与检索先行
+   实现（记录预留 `workspace_id`）；T-016 Workspace v1 评审后实现 Windows/
+   WSL2/SSH 三端边界；随后 T-018 只读文件工具、T-019 执行边界加固、T-020 有限
+   自治。T-007 Bifrost stdio MCP 保持 Deferred，待外部工程可用时由用户插入。
+   TDR-016 已起草，状态 `Proposed`，未实现前不得宣称三端工作区或远程执行可用。
 
 ## 7. 已确认与待用户决策
 
@@ -307,6 +318,12 @@ passed**（10 文件，mypy 23 源文件）。T-013 用户整体验收通过后�
 远端 push 与 PR 创建仍需用户逐次确认，T-015 状态保持 `In Progress`。
 TDR-014 仍为 `Proposed`，T-014 视觉方向尚待用户复核。
 
+2026-12-02 用户批准 **Workspace v1** 立项并拍板四项边界：项目与工作区一对多；
+工作区主配置放 Harness 本机目录、仓库文件可选且密钥永不入仓；SSH 首版使用
+系统 OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016 已起草，
+状态 `Proposed`；工作区代码尚未实现，记忆检索（T-017）先行且需预留
+`workspace_id`。
+
 待用户决策或授权：
 
 1. 正式名称与许可证（开源前必须确定）。
@@ -318,3 +335,5 @@ TDR-014 仍为 `Proposed`，T-014 视觉方向尚待用户复核。
    独立的最小权限写入令牌；Harness 不会直推受保护 `main`、force push、自动
    合并或自我批准。
 6. 构建产物是否进入后续发布、正式名称与许可证（开源前必须确定）。
+7. 评审 `TDR-016` 并决定其 §5 未决项：配置 schema、SSH 私钥/agent 行为、
+   WSL 文件读取实现、远程授权粒度、默认绑定规则与远端 helper。

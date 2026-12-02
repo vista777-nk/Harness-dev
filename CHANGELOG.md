@@ -4,6 +4,21 @@ All notable changes to Harness are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- 新增 [TDR-016 工作区模型与三端执行目标](docs/decisions/TDR-016-workspace-model.md)
+  （`Proposed`，尚无实现）：记录用户 2026-12-02 拍板的四项边界——项目与工作区
+  一对多；工作区主配置放 Harness 本机目录、仓库文件可选且密钥永不入仓；SSH
+  首版使用系统 OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR 同时
+  定义 Windows/WSL2/SSH target 契约、能力矩阵、环境快照、远程授权与阶段验收，
+  并明确工作区、远程执行与文件工具尚未实现。
+- 同步路线与交接文档：`AGENTS.md` 升 **0.4**，加入 TDR-015/016 阅读项与
+  “本地控制面 + 三类执行目标”边界；README 增加工作区方向与 TDR-014/015/016
+  索引；STATUS/WORKBOARD 更新 T-016 Review 状态、T-017 记忆检索先行、
+  T-016B Workspace v1 实现阶段、T-018/T-019/T-020 建议顺序，并新增会话交接快照
+  `docs/HANDOFF-2026-12-02.md`。该文档同步本身没有代码或测试变化；分发包随后
+  按当前源码再次重建并冒烟，见 T-015C 条目与 `WORKBOARD.md` 3.17。
+
 ### Added
 
 - 新增 T-015C Gitea 分支、提交、推送与 PR（实现与本机 UI 冒烟完成，真实远端
@@ -26,15 +41,18 @@ All notable changes to Harness are documented in this file.
   `feature/ui-smoke-1796224633402` 后写入并提交 `notes-ui-smoke.txt` 成功
   （`06e75a1`），无 inline error/warning；推送可用、PR 因未推送禁用；
   1440/390 视口无横向溢出。**冒烟未点击 push 或 PR，未向远端写入。**
-  `AGENTS.md` 基线已按用户批准更新为 **176 / 51**。三份分发包随后按 T-015C
-  源码重建并冒烟：Windows `dist/Harness.exe` **21,616,591 字节** SHA-256
-  `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`；
-  Linux one-file `Harness-linux-x86_64` **23,829,584 字节** SHA-256
-  `f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`；
-  `.deb` **23,489,950 字节** SHA-256
-  `9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`。
-  Windows 与 Linux one-file 均复验新资源、Gitea 401/bootstrap、`--stop`；
-  `.deb` 内二进制哈希与 one-file 一致。详见 `WORKBOARD.md` 3.17。
+  `AGENTS.md` 基线已按用户批准更新为 **176 / 51**。三份分发包按 T-015C 源码
+  重建，并在文档收口后再次重建/冒烟（当前 `dist/`）：Windows `dist/Harness.exe`
+  **21,615,591 字节** SHA-256
+  `8e3dc366c82c0d98d079823101daff89bb6c02b906ddab78c00a9d01843762bf`；
+  Linux one-file `Harness-linux-x86_64` **23,828,152 字节** SHA-256
+  `1ff92c66dbf6e7aafc301ea0f748784ee4a9ff92d4fb31370ff7a30e099db8c0`；
+  `.deb` **23,488,612 字节** SHA-256
+  `1857e95b3664cb6ee22de05853c50a64e3ac90adedb6ab1b2b5495feffeb23f4`。
+  Windows 包新增显式 `/api/health` 断言，且与 Linux 均复验资源、Gitea
+  401/bootstrap 与 `--stop`；`.deb` 内二进制哈希与 one-file 一致。日志见
+  `build/win-package-check-docs-20261202.log`、`build/linux-*-docs-20261202.log`
+  （仓库忽略）。详见 `WORKBOARD.md` 3.17。
 - 新增 T-015B Gitea 克隆与本机工作区（真实 Gitea 验证完成，待用户 UI 验收）：
   用户显式选择绝对目标路径克隆，目标已存在、父目录缺失、根目录、重名项目或
   已登记项目根一律拒绝；成功后登记为 Harness 项目。新增本机工作区摘要/状态/

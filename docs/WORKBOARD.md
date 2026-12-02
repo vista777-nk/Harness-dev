@@ -30,6 +30,7 @@
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
 | T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A/B 与详情超时修复用户已验收；T-015C 分支/提交/推送/PR 已实现并通过真实回环 Gitea 的本机 UI 冒烟，真实远端 push/PR 待用户逐次授权验收；TDR-015 `Accepted`） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；写上下文、功能分支、逐文件提交、受保护分支拒绝、确认后 push 与 PR 创建、审计；`pytest` **176 passed**、`ruff`、`mypy`、前端 **51 passed** 与构建通过；三份分发包已重建并冒烟；真实 Gitea 克隆/读取/本机提交由用户与代理验收 | 见第 3.14–3.17 节 |
+| T-016 | P1 | Workspace v1：项目/工作区一对多与 Windows/WSL2/SSH 三端目标边界 | workspace | Qoder | Review（2026-12-02 用户批准立项并拍板 4 项边界；TDR-016 已起草，待评审） | 只评审设计，不实现；确认项目-工作区关系、配置/密钥边界、SSH OpenSSH+SFTP、远程逐次授权与审计 | `docs/decisions/TDR-016-workspace-model.md` |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -879,25 +880,48 @@
   `code-workspace-write-390.png`、`code-workspace-forms-1440.png`（仓库忽略）。
   **未点击 push 或创建 PR**，未向远端写入；临时 backend 已用
   `harness-launcher.exe --stop` 优雅停止并清理 `runtime.json`。
-- 分发包（2026-12-02，按 T-015C 源码）：`dist/Harness.exe` **21,616,591 字节**
-  SHA-256 `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`；
-  `Harness-linux-x86_64` **23,829,584 字节** SHA-256
-  `f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`；
-  `.deb` **23,489,950 字节** SHA-256
-  `9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`。
-  Windows 包以临时 home `build/package-verify-win-t015c-1796224822`、端口 4278
-  复验 health/根页面 200、`index-vNhdSs0u.js`/`index-kNO_3O6R.css` 均 200、JS 含
+- 分发包（2026-12-02，文档收口后按当前 T-015C 源码再次重建）：Windows 用
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+  "packaging/windows/build.ps1"` 重建；Linux 在 WSL 源目录
+  `/home/chisato/harness-build-src` 执行 `bash packaging/linux/build.sh`。
+  `dist/Harness.exe` **21,615,591 字节** SHA-256
+  `8e3dc366c82c0d98d079823101daff89bb6c02b906ddab78c00a9d01843762bf`；
+  `Harness-linux-x86_64` **23,828,152 字节** SHA-256
+  `1ff92c66dbf6e7aafc301ea0f748784ee4a9ff92d4fb31370ff7a30e099db8c0`；
+  `.deb` **23,488,612 字节** SHA-256
+  `1857e95b3664cb6ee22de05853c50a64e3ac90adedb6ab1b2b5495feffeb23f4`。
+  Windows 包以临时 home `build/package-verify-win-docs-1796226755`、端口 4278
+  显式复验 `/api/health` 200/`status=ok`/端口一致、根页面 200，
+  `index-vNhdSs0u.js`/`index-kNO_3O6R.css` 均 200、JS 含
   `write-context`/`pull-requests`、未认证 Gitea 401、bootstrap 后
-  `configured=false`，`--stop` 清理 runtime 与端口。Linux one-file
-  `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303
-  port=54693`；另测同一资源与 JS 标记、Gitea 401/`configured=false`，停止后
-  runtime 删除；`.deb` 解包二进制哈希与 one-file 一致。两份 Linux 产物已复制到
-  Windows `dist/`，哈希一致。
+  `configured=false`，`--stop` 清理 runtime 与端口；日志
+  `build/win-package-check-docs-20261202.log`。Linux one-file `verify.sh` 输出
+  `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=40577`；
+  另测同一资源与 JS 标记、Gitea 401/`configured=false`（端口 35943），停止后
+  runtime 删除；`.deb` 解包二进制哈希与 one-file 一致，解包二进制复验
+  `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=44523`
+  并停止释放。两份 Linux 产物与 `dist/Harness` 已复制/更新到 Windows `dist/`，
+  哈希一致；日志 `build/linux-build-docs-20261202.log`、
+  `linux-verify-docs-20261202.log`、`linux-package-check-docs-20261202.log`、
+  `linux-deb-check-docs-20261202.log`。
 - 未验证：真实远端 push 与 PR 创建（需用户逐次确认和一次性功能分支）；受保护
   分支远端拒绝、Gitea PR 字段/审批规则；原生 Ubuntu 包内写操作；写入令牌 scope
   最小化与轮换；T-015C 新包未在原生 Ubuntu 桌面复验。
 - 状态：`In Progress`；TDR-015 `Accepted`，但真实远端写未验收前不宣称端到端
   完成。测试基线已按用户批准更新为 **176 / 51**。
+
+### 3.18 T-016 Workspace v1 设计（2026-12-02，TDR 已起草待评审）
+
+- 范围：只写设计，不实现工作区、远程执行或文件工具；不改运行代码。
+- 用户已拍板：项目与工作区一对多；工作区主配置放 Harness 本机目录、仓库文件
+  可选且密钥永不入仓；SSH 首版使用系统 OpenSSH + SFTP；远程工作区按数据出机
+  逐次授权并审计。
+- 设计记录：`docs/decisions/TDR-016-workspace-model.md`，状态 `Proposed`；
+  包含 Project/Workspace/Run 关系、三类 target、能力矩阵、环境快照、WSL2/
+  SSH 边界、远程授权、UI 与分阶段验收。
+- 未实现/未验证：Windows 本机以外的工作区、远程 SSH、WSL2 执行、文件工具、
+  UI、授权与审计事件；§5 未决项待用户评审。不得据此宣称三端工作区可用。
+- 状态：`Review`；评审通过后 TDR 转 `Accepted`，实现排期见 5.1。
 
 ## 4. 已确认与待用户决策
 
@@ -915,13 +939,20 @@ T-006 已由用户验收关闭（记录提交 `8a8a711`）。T-010 本机动作�
 Done 状态与基线更新已提交为 `982ced8`。
 `AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 **137 passed**
 （前端 28 passed，mypy 21 源文件）；T-013 新增 Linux 通知测试后当前实际
-**142 passed**，已随 T-013 用户验收成为新基线。
+**142 passed**，已随 T-013 用户验收成为新基线。T-015C 完成后基线再次按用户
+批准更新为 **176 / 51**（mypy 23 源文件）。
 2026-12-02 用户确定后续顺序：先 T-008 Windows 启动器打包，再 Ubuntu 验证，
 最后 T-007 Bifrost stdio MCP。T-008 已由用户验收通过（`281a003`）；TDR-008
 转 `Accepted`。用户指示进入 **Ubuntu 26.04 分发构建**（本机双系统），T-013
 已由用户整体验收（反馈“Ubuntu测试非常良好”），TDR-013 转 `Accepted`。
 验收后用户指示调整 UI，并提供了 DSH Web UI 源码参考包；T-014 已实现，
 等待用户视觉与交互复核。
+
+2026-12-02 用户拍板 **Workspace v1** 四项边界：项目与工作区为一对多；工作区
+主配置放 Harness 本机目录、仓库文件可选且密钥永不入仓；SSH 首版使用系统
+OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
+（`docs/decisions/TDR-016-workspace-model.md`）已起草，状态 `Proposed`，等待
+用户评审后转 `Accepted`；工作区代码尚未实现。
 
 待用户决定或授权的还有：
 
@@ -934,8 +965,6 @@ Done 状态与基线更新已提交为 `982ced8`。
    独立的最小权限写入令牌；Harness 不会直推受保护 `main`、force push、自动
    合并或自我批准。
 6. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
-7. `AGENTS.md` §6 测试基线已按用户批准从 **142 / 28** 更新为当前实际
-   **176 / 51**（mypy 23 源文件）。
 
 ## 5. 下一步建议
 
@@ -952,7 +981,7 @@ Done 状态与基线更新已提交为 `982ced8`。
 - T-011 明确不做自动继续或自动执行；未来若需要，必须新立 TDR 定义权限、审计与
   停止条件。
 
-### 5.1 2026-12-02 重新论证（提案，待用户选择）
+### 5.1 2026-12-02 重新论证（已拍板边界与建议顺序）
 
 依据 `STATUS.md` 当前能力与 T-015C 进展，剩余工作不再简单沿用“T-015C 后立即
 T-007”的旧顺序，理由如下：
@@ -961,33 +990,47 @@ T-007”的旧顺序，理由如下：
    和验证结果，并从合适的位置继续”。当前 run、事件、产物、检查点与模型元数据
    已可追溯，但没有跨 run 检索、项目时间线或可复用的续跑摘要；这是最大能力
    缺口，且不依赖 Bifrost 或新模型。
-2. 当前模型只能通过 `run_command` 提议命令；文件读取/写入没有一等工具，审批
+2. 当前项目模型同时承担研究容器、本机路径与执行位置；文件读写、插件/MCP、
+   远程执行都会继续把 Windows 本机写死。工作区模型必须先于这些能力扩展，
+   否则后续需要迁移 run、记忆与审批记录。
+3. 当前模型只能通过 `run_command` 提议命令；文件读取/写入没有一等工具，审批
    粒度与审计不足。应先做只读文件工具，再考虑带“不覆盖、diff 预览、逐次确认”
    的写入工具。
-3. 当前没有沙箱；超时/取消只终止直接子进程。在自动继续或增加工具前，至少应补
+4. 当前没有沙箱；超时/取消只终止直接子进程。在自动继续或增加工具前，至少应补
    进程树终止、资源/输出边界与失败位置记录；完整网络隔离需另立 TDR，不能把
    “有审批”误称为“已隔离”。
-4. Bifrost stdio MCP 是特定适配器，依赖外部工程与配置；它不阻塞主线，继续
+5. Bifrost stdio MCP 是特定适配器，依赖外部工程与配置；它不阻塞主线，继续
    Deferred。
-5. 正式名称、许可证、签名安装器与更新通道属于发布决策，适合功能稳定后由用户
+6. 正式名称、许可证、签名安装器与更新通道属于发布决策，适合功能稳定后由用户
    单独拍板，不应挤占当前核心能力。
 
-建议顺序（未获批准前不登记为正式任务）：
+2026-12-02 已拍板：项目与工作区一对多；工作区主配置放 Harness 本机目录、
+仓库文件可选且密钥永不入仓；SSH 首版使用系统 OpenSSH + SFTP；远程工作区按
+数据出机逐次授权并审计。详见
+[TDR-016](decisions/TDR-016-workspace-model.md)。
+
+建议顺序：
 
 | 顺序 | 候选 | 价值 | 主要风险 / 依赖 |
 |---|---|---|---|
-| P0 | 收口 T-015C 真实 push/PR；T-014 视觉复核；三份包重建 | 关闭当前未验收循环 | 远端写必须用户逐次确认；一次性功能分支 |
-| P1 | T-016 工作记忆与检索 v1：SQLite FTS5 索引 run 标题/事件摘要/产物名、项目时间线、确定性“续跑摘要”；可选模型摘要必须走出机策略与显式操作 | 直接服务“找到昨天并继续” | 先只索引元数据；内容检索、向量化与保留策略需用户决定 |
-| P2 | T-017 文件工具 v0：先 `list`/`read`（根目录限制、大小上限、显式审批），再评估 `write`（默认新修订、不覆盖、diff 预览、逐次确认） | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-018 顺序配合 |
-| P3 | T-018 执行硬化：Windows Job Object / POSIX 进程组终止进程树，资源与输出边界，明确标注“非沙箱” | 降低失控进程与残留风险 | Windows 实现与测试成本；网络隔离另立 TDR |
-| P4 | T-019 有限自治（可选）：只读步骤自动继续、按项目授权、预算与停止条件 | 减少重复点击 | 必须在 T-018 后；新 TDR 定义权限/审计/停止 |
+| P0 | 收口 T-015C 真实 push/PR；T-014 视觉复核；确认三份已重建分发包 | 关闭当前未验收循环 | 远端写必须用户逐次确认；一次性功能分支 |
+| P0.5 | T-016A 评审 TDR-016；冻结工作区 schema、错误码与审计字段 | 避免记忆/执行返工 | 只设计，不实现；用户评审 |
+| P1 | T-017 工作记忆与检索 v1：SQLite FTS5 索引 run 标题/事件摘要/产物名、项目时间线、确定性“续跑摘要”；可选模型摘要必须走出机策略与显式操作 | 直接服务“找到昨天并继续” | 先只索引元数据；内容检索、向量化与保留策略需用户决定；记录预留 `workspace_id` |
+| P1.5 | T-016B Workspace v1：登记/探测/状态/UI，本地与 WSL2 先跑通；SSH 只读；现有 `run_command` 改走 target 抽象 | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
+| P2 | T-018 文件工具 v0：先 `list`/`read`（根目录限制、大小上限、显式审批），再评估 `write`（默认新修订、不覆盖、diff 预览、逐次确认） | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
+| P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组终止进程树，资源与输出边界，明确标注“非沙箱” | 降低失控进程与残留风险 | Windows 实现与测试成本；网络隔离另立 TDR |
+| P4 | T-020 有限自治（可选）：只读步骤自动继续、按项目授权、预算与停止条件 | 减少重复点击 | 必须在 T-019 后；新 TDR 定义权限/审计/停止 |
 | P5 | T-007 Bifrost stdio MCP 桥接 | 接入既有 Bifrost 能力 | 依赖外部工程；优先级由用户决定 |
 | 并行 | 发布准备：名称、许可证、签名安装器、更新通道、原生 Ubuntu 安装/卸载复验 | 可分发 | 需用户决策；不阻塞 P1–P3 |
 
 待用户决定：
 
-1. T-016 只检索元数据，还是允许检索项目文件内容？是否接受本地 FTS5（无向量、
+1. T-017 只检索元数据，还是允许检索项目文件内容？是否接受本地 FTS5（无向量、
    无云嵌入）作为 v1？
-2. T-017 是否允许模型写入文件；若允许，审批粒度是“每个文件”还是“每个 diff”？
-3. T-018 是否投入做进程树/资源边界，还是继续明确标注“非沙箱、当前用户权限”？
-4. 正式名称、许可证与发布时机；是否在 P1–P3 完成前保持 `0.0.1` 与未签名产物。
+2. T-018 是否允许模型写入文件；若允许，审批粒度是“每个文件”还是“每个 diff”？
+3. T-019 是否投入做进程树/资源边界，还是继续明确标注“非沙箱、当前用户权限”？
+4. TDR-016 §5 的未决项：配置 schema、SSH 私钥/agent 行为、WSL 文件读取实现、
+   远程授权粒度、默认绑定规则、是否提供远端 helper。
+5. 正式名称、许可证与发布时机；是否在 P1–P3 完成前保持 `0.0.1` 与未签名产物。
+
+交接快照：`docs/HANDOFF-2026-12-02.md`（当前会话结束时更新；不是能力事实源）。

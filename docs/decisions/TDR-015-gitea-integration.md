@@ -184,6 +184,8 @@
 
 - T-015A/T-015B 验收：用户 2026-12-02 确认 T-015B 与详情超时修复通过，并批准
   进入 T-015C。TDR-015 转 `Accepted`；T-015C 的真实远端写入仍需逐次确认。
+- 提交：T-015C 实现、分发包重建与测试基线更新已由用户 2026-12-02 手工提交为
+  `c1dd6b8`；真实远端 push/PR 仍未执行。
 - 后端扩展 `src/harness/gitea.py`：新增仓库概要、分支列表/单分支、创建 PR
   的最小写接口；仅 `POST /api/v1/repos/{owner}/{repo}/pulls`，不实现合并、
   批准或删除分支。409/422 映射为 `gitea_request_rejected`，401/403/404 保持
@@ -219,11 +221,12 @@
   （`06e75a1`），无 inline error/warning；推送按钮可用、PR 因未推送而禁用；
   1440/390 视口无横向溢出。**未点击 push 或创建 PR**，未向远端写入。截图
   `build/ui-smoke-t015c/shots/`（仓库忽略）。
-- 分发包（2026-12-02）：按 T-015C 源码重建 Windows `dist/Harness.exe`
-  （21,616,591 字节，SHA-256 `a285e8cd…`）、Linux one-file
-  `Harness-linux-x86_64`（23,829,584 字节，SHA-256 `f9300b5f…`）与 `.deb`
-  （23,489,950 字节，SHA-256 `9155002b…`）；one-file 与 `.deb` 内二进制哈希一致。
-  Windows 与 Linux one-file 均复验新静态资源、Gitea 401/bootstrap 与 `--stop`。
+- 分发包（2026-12-02，文档收口后按当前 T-015C 源码再次重建）：Windows
+  `dist/Harness.exe`（21,615,591 字节，SHA-256 `8e3dc366…`）、Linux one-file
+  `Harness-linux-x86_64`（23,828,152 字节，SHA-256 `1ff92c66…`）与 `.deb`
+  （23,488,612 字节，SHA-256 `1857e95b…`）；one-file 与 `.deb` 内二进制哈希一致。
+  Windows 与 Linux one-file 均复验新静态资源、显式 `/api/health`（Windows）、
+  Gitea 401/bootstrap 与 `--stop`；未在原生 Ubuntu 桌面复验。
 - 未验证：真实远端 push 与 PR 创建（需用户逐次确认并使用一次性功能分支）；
   受保护分支拒绝的真实远端行为；Gitea 端 PR 字段与审批规则；原生 Ubuntu 包内
   写操作；T-015C 新包未在原生 Ubuntu 桌面复验。

@@ -4,13 +4,15 @@
 
 目标：隔天换一个模型，仍能找到昨天用的工程、数据、参数、工具版本和验证结果，
 并从合适的位置继续。Windows 11 与 Ubuntu 26.04 均由用户完成整体验收；Ubuntu
-的逐项安装细节尚待补充。后台只监听回环地址。未来目标包括 Windows 桌面应用与
-Ubuntu 的持续维护。
+的逐项安装细节尚待补充。后台只监听回环地址。未来目标包括 Windows 桌面应用、
+Ubuntu 持续维护，以及 Windows 本机 / WSL2 / 远程 SSH 三类工作区；工作区方向
+见 TDR-016，目前只是设计，尚未实现。
 
 当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器 +
 Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）+
 Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015B 用户已验收）+
-分支/提交/推送/PR（T-015C 实现完成，本机 UI 冒烟通过，真实远端写待逐次授权）**。
+分支/提交/推送/PR（T-015C 实现完成，本机 UI 冒烟通过，真实远端写待逐次授权）+
+Workspace v1 设计（TDR-016 已起草，待评审；尚未实现）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -24,8 +26,9 @@ Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015
 Ubuntu 26.04 分发构建：WSL 26.04.1 产出 one-file `Harness` 与
 `harness-workbench` `.deb`，无头验收、UI 停止与 `.deb` 解包运行均通过；用户
 2026-12-02 在本机双系统 Ubuntu 测试后反馈“Ubuntu测试非常良好”，整体验收通过。
-尚未实现自动继续、自动执行、文件读写工具、分层记忆、沙箱/网络隔离、安装器、
-签名与自动更新；用户未逐项书面确认 Ubuntu 安装/Secret Service 细节。
+尚未实现自动继续、自动执行、文件读写工具、分层记忆、三端工作区/远程执行、
+沙箱/网络隔离、安装器、签名与自动更新；用户未逐项书面确认 Ubuntu 安装/
+Secret Service 细节。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
@@ -92,6 +95,23 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   控制台。产物在 `dist/`。用户 2026-12-02 反馈原生测试通过；安装/卸载与
   Secret Service 细节未逐项书面确认。
 
+## 工作区方向（未实现）
+
+2026-12-02 用户拍板 Workspace v1 边界，设计见
+[TDR-016](docs/decisions/TDR-016-workspace-model.md)：
+
+- 项目与研究结果、run、策略、记忆绑定；工作区代表执行位置；**项目与工作区
+  一对多**，每个 run 记录 `workspace_id` 和启动时的环境快照。
+- 目标覆盖 Windows 本机、WSL2 与远程 SSH；后台仍是本地回环控制面，远程只
+  主动出站，不开放入站服务，也不部署远端后台。
+- 工作区主配置放 Harness 本机目录，仓库内 `.harness/workspace.toml` 可选；
+  密钥永不入仓，只存 OS 凭证库或 ssh-agent。
+- SSH 首版用系统 OpenSSH + SFTP，严格主机密钥校验；远程工作区按数据出机
+  逐次授权并审计，不复用云模型策略。
+- 实施顺序：T-017 记忆检索先行（记录预留工作区维度），T-016 Workspace v1
+  评审后实现本机/WSL2/SSH 边界，再扩展只读文件、执行与写入；工作区、远程
+  执行与文件工具目前均未实现。
+
 ## 快速开始
 
 前置：Python 3.11+（本机用 Anaconda base 3.13.18）。运行产品不需要 Node；
@@ -152,12 +172,16 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
-2026-12-02 已按 T-015C 源码重建当前 `dist\Harness.exe`（21,616,591 字节，
-SHA-256 `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`）。
+2026-12-02 文档收口后已按当前 T-015C 源码再次重建 `dist\Harness.exe`
+（21,615,591 字节，SHA-256
+`8e3dc366c82c0d98d079823101daff89bb6c02b906ddab78c00a9d01843762bf`）。
 包内引用 `index-vNhdSs0u.js` / `index-kNO_3O6R.css`，包含「Gitea」标签、全宽
-「代码工作区」、分支/提交/推送/PR 表单与 Gitea 详情超时修复；未保存 Gitea 令牌时
-状态接口返回 200/`configured=false`，未认证 `/api/gitea/status` 返回 401。
-`--stop` 在本次包上复验通过，运行文件和端口均已清理。
+「代码工作区」、分支/提交/推送/PR 表单与 Gitea 详情超时修复；显式请求
+`/api/health` 返回 200/`status=ok`，未保存 Gitea 令牌时状态接口返回
+200/`configured=false`，未认证 `/api/gitea/status` 返回 401。`--stop` 在本次包上
+复验通过，运行文件和端口均已清理；冒烟 home 与日志为
+`build/package-verify-win-docs-1796226755`、`build/win-package-check-docs-20261202.log`
+（仓库忽略）。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
 
@@ -191,17 +215,20 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64`（23,829,584 字节，SHA-256
-`f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`）与
-`harness-workbench_0.0.1_amd64.deb`（23,489,950 字节，SHA-256
-`9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`），
-均为 2026-12-02 按 T-015C 源码重建，包含 Gitea 面板、全宽代码工作区、分支/提交/
-推送/PR 表单与详情超时修复，构建产物被 Git 忽略。`.deb` 内
-`/opt/harness/Harness` 与 one-file 哈希一致，one-file 已通过
+`Harness-linux-x86_64`（23,828,152 字节，SHA-256
+`1ff92c66dbf6e7aafc301ea0f748784ee4a9ff92d4fb31370ff7a30e099db8c0`）与
+`harness-workbench_0.0.1_amd64.deb`（23,488,612 字节，SHA-256
+`1857e95b3664cb6ee22de05853c50a64e3ac90adedb6ab1b2b5495feffeb23f4`），
+均为 2026-12-02 文档收口后再次按当前 T-015C 源码重建，包含 Gitea 面板、全宽
+代码工作区、分支/提交/推送/PR 表单与详情超时修复，构建产物被 Git 忽略。
+`.deb` 内 `/opt/harness/Harness` 与 one-file 哈希一致，one-file 已通过
 health/静态资源/bootstrap/停止冒烟及 Gitea UI/API 检查：根页面引用
 `index-vNhdSs0u.js` / `index-kNO_3O6R.css`，JS 含 `write-context` 与
 `pull-requests`，未认证 `/api/gitea/status` 返回 401，bootstrap 后返回
-200/`configured=false`。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收
+200/`configured=false`；`dist/Harness` 与 one-file 哈希一致。证据日志为
+`build/linux-build-docs-20261202.log`、`build/linux-verify-docs-20261202.log`、
+`build/linux-package-check-docs-20261202.log`、
+`build/linux-deb-check-docs-20261202.log`（仓库忽略）。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收
 通过，但未逐项书面提供桌面菜单、系统浏览器、zenity、Secret Service、
 `apt install`/卸载与真实模型调用的结果；这些细节仍标“未单独复验”。
 
@@ -322,8 +349,9 @@ mypy strict 无问题（23 个源文件）；构建 49 modules（JS 310.05 kB / 
 3.12–3.17。T-014 视觉与交互、T-015C 代码工作区尚待用户复核；`AGENTS.md`
 基线已按用户批准更新为 176 / 51。T-015C 真实远端 push/PR 尚未执行，需用户
 逐次授权并在一次性功能分支上验收。
-Windows/Linux 三份分发包已于 2026-12-02 按 T-015C 源码重建，
-包含 Gitea 面板、代码工作区写操作并通过包内冒烟；仍未在原生 Ubuntu 桌面逐项复验。
+Windows/Linux 三份分发包已于 2026-12-02 文档收口后按当前 T-015C 源码再次重建，
+包含 Gitea 面板、代码工作区写操作并通过包内冒烟；Windows 包显式复验
+`/api/health`；仍未在原生 Ubuntu 桌面逐项复验。
 
 ## 架构
 
@@ -356,6 +384,9 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-010 本机动作运行时 v0](docs/decisions/TDR-010-local-action-runtime.md)
 - [TDR-011 Agent 循环 v0](docs/decisions/TDR-011-agent-loop.md)
 - [TDR-013 Ubuntu 26.04 分发打包](docs/decisions/TDR-013-ubuntu-packaging.md)
+- [TDR-014 三栏工作台 UI](docs/decisions/TDR-014-workbench-ui.md)
+- [TDR-015 实验室 Gitea 集成](docs/decisions/TDR-015-gitea-integration.md)
+- [TDR-016 工作区模型与三端执行目标](docs/decisions/TDR-016-workspace-model.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录
