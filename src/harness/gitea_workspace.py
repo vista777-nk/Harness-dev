@@ -1,19 +1,24 @@
 """Local Git workspaces backed by the loopback-only Gitea instance.
 
-This module is the T-015B layer: explicit clone destinations, project
-registration, workspace status, diff, fetch, and fast-forward-only pull. It
-never manages the SSH tunnel, never stores a token in Git configuration, and
-never accepts a token or remote URL from the browser.
+This module implements the local Git side of T-015B/C: explicit clone
+destinations, project registration, workspace status, diff, fetch,
+fast-forward-only pull, feature-branch creation, commits, push, and the local
+side of pull-request preparation. It never manages the SSH tunnel, never
+stores a token in Git configuration, and never accepts a token or remote URL
+from the browser.
 
 Network Git commands receive the token only through a child-process
 ``http.extraHeader`` configuration. System and global Git configuration are
-disabled, local URL rewrites/includes are rejected before a token is injected,
-hooks are disabled for the invocation, redirects are disabled, and proxy
-variables are removed. The token is sanitized from every captured output.
-Write operations (branch, commit, push, pull request) remain T-015C.
+disabled for network commands, local URL rewrites/includes are rejected before
+a token is injected, hooks are disabled for the invocation, redirects are
+disabled, and proxy variables are removed. The token is sanitized from every
+captured output. The commit identity is read from the user's normal Git
+configuration but is never written or changed by Harness.
 
 Only the fixed loopback Gitea URL is recognized as a remote. Other remotes are
 ignored as non-Gitea projects rather than exposing their URLs over HTTP.
+Branch protection is checked through the Gitea API before commit, push, and PR
+creation; push and PR creation are separately confirmed and audited.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import BaseModel, Field
 
+from .audit import AuditLog
 from .credentials import CredentialError, CredentialStore
 from .gitea import (
     DEFAULT_PROFILE,
@@ -37,6 +43,8 @@ from .gitea import (
     GiteaError,
     GiteaNotConfiguredError,
     GiteaNotFoundError,
+    GiteaPullRequest,
+    GiteaService,
     GiteaUnreachableError,
 )
 from .models import ActionTool, Project, ProjectCreate
@@ -47,6 +55,10 @@ _MAX_CHANGE_COUNT = 2_000
 _MAX_DIFFSTAT = 20_000
 _MAX_DIFF = 65_536
 _MAX_OUTPUT = 4_000
+_MAX_BRANCH_NAME = 200
+_MAX_COMMIT_MESSAGE = 2_000
+_MAX_PULL_TITLE = 255
+_MAX_PULL_BODY = 10_000
 _GITEA_HOST = "127.0.0.1"
 _GITEA_PORT = 13000
 _CHANGE_CODES = frozenset({"1", "2", "u", "?", "!", "U"})
@@ -129,6 +141,79 @@ class GitWorkspaceOperation(BaseModel):
     output: str = ""
     output_truncated: bool = False
     workspace: GitWorkspaceStatus
+
+
+class GitWriteContext(BaseModel):
+    project_id: str
+    full_name: str
+    current_branch: str = ""
+    default_branch: str = ""
+    branch_protected: bool = False
+    branch_on_remote: bool = False
+    local_branches: list[str] = Field(default_factory=list)
+    remote_branches: list[str] = Field(default_factory=list)
+    protected_branches: list[str] = Field(default_factory=list)
+    identity_name: str = ""
+    identity_email: str = ""
+    identity_detail: str = ""
+    ahead: int = 0
+    behind: int = 0
+
+
+class GitBranchCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=_MAX_BRANCH_NAME)
+    base: str = Field(min_length=1, max_length=_MAX_BRANCH_NAME)
+
+
+class GitBranchCreateResult(BaseModel):
+    ok: bool = True
+    message: str
+    branch: str
+    base: str
+    output: str = ""
+    output_truncated: bool = False
+    workspace: GitWorkspaceStatus
+
+
+class GitCommitInput(BaseModel):
+    message: str = Field(min_length=1, max_length=_MAX_COMMIT_MESSAGE)
+    paths: list[str] = Field(min_length=1, max_length=_MAX_CHANGES)
+
+
+class GitCommitResult(BaseModel):
+    ok: bool = True
+    message: str
+    commit: str = ""
+    author: str = ""
+    output: str = ""
+    output_truncated: bool = False
+    workspace: GitWorkspaceStatus
+
+
+class GitPushInput(BaseModel):
+    confirm: bool = False
+
+
+class GitPushResult(BaseModel):
+    ok: bool = True
+    message: str
+    branch: str
+    output: str = ""
+    output_truncated: bool = False
+    workspace: GitWorkspaceStatus
+
+
+class GitPullRequestInput(BaseModel):
+    title: str = Field(min_length=1, max_length=_MAX_PULL_TITLE)
+    body: str = Field(default="", max_length=_MAX_PULL_BODY)
+    base: str = Field(min_length=1, max_length=_MAX_BRANCH_NAME)
+    confirm: bool = False
+
+
+class GitPullRequestResult(BaseModel):
+    ok: bool = True
+    message: str
+    pull: GiteaPullRequest
 
 
 GitRunner = Callable[
@@ -242,16 +327,20 @@ class GitWorkspaceService:
         self,
         projects: ProjectRegistry,
         credentials: CredentialStore,
+        gitea: GiteaService,
         *,
         provider: str = DEFAULT_PROVIDER,
         profile: str = DEFAULT_PROFILE,
         runner: GitRunner | None = None,
+        audit: AuditLog | None = None,
     ) -> None:
         self.projects = projects
         self.credentials = credentials
+        self.gitea = gitea
         self.provider = provider
         self.profile = profile
         self.runner = runner or _default_runner
+        self.audit = audit or credentials.audit
         self.git = shutil.which("git") or "git"
         self._network_lock = threading.Lock()
 
@@ -269,7 +358,7 @@ class GitWorkspaceService:
         except CredentialError as exc:
             raise GiteaNotConfiguredError() from exc
 
-    def _env(self, token: str | None) -> dict[str, str]:
+    def _env(self, token: str | None, *, isolated_config: bool = True) -> dict[str, str]:
         env: dict[str, str] = {}
         for key, value in os.environ.items():
             upper = key.upper()
@@ -292,6 +381,10 @@ class GitWorkspaceService:
                 "GIT_CONFIG_GLOBAL",
                 "GIT_CONFIG_SYSTEM",
                 "GIT_CONFIG_NOSYSTEM",
+                "GIT_AUTHOR_NAME",
+                "GIT_AUTHOR_EMAIL",
+                "GIT_COMMITTER_NAME",
+                "GIT_COMMITTER_EMAIL",
                 "GIT_TERMINAL_PROMPT",
                 "GCM_INTERACTIVE",
                 "GIT_PAGER",
@@ -307,8 +400,9 @@ class GitWorkspaceService:
 
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GCM_INTERACTIVE"] = "never"
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
-        env["GIT_CONFIG_GLOBAL"] = str(self._empty_config)
+        if isolated_config:
+            env["GIT_CONFIG_NOSYSTEM"] = "1"
+            env["GIT_CONFIG_GLOBAL"] = str(self._empty_config)
         env["GIT_PAGER"] = "cat"
         env["PAGER"] = "cat"
         if token is not None:
@@ -329,6 +423,8 @@ class GitWorkspaceService:
         cwd: Path,
         token: str | None = None,
         timeout: float = 20.0,
+        isolated_config: bool = True,
+        extra_env: dict[str, str] | None = None,
     ) -> _GitOutput:
         argv = [
             self.git,
@@ -344,8 +440,11 @@ class GitWorkspaceService:
             "http.proxy=",
             *args,
         ]
+        env = self._env(token, isolated_config=isolated_config)
+        if extra_env:
+            env.update(extra_env)
         try:
-            completed = self.runner(argv, cwd, self._env(token), timeout)
+            completed = self.runner(argv, cwd, env, timeout)
         except FileNotFoundError as exc:
             raise GitWorkspaceError(
                 "找不到 git 可执行文件。请先安装 Git，并确保它在本机 PATH 中。",
@@ -403,6 +502,22 @@ class GitWorkspaceService:
             return GiteaUnreachableError()
         if "repository not found" in lower:
             return GiteaNotFoundError()
+        if any(
+            marker in lower
+            for marker in (
+                "protected branch",
+                "pre-receive hook declined",
+                "non-fast-forward",
+                "fetch first",
+                "rejected",
+            )
+        ):
+            return GitWorkspaceError(
+                "远端拒绝了推送：分支受保护、历史非快进或权限不足。"
+                "Harness 不会自动 force push 或改写历史。",
+                http_status=409,
+                error_type="git_push_rejected",
+            )
         detail, _ = _tail(text, 800)
         if not detail:
             detail = f"退出码 {output.returncode}"
@@ -428,6 +543,117 @@ class GitWorkspaceService:
     def _optional(self, args: list[str], *, cwd: Path, timeout: float = 5.0) -> str:
         output = self._run(args, cwd=cwd, timeout=timeout)
         return output.stdout if output.returncode == 0 else ""
+
+    def _audit(self, action: str, *, failure_message: str, **fields: object) -> None:
+        try:
+            self.audit.append(action, **fields)
+        except (OSError, TypeError, ValueError) as exc:
+            raise GitWorkspaceError(
+                failure_message,
+                http_status=500,
+                error_type="git_audit_failed",
+            ) from exc
+
+    def _identity(self, root: Path) -> tuple[str, str, str]:
+        values: list[str] = []
+        for key in ("user.name", "user.email"):
+            output = self._run(
+                ["config", "--get", key],
+                cwd=root,
+                timeout=5,
+                isolated_config=False,
+            )
+            value = output.stdout.strip() if output.returncode == 0 else ""
+            if not value or any(ord(char) < 32 or ord(char) == 127 for char in value):
+                values.append("")
+            else:
+                values.append(value[:200])
+        name, email = values
+        if name and email:
+            return name, email, ""
+        return (
+            name,
+            email,
+            "请先在本机 Git 配置中设置 user.name 与 user.email；"
+            "Harness 不会修改全局身份。",
+        )
+
+    def _local_branches(self, root: Path) -> list[str]:
+        text = self._checked(
+            ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+            cwd=root,
+            timeout=10,
+        )
+        return sorted({line.strip() for line in text.splitlines() if line.strip()})
+
+    def _validate_local_branch(self, root: Path, value: str, label: str) -> str:
+        value = value.strip()
+        if (
+            not value
+            or len(value) > _MAX_BRANCH_NAME
+            or any(ord(char) < 33 or ord(char) == 127 for char in value)
+        ):
+            raise GitWorkspaceError(
+                f"非法的{label}。",
+                http_status=400,
+                error_type="git_invalid_branch",
+            )
+        output = self._run(
+            ["check-ref-format", "--branch", value],
+            cwd=root,
+            timeout=5,
+        )
+        if output.returncode != 0:
+            raise GitWorkspaceError(
+                f"非法的{label}：{value}",
+                http_status=400,
+                error_type="git_invalid_branch",
+            )
+        return value
+
+    def _assert_writable_branch(self, ref: RemoteRef, branch: str) -> None:
+        if not branch or branch in {"(detached)", "(initial)"}:
+            raise GitWorkspaceError(
+                "当前没有可写的本地分支；请先创建或切换分支。",
+                http_status=409,
+                error_type="git_no_branch",
+            )
+        repo = self.gitea.repo_info(ref.owner, ref.repo)
+        if repo.default_branch and branch == repo.default_branch:
+            raise GitWorkspaceError(
+                f"禁止直接在默认分支 {branch} 提交或推送。请先创建一次性功能分支。",
+                http_status=409,
+                error_type="git_protected_branch",
+            )
+        try:
+            remote = self.gitea.get_branch(ref.owner, ref.repo, branch)
+        except GiteaNotFoundError:
+            return
+        if remote.protected:
+            raise GitWorkspaceError(
+                f"分支 {branch} 受 Gitea 保护，禁止提交或推送。请使用一次性功能分支。",
+                http_status=409,
+                error_type="git_protected_branch",
+            )
+
+    @staticmethod
+    def _clean_message(value: str, label: str, maximum: int) -> str:
+        value = value.strip()
+        if not value or len(value) > maximum:
+            raise GitWorkspaceError(
+                f"{label}必须在 1 到 {maximum} 个字符之间。",
+                http_status=400,
+                error_type="git_invalid_text",
+            )
+        if any(
+            ord(char) < 32 and char not in {"\n", "\t"} for char in value
+        ):
+            raise GitWorkspaceError(
+                f"{label}不能包含控制字符。",
+                http_status=400,
+                error_type="git_invalid_text",
+            )
+        return value
 
     def _project(self, project_id: str) -> Project:
         project = self.projects.get(project_id)
@@ -832,6 +1058,411 @@ class GitWorkspaceService:
             full_name=ref.full_name,
             diff=diff,
             truncated=truncated,
+        )
+
+    def write_context(self, project_id: str) -> GitWriteContext:
+        project = self._project(project_id)
+        ref = self._workspace_ref(project)
+        root = Path(project.root)
+        state = self._read_state(root)
+        repo = self.gitea.repo_info(ref.owner, ref.repo)
+        branches = self.gitea.list_branches(ref.owner, ref.repo)
+        remote_branches = sorted({item.name for item in branches})
+        protected = sorted({item.name for item in branches if item.protected})
+        current = state.branch if state.branch not in {"(detached)", "(initial)"} else ""
+        name, email, identity_detail = self._identity(root)
+        return GitWriteContext(
+            project_id=project.id,
+            full_name=ref.full_name,
+            current_branch=current,
+            default_branch=repo.default_branch,
+            branch_protected=(
+                bool(current)
+                and (current == repo.default_branch or current in protected)
+            ),
+            branch_on_remote=bool(current) and current in remote_branches,
+            local_branches=self._local_branches(root),
+            remote_branches=remote_branches,
+            protected_branches=protected,
+            identity_name=name,
+            identity_email=email,
+            identity_detail=identity_detail,
+            ahead=state.ahead,
+            behind=state.behind,
+        )
+
+    def create_branch(
+        self,
+        project_id: str,
+        data: GitBranchCreateInput,
+    ) -> GitBranchCreateResult:
+        project = self._project(project_id)
+        ref = self._workspace_ref(project)
+        root = Path(project.root)
+        state = self._read_state(root)
+        if state.change_count:
+            raise GitWorkspaceError(
+                "工作区有未提交变更，拒绝切换分支；Harness 不会自动 stash 或丢弃改动。",
+                http_status=409,
+                error_type="git_dirty_worktree",
+            )
+        if not state.branch or state.branch in {"(detached)", "(initial)"}:
+            raise GitWorkspaceError(
+                "当前处于 detached HEAD，拒绝创建分支。请先切回一个本地分支。",
+                http_status=409,
+                error_type="git_detached_head",
+            )
+        base = self._validate_local_branch(root, data.base, "基线分支")
+        name = self._validate_local_branch(root, data.name, "新分支名")
+        if name == base:
+            raise GitWorkspaceError(
+                "新分支名不能与基线分支相同。",
+                http_status=400,
+                error_type="git_branch_exists",
+            )
+        local_branches = self._local_branches(root)
+        if base not in local_branches:
+            raise GitWorkspaceError(
+                f"本地不存在基线分支：{base}",
+                http_status=400,
+                error_type="git_base_missing",
+            )
+        if name in local_branches:
+            raise GitWorkspaceError(
+                f"本地分支已存在：{name}",
+                http_status=409,
+                error_type="git_branch_exists",
+            )
+        output = self._run(
+            ["checkout", "-b", name, base],
+            cwd=root,
+            timeout=30.0,
+        )
+        if output.returncode != 0:
+            raise self._failure(output)
+        status = self._status(project, ref)
+        text, truncated = _tail(
+            "\n".join(
+                item.strip()
+                for item in (output.stdout, output.stderr)
+                if item.strip()
+            ),
+            _MAX_OUTPUT,
+        )
+        return GitBranchCreateResult(
+            message=f"已从 {base} 创建并切换到分支 {name}。",
+            branch=name,
+            base=base,
+            output=text,
+            output_truncated=truncated,
+            workspace=status,
+        )
+
+    def commit(
+        self,
+        project_id: str,
+        data: GitCommitInput,
+    ) -> GitCommitResult:
+        project = self._project(project_id)
+        ref = self._workspace_ref(project)
+        root = Path(project.root)
+        state = self._read_state(root)
+        if not state.change_count:
+            raise GitWorkspaceError(
+                "工作区没有可提交的变更。",
+                http_status=409,
+                error_type="git_nothing_to_commit",
+            )
+        if state.change_count > len(state.changes):
+            raise GitWorkspaceError(
+                "变更数量超过可展示上限，拒绝自动提交；请先在本机终端分批处理。",
+                http_status=409,
+                error_type="git_too_many_changes",
+            )
+        self._assert_writable_branch(ref, state.branch)
+        name, email, identity_detail = self._identity(root)
+        if not name or not email:
+            raise GitWorkspaceError(
+                identity_detail,
+                http_status=409,
+                error_type="git_identity_missing",
+            )
+        message = self._clean_message(
+            data.message,
+            "提交信息",
+            _MAX_COMMIT_MESSAGE,
+        )
+        available = {change.path: change for change in state.changes}
+        paths: list[str] = []
+        for raw_path in data.paths:
+            path = raw_path
+            if (
+                not path
+                or len(path) > 2_000
+                or "\x00" in path
+                or "\n" in path
+                or "\r" in path
+            ):
+                raise GitWorkspaceError(
+                    "提交路径非法。",
+                    http_status=400,
+                    error_type="git_invalid_path",
+                )
+            if path not in available:
+                raise GitWorkspaceError(
+                    f"提交路径不在当前变更列表中：{path}",
+                    http_status=400,
+                    error_type="git_unknown_path",
+                )
+            if available[path].kind in {"ignored", "unmerged"}:
+                raise GitWorkspaceError(
+                    f"不能自动提交忽略或冲突文件：{path}",
+                    http_status=409,
+                    error_type="git_path_not_committable",
+                )
+            if path not in paths:
+                paths.append(path)
+        if not paths:
+            raise GitWorkspaceError(
+                "至少选择一个要提交的文件。",
+                http_status=400,
+                error_type="git_no_paths",
+            )
+
+        staged = self._checked(
+            ["diff", "--cached", "--name-only"],
+            cwd=root,
+            timeout=10,
+        )
+        if staged.strip():
+            raise GitWorkspaceError(
+                "Git 索引中已有暂存内容；为避免把未选择文件带入提交，"
+                "Harness 拒绝继续。请先在本机终端处理暂存区。",
+                http_status=409,
+                error_type="git_index_not_clean",
+            )
+
+        added = self._run(["add", "--", *paths], cwd=root, timeout=30)
+        if added.returncode != 0:
+            raise self._failure(added)
+        committed = self._run(
+            ["commit", "-m", message],
+            cwd=root,
+            timeout=60,
+            extra_env={
+                "GIT_AUTHOR_NAME": name,
+                "GIT_AUTHOR_EMAIL": email,
+                "GIT_COMMITTER_NAME": name,
+                "GIT_COMMITTER_EMAIL": email,
+            },
+        )
+        if committed.returncode != 0:
+            failure = self._failure(committed)
+            raise GitWorkspaceError(
+                failure.message
+                + " 所选文件已暂存；Harness 不会自动 reset，请在本机处理。",
+                http_status=failure.http_status,
+                error_type=failure.error_type,
+            ) from failure
+        sha, _, author, _ = self._last_commit(root)
+        status = self._status(project, ref)
+        text, truncated = _tail(
+            "\n".join(
+                item.strip()
+                for item in (committed.stdout, committed.stderr)
+                if item.strip()
+            ),
+            _MAX_OUTPUT,
+        )
+        return GitCommitResult(
+            message=f"已提交 {sha}：{message.splitlines()[0]}",
+            commit=sha,
+            author=author,
+            output=text,
+            output_truncated=truncated,
+            workspace=status,
+        )
+
+    def push(self, project_id: str, data: GitPushInput) -> GitPushResult:
+        if not data.confirm:
+            raise GitWorkspaceError(
+                "推送是远程写操作，必须显式确认。",
+                http_status=400,
+                error_type="git_confirmation_required",
+            )
+        project = self._project(project_id)
+        ref = self._workspace_ref(project)
+        root = Path(project.root)
+        self._guard_network_config(root)
+        state = self._read_state(root)
+        branch = state.branch
+        self._assert_writable_branch(ref, branch)
+        token = self._read_token()
+        self._audit(
+            "gitea.push",
+            failure_message="审计日志写入失败，已取消推送。",
+            repo=ref.full_name,
+            branch=branch,
+            result="attempt",
+            detail="",
+        )
+        with self._network_lock:
+            output = self._run(
+                [
+                    "push",
+                    "--porcelain",
+                    "--no-tags",
+                    ref.url,
+                    f"refs/heads/{branch}:refs/heads/{branch}",
+                ],
+                cwd=root,
+                token=token,
+                timeout=180.0,
+            )
+            if output.returncode != 0:
+                failure = self._failure(output)
+                self._audit(
+                    "gitea.push",
+                    failure_message=(
+                        "推送失败后审计结果写入失败；请检查本机审计日志。"
+                    ),
+                    repo=ref.full_name,
+                    branch=branch,
+                    result="failed",
+                    detail=failure.message[:500],
+                )
+                raise GitWorkspaceError(
+                    failure.message,
+                    http_status=failure.http_status,
+                    error_type=failure.error_type,
+                ) from failure
+            status = self._status(project, ref)
+
+        text, truncated = _tail(
+            "\n".join(
+                item.strip()
+                for item in (output.stdout, output.stderr)
+                if item.strip()
+            ),
+            _MAX_OUTPUT,
+        )
+        self._audit(
+            "gitea.push",
+            failure_message=(
+                "推送已完成，但审计结果写入失败；请立即检查本机审计日志。"
+            ),
+            repo=ref.full_name,
+            branch=branch,
+            result="ok",
+            detail=text[:500],
+        )
+        return GitPushResult(
+            message=f"已推送分支 {branch} 到 {ref.full_name}。",
+            branch=branch,
+            output=text,
+            output_truncated=truncated,
+            workspace=status,
+        )
+
+    def create_pull_request(
+        self,
+        project_id: str,
+        data: GitPullRequestInput,
+    ) -> GitPullRequestResult:
+        if not data.confirm:
+            raise GitWorkspaceError(
+                "创建 PR 是远程写操作，必须显式确认。",
+                http_status=400,
+                error_type="git_confirmation_required",
+            )
+        project = self._project(project_id)
+        ref = self._workspace_ref(project)
+        root = Path(project.root)
+        self._guard_network_config(root)
+        state = self._read_state(root)
+        branch = state.branch
+        self._assert_writable_branch(ref, branch)
+        base = self._validate_local_branch(root, data.base, "PR 目标分支")
+        if base == branch:
+            raise GitWorkspaceError(
+                "PR 的 head 与 base 不能是同一分支。",
+                http_status=400,
+                error_type="git_invalid_pull_request",
+            )
+        remote = {item.name: item for item in self.gitea.list_branches(
+            ref.owner,
+            ref.repo,
+        )}
+        if branch not in remote:
+            raise GitWorkspaceError(
+                f"当前分支 {branch} 尚未推送到 Gitea；请先推送再创建 PR。",
+                http_status=409,
+                error_type="git_branch_not_pushed",
+            )
+        if base not in remote:
+            raise GitWorkspaceError(
+                f"Gitea 中不存在目标分支：{base}",
+                http_status=400,
+                error_type="git_base_missing",
+            )
+        title = self._clean_message(data.title, "PR 标题", _MAX_PULL_TITLE)
+        body = data.body.strip()
+        if len(body) > _MAX_PULL_BODY:
+            raise GitWorkspaceError(
+                f"PR 描述最多 {_MAX_PULL_BODY} 个字符。",
+                http_status=400,
+                error_type="git_invalid_text",
+            )
+        if any(
+            ord(char) < 32 and char not in {"\n", "\t"} for char in body
+        ):
+            raise GitWorkspaceError(
+                "PR 描述不能包含控制字符。",
+                http_status=400,
+                error_type="git_invalid_text",
+            )
+        self._audit(
+            "gitea.pull_request",
+            failure_message="审计日志写入失败，已取消创建 PR。",
+            repo=ref.full_name,
+            branch=branch,
+            base=base,
+            result="attempt",
+            detail="",
+        )
+        try:
+            pull = self.gitea.create_pull_request(
+                ref.owner,
+                ref.repo,
+                title=title,
+                body=body,
+                head=branch,
+                base_branch=base,
+            )
+        except GiteaError as exc:
+            self._audit(
+                "gitea.pull_request",
+                failure_message="创建 PR 失败后审计结果写入失败；请检查本机审计日志。",
+                repo=ref.full_name,
+                branch=branch,
+                base=base,
+                result="failed",
+                detail=exc.message[:500],
+            )
+            raise
+        self._audit(
+            "gitea.pull_request",
+            failure_message="PR 已创建，但审计结果写入失败；请立即检查本机审计日志。",
+            repo=ref.full_name,
+            branch=branch,
+            base=base,
+            result="ok",
+            number=pull.number,
+            detail="",
+        )
+        return GitPullRequestResult(
+            message=f"已创建 PR #{pull.number}：{pull.title}",
+            pull=pull,
         )
 
     def _guard_network_config(self, root: Path) -> None:

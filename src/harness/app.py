@@ -50,6 +50,14 @@ from .gitea import (
     GiteaStatus,
 )
 from .gitea_workspace import (
+    GitBranchCreateInput,
+    GitBranchCreateResult,
+    GitCommitInput,
+    GitCommitResult,
+    GitPullRequestInput,
+    GitPullRequestResult,
+    GitPushInput,
+    GitPushResult,
     GitRunner,
     GitWorkspaceCloneInput,
     GitWorkspaceCloneResult,
@@ -58,6 +66,7 @@ from .gitea_workspace import (
     GitWorkspaceOperation,
     GitWorkspaceService,
     GitWorkspaceStatus,
+    GitWriteContext,
 )
 from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
 from .models import (
@@ -173,6 +182,7 @@ def create_app(
     git_workspaces = GitWorkspaceService(
         project_registry,
         credentials,
+        gitea_service,
         runner=git_runner,
     )
     action_store = ActionStore(settings.db_path)
@@ -641,6 +651,75 @@ def create_app(
     def gitea_workspace_pull(project_id: str) -> GitWorkspaceOperation:
         try:
             return git_workspaces.pull(project_id)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.get(
+        "/api/gitea/workspaces/{project_id}/write-context",
+        response_model=GitWriteContext,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_write_context(project_id: str) -> GitWriteContext:
+        try:
+            return git_workspaces.write_context(project_id)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/workspaces/{project_id}/branches",
+        response_model=GitBranchCreateResult,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_branch(
+        project_id: str,
+        data: GitBranchCreateInput,
+    ) -> GitBranchCreateResult:
+        try:
+            return git_workspaces.create_branch(project_id, data)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/workspaces/{project_id}/commit",
+        response_model=GitCommitResult,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_commit(
+        project_id: str,
+        data: GitCommitInput,
+    ) -> GitCommitResult:
+        try:
+            return git_workspaces.commit(project_id, data)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/workspaces/{project_id}/push",
+        response_model=GitPushResult,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_push(
+        project_id: str,
+        data: GitPushInput,
+    ) -> GitPushResult:
+        try:
+            return git_workspaces.push(project_id, data)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/workspaces/{project_id}/pull-requests",
+        response_model=GitPullRequestResult,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_pull_request(
+        project_id: str,
+        data: GitPullRequestInput,
+    ) -> GitPullRequestResult:
+        try:
+            return git_workspaces.create_pull_request(project_id, data)
         except GiteaError as exc:
             raise _gitea_http_error(exc) from exc
 

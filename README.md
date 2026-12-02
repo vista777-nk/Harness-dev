@@ -9,7 +9,8 @@ Ubuntu 的持续维护。
 
 当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器 +
 Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）+
-Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015B 实现完成，待用户 UI 验收）**。
+Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015B 用户已验收）+
+分支/提交/推送/PR（T-015C 实现完成，本机 UI 冒烟通过，真实远端写待逐次授权）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -50,13 +51,16 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   详情 / 运行控制），右栏六标签，系统/手动明暗主题，检查点与执行区可折叠；
   任务登记、状态更新、事件时间线、人工备注与 SSE 实时追加；窄屏右栏转抽屉、
   更窄时单列；构建产物随包分发，运行时不依赖 Node。
-- 实验室 Gitea 集成（T-015A 已由用户实机验收；T-015B 已实现并完成真实 Gitea
-  验证）：固定访问手动 SSH 转发后的 `127.0.0.1:13000`；令牌存操作系统凭证库，
-  只在请求头或 Git 子进程环境发送。只读层提供连接诊断与仓库、分支、最近提交、
-  开放 PR/Issue 浏览；T-015B 提供显式目标路径克隆、本机工作区状态/diffstat/diff、
-  fetch 与 `pull --ff-only`，脏工作区/非快进 pull 返回 409，不自动 stash/reset。
-  全宽「代码工作区」显示分支、ahead/behind、变更与最近提交。不管理隧道，不含
-  分支创建、提交、推送或 PR 创建；写入阶段见 TDR-015 的 T-015C。
+- 实验室 Gitea 集成（T-015A/B 已由用户实机验收；T-015C 实现完成，真实远端写
+  待逐次授权）：固定访问手动 SSH 转发后的 `127.0.0.1:13000`；令牌存操作系统
+  凭证库，只在请求头或 Git 子进程环境发送。只读层提供连接诊断与仓库、分支、
+  最近提交、开放 PR/Issue 浏览；T-015B 提供显式目标路径克隆、本机工作区状态/
+  diffstat/diff、fetch 与 `pull --ff-only`，脏工作区/非快进 pull 返回 409，不
+  自动 stash/reset。T-015C 新增写操作上下文、从显式本地基线创建功能分支、
+  逐文件勾选提交（使用本机 Git 身份，不改全局配置）、确认后推送当前分支与
+  创建 PR；默认/受保护分支在提交与推送前由 Gitea API 复核并拒绝，push 不使用
+  force、不推标签，PR 只创建、不自动合并/批准/删除分支，每次远程写都写本地
+  审计。全宽「代码工作区」显示分支、ahead/behind、变更与最近提交。不管理隧道。
 - 模型凭证：本机 UI 录入/轮换/删除；密钥写入操作系统凭证库（Windows Credential
   Manager；Ubuntu Secret Service 未验证），SQLite 只存 provider/profile、掩码与
   SHA-256 指纹；API 不回传完整密钥，审计日志不含密钥。
@@ -148,12 +152,12 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
-2026-12-02 已按 T-015B 最终源码重建当前 `dist\Harness.exe`（21,598,313 字节，
-SHA-256 `8795c91da2345d2c8108bf361ed2e0b1a0aa04bc2dbeeb9795bc0af67ebe9e3b`）。
-包内引用 `index-4MZv8PH6.js` / `index-BYOAbhUi.css`，包含「Gitea」标签、全宽
-「代码工作区」与 Gitea 详情超时修复；未保存 Gitea 令牌时状态接口返回
-200/`configured=false`，未认证 `/api/gitea/status` 返回 401。`--stop` 在本次包上
-复验通过，运行文件和端口均已清理。
+2026-12-02 已按 T-015C 源码重建当前 `dist\Harness.exe`（21,616,591 字节，
+SHA-256 `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`）。
+包内引用 `index-vNhdSs0u.js` / `index-kNO_3O6R.css`，包含「Gitea」标签、全宽
+「代码工作区」、分支/提交/推送/PR 表单与 Gitea 详情超时修复；未保存 Gitea 令牌时
+状态接口返回 200/`configured=false`，未认证 `/api/gitea/status` 返回 401。
+`--stop` 在本次包上复验通过，运行文件和端口均已清理。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
 
@@ -187,16 +191,19 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64`（23,982,496 字节，SHA-256
-`d196ed0410f9bf027f35e02cf59cfa88dc9deda7b6fba80f54e2c7b31e745b9a`）与
-`harness-workbench_0.0.1_amd64.deb`（23,647,896 字节，SHA-256
-`27bd7239cd68b70ebc917f5c3ac6fc42988082cd0771c05c3583c768353ec5a4`），
-均为 2026-12-02 按 T-015B 最终源码重建，包含 Gitea 面板、全宽代码工作区与详情
-超时修复，构建产物被 Git 忽略。`.deb` 内 `/opt/harness/Harness` 与 one-file
-哈希一致，解包二进制已通过 health/静态资源/bootstrap/停止冒烟及 Gitea UI/API
-检查。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收通过，但未逐项
-书面提供桌面菜单、系统浏览器、zenity、Secret Service、`apt install`/卸载与真实
-模型调用的结果；这些细节仍标“未单独复验”。
+`Harness-linux-x86_64`（23,829,584 字节，SHA-256
+`f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`）与
+`harness-workbench_0.0.1_amd64.deb`（23,489,950 字节，SHA-256
+`9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`），
+均为 2026-12-02 按 T-015C 源码重建，包含 Gitea 面板、全宽代码工作区、分支/提交/
+推送/PR 表单与详情超时修复，构建产物被 Git 忽略。`.deb` 内
+`/opt/harness/Harness` 与 one-file 哈希一致，one-file 已通过
+health/静态资源/bootstrap/停止冒烟及 Gitea UI/API 检查：根页面引用
+`index-vNhdSs0u.js` / `index-kNO_3O6R.css`，JS 含 `write-context` 与
+`pull-requests`，未认证 `/api/gitea/status` 返回 401，bootstrap 后返回
+200/`configured=false`。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收
+通过，但未逐项书面提供桌面菜单、系统浏览器、zenity、Secret Service、
+`apt install`/卸载与真实模型调用的结果；这些细节仍标“未单独复验”。
 
 ## 模型凭证
 
@@ -306,16 +313,17 @@ npm run test
 npm run build
 ```
 
-2026-12-02 当前回归：Python **164 passed**；前端 **45 passed / 10 文件**；Ruff 全绿；
-mypy strict 无问题（23 个源文件）；构建 49 modules（JS 301.53 kB / CSS 33.85 kB）。
+2026-12-02 当前回归：Python **176 passed**；前端 **51 passed / 10 文件**；Ruff 全绿；
+mypy strict 无问题（23 个源文件）；构建 49 modules（JS 310.05 kB / CSS 35.82 kB）。
 真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、
 真实 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
 单文件启动器、T-013 Ubuntu 构建/冒烟与 T-014 回环布局证据见
 [docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
-3.12–3.16。T-014 视觉与交互、T-015B 代码工作区尚待用户复核；`AGENTS.md`
-用户验收基线仍为 142 / 28，当前实际 164 / 45，待复核时一并决定是否更新。
-Windows/Linux 三份分发包已于 2026-12-02 按 T-015B 源码与详情超时修复重建，
-包含 Gitea 面板与代码工作区并通过包内冒烟；仍未在原生 Ubuntu 桌面逐项复验。
+3.12–3.17。T-014 视觉与交互、T-015C 代码工作区尚待用户复核；`AGENTS.md`
+基线已按用户批准更新为 176 / 51。T-015C 真实远端 push/PR 尚未执行，需用户
+逐次授权并在一次性功能分支上验收。
+Windows/Linux 三份分发包已于 2026-12-02 按 T-015C 源码重建，
+包含 Gitea 面板、代码工作区写操作并通过包内冒烟；仍未在原生 Ubuntu 桌面逐项复验。
 
 ## 架构
 

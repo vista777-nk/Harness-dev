@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A Gitea 只读连接/浏览已由用户实机验收；T-015B 克隆与本机工作区已实现并完成真实 Gitea 验证，待用户 UI 验收；之后 T-015C 与 T-007**。
+> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；T-007 待定**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -66,8 +66,18 @@ OS 凭证库读取，只通过 Git 子进程环境注入 `http.extraHeader`，�
 凭证助手与 hooks。前端新增全宽「代码工作区」，Gitea 面板新增本机工作区与克隆
 表单。真实 Gitea 18/18 检查通过：克隆 `RZTL/pilot-sandbox` 成功，fetch 与干净
 pull 成功，本地脏文件使 pull 返回 409，令牌未出现在受检位置；确认 Gitea 28.4.0
-的 Git HTTP 接受 `Authorization: token <PAT>`。**用户尚未对代码工作区做视觉与
-交互验收，TDR-015 仍为 `Proposed`；分支/提交/推送/PR 属 T-015C，未实现。**
+的 Git HTTP 接受 `Authorization: token <PAT>`。T-015B 与详情超时修复已于
+2026-12-02 由用户验收；TDR-015 转 `Accepted`。T-015C 新增**分支、提交、推送与
+PR 候选**：写操作上下文（默认/受保护分支、身份、远端状态）、从显式本地基线创建
+功能分支、逐文件勾选提交（使用用户本机 Git 身份，不改全局配置）、单独确认的
+push 与 PR 创建；默认分支与受保护分支在提交/推送前由 Gitea API 复核并拒绝；
+push 只推当前分支、不用 force、不推标签；每次 push/PR 先写 `gitea.push` /
+`gitea.pull_request` attempt 审计，结束记录 ok/failed，审计失败则取消远程写；
+PR 创建后只显示编号与链接，不自动合并、批准或删除分支。前端代码工作区新增
+分支、提交、推送与 PR 表单，所有远程写继续二次确认。测试为 Python **176**、
+前端 **51**；本机 UI 冒烟用真实回环 Gitea 创建功能分支并提交成功，未点击 push
+或 PR。**真实远端 push 与 PR 创建尚未执行，需用户逐次授权并在一次性功能分支上
+验收。**
 2026-12-02 已按 T-015B 源码重建 Windows `dist\Harness.exe` 与 Linux
 one-file/`.deb`；新包包含全宽代码工作区，Windows 包已复验 health、静态资源、
 未认证 Gitea 接口与 `--stop`，Linux 包已复验 one-file/.deb 哈希一致及
@@ -85,9 +95,9 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **164 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **45 passed / 10 文件**（事件合并 2、主流程 11、Gitea 面板 6、代码工作区 5、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（49 modules；JS 301.53 kB / CSS 33.85 kB；gzip 91.31 / 6.69；`index-4MZv8PH6.js` / `index-BYOAbhUi.css`） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 单元与集成测试 | **176 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
+| 前端测试 | Vitest **51 passed / 10 文件**（事件合并 2、主流程 11、Gitea 面板 6、代码工作区 11、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（49 modules；JS 310.05 kB / CSS 35.82 kB；gzip 93.37 / 6.94；`index-vNhdSs0u.js` / `index-kNO_3O6R.css`） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
 | mypy strict | **no issues found in 23 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
@@ -116,8 +126,10 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | Gitea UI 冒烟（T-015B） | Windows 通过；headless Edge CDP；真实克隆 | 临时 home `build/ui-smoke-t015b/home`：Gitea 标签选择 `RZTL/pilot-sandbox`，填写唯一项目名与绝对目标路径后克隆；显示绿色 `banner-success` 并自动进入全宽代码工作区，分支 `main`、跟踪 `origin/main`、↑0 ↓0、变更“无”、最近提交 `0d70d79`，右栏开关隐藏。1440 视口 `scrollWidth=innerWidth=1406`，390 视口 `scrollWidth=innerWidth=390`、工作区 390，无横向溢出。截图 `build/ui-smoke-t015b/shots/code-workspace-1440.png`、`code-workspace-390.png`（仓库忽略）。冒烟发现成功提示误用红色横幅，已改为成功样式与 `role=status`，并补 1 项 App 测试 | 用户视觉验收仍未完成；未测试真实脏工作区在 UI 中的pull 拒绝与完整 diff 按钮 |
 | Gitea 克隆与工作区（T-015B，真实） | Windows 通过；真实 `RZTL/pilot-sandbox` 与手动隧道 | 临时 home `build/live-t015b/home-20261202-220927`，只写入凭证元数据后从 OS 凭证库读取真实 `gitea:lab` 令牌（长度 40，未打印）。克隆到 `build/live-t015b/pilot-sandbox-20261202-220927` 成功：分支 `main`、upstream `origin/main`、最近提交 `0d70d79`；fetch 与干净工作区 pull 成功。本地新增文件后状态 `dirty`（1 项），pull 返回 **409 / `git_dirty_worktree`**；删除后恢复干净并 pull 成功。18/18 检查通过：令牌不在 `.git/config`、任何 Git argv、状态/diff 响应、`harness.db`、`projects.json` 或后续 argv，只出现在子进程环境；origin 为回环 URL。真实请求确认 Gitea 28.4.0 Git HTTP 接受 `Authorization: token <PAT>`。脚本 `build/live_t015b.py` 与临时目录均被 Git 忽略。详见 `WORKBOARD.md` 3.15 | 未验证真实远端新提交导致的快进合并（本次 pull 时远端无新提交）；用户尚未做 UI 验收；令牌 scope 最小化与轮换未验证；分支/提交/推送/PR 未实现 |
 | Gitea 详情超时修复（T-015B 补充） | Windows 通过；真实隧道与 `RZTL/RZTL` | 用户截图显示绿色“已连接”同时出现红色“无法连接…请先建立 SSH 转发”。复现定位：`status` 0.26 秒、仓库列表 0.09 秒正常；`RZTL/RZTL` 详情在 `commits` 请求处超过 6 秒。Gitea `/commits` 默认携带 diff 统计/验证/文件明细，响应约 965,782 字节、耗时约 9.05 秒。修复为请求 `stat=false&verification=false&files=false` 并将超时拆分为连接 3 秒/读取 10 秒；读超时返回 **504 / `gitea_timeout`**，不再误报隧道未建立。真实服务复测详情 **0.54 秒、5 commits / 2 branches**；headless Edge UI 冒烟显示“已连接 · v28.4.0”、`RZTL/RZTL` 详情与分支/提交，`inline-error` 为空，1440 视口无横向溢出（`build/ui-smoke-t015c/shots/gitea-rztl-detail-1440.png`） | 未在慢速/拥塞隧道下重复压测；超时阈值 10 秒为当前经验值；用户尚未对该修复截图验收 |
+| Gitea 写操作（T-015C） | Windows 通过；真实回环 Gitea 读 + 本机提交；真实远端 push/PR 未执行 | 临时 home `build/ui-smoke-t015c/home`，复用真实 `harness:gitea:lab` 令牌与手动隧道；初始 `main` 被识别为默认/受保护分支，提交与推送按钮禁用；从 `main` 创建 `feature/ui-smoke-1796224633402` 后显示可写；写入未跟踪文件 `notes-ui-smoke.txt` 并提交成功（`06e75a1`，作者 `vista777-nk <1687305011@qq.com>`），无 inline error/warning；推送按钮可用，PR 按钮因“尚未推送”禁用；1440/390 视口无横向溢出；两次 `window.confirm` 分别用于创建分支与提交。截图 `build/ui-smoke-t015c/shots/code-workspace-write-1440.png`、`code-workspace-write-390.png`、`code-workspace-forms-1440.png`（仓库忽略） | 未点击 push 或创建 PR，未向远端写入；受保护分支的远端拒绝、PR 字段/审批规则与原生 Ubuntu 包内写操作未验证 |
 | 分发包重建（T-015A） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015A 源码重建：`dist/Harness.exe` **21,576,931 字节** SHA-256 `42db736a…`；`Harness-linux-x86_64` **23,787,992 字节** SHA-256 `dd2e77b7…`；`.deb` **23,450,530 字节** SHA-256 `c7dc0c3a…`。Windows 包：health 200、根页面 200、`index-CdwGci3f.js`/`index-5cHBhjYk.css` 均 200，JS 含 Gitea UI，未认证 `/api/gitea/status` 401，bootstrap 后 200/`configured=false`；`--stop` 清理 runtime 与 4278 端口。Linux one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=43707`；`.deb` 内二进制哈希与 one-file 一致，解包二进制复验 Gitea UI、未认证 401、bootstrap 后 `configured=false`，停止后端口释放。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.14 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；当次尚未验收真实 Gitea 令牌/隧道（后由 T-015B 实机验证） |
 | 分发包重建（T-015B + 超时修复） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015B 最终源码与详情超时修复重建：`dist/Harness.exe` **21,598,313 字节** SHA-256 `8795c91da2345d2c8108bf361ed2e0b1a0aa04bc2dbeeb9795bc0af67ebe9e3b`；`Harness-linux-x86_64` **23,982,496 字节** SHA-256 `d196ed0410f9bf027f35e02cf59cfa88dc9deda7b6fba80f54e2c7b31e745b9a`；`.deb` **23,647,896 字节** SHA-256 `27bd7239cd68b70ebc917f5c3ac6fc42988082cd0771c05c3583c768353ec5a4`。Windows 包以临时 home `build/package-verify-win-t015c-1796223033`、端口 4278 复验 health/根页面 200，`index-4MZv8PH6.js`/`index-BYOAbhUi.css` 均 200，JS 含“代码工作区”与“详情失败”，未认证 `/api/gitea/status` 401，bootstrap 后 `configured=false`；`--stop` 退出码 0，runtime 删除、端口释放。Linux 用修正后的 `build.sh` 完整重建，one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=50855`；另测包内引用新资源、JS 含“代码工作区/详情失败”、未认证 Gitea 401 与 bootstrap 后 `configured=false`，停止后 runtime 删除；`.deb` 解包二进制哈希与 one-file 一致，同一套检查通过。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.16 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名 |
+| 分发包重建（T-015C） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015C 源码重建：`dist/Harness.exe` **21,616,591 字节** SHA-256 `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`；`Harness-linux-x86_64` **23,829,584 字节** SHA-256 `f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`；`.deb` **23,489,950 字节** SHA-256 `9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`。Windows 包以临时 home `build/package-verify-win-t015c-1796224822`、端口 4278 复验 health/根页面 200，`index-vNhdSs0u.js`/`index-kNO_3O6R.css` 均 200，JS 含 `write-context` 与 `pull-requests`，未认证 `/api/gitea/status` 401，bootstrap 后 `configured=false`；`--stop` 退出码 0，runtime 删除、端口释放。Linux 用同一源码在 WSL 完整重建，one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=54693`；另测根页面引用同一对资源、JS 含 `write-context`/`pull-requests`、未认证 Gitea 401、bootstrap 后 200/`configured=false`，停止后 runtime 删除；`.deb` 解包二进制 SHA-256 与 one-file 一致。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.17 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；未执行真实远端 push/PR |
 | Ubuntu 运行与停止（T-013） | 用户原生整体验收通过；WSL/代理证据如下 | 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，整体验收通过；未逐项提供安装命令、桌面截图或 Secret Service 结果。代理 WSL 证据：WSL 内启动端口 **59205**、PID **470**：Windows `curl` health 200；应用内浏览器经 localhost 转发显示完整工作台（`v0.0.1 · 59205 · pid 470`）；第二次启动复用同一 PID 并提示已在运行；UI “停止后台”后显示已停止页，PID/端口/`runtime.json` 清理。修复文案后重建，端口 **60573**、PID **1000** 复验同样通过；未取得截图（视口不可用），仅有 AX/结构证据。`.deb` 解包到 `/tmp/harness-deb` 后运行，health 200（PID 1098、端口 44937）、根页面 200，`--stop` 退出码 0 并删除 runtime。**WSL 内未执行 `apt install`**（sudo 需交互密码），桌面菜单、符号链接与卸载未实测 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
 | 仓库复检 | `main...origin/main` 同步；最新提交 `281a003`（T-008 验收）由用户手工完成、无 `Agent` trailer；T-013、T-014 与 T-015 的打包、UI、测试与文档改动仍在工作区，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
@@ -151,8 +163,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错；检查点事件严格解析，非法事件显式失败 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础（T-014、T-015B 待视觉验收） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、Gitea 面板（连接状态、仓库、分支、提交、开放 PR/Issue、本机工作区与克隆表单）、全宽代码工作区（fetch/pull/变更/diff）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏六标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | 视觉与交互待用户验收；T-014 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；T-015B 的真实克隆/工作区 UI 冒烟已通过，但用户视觉验收未完成；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **45 项**（10 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| Web UI | ✅ 基础（T-014、T-015B 视觉待复核） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、Gitea 面板（连接状态、仓库、分支、提交、开放 PR/Issue、本机工作区与克隆表单）、全宽代码工作区（fetch/pull/变更/diff、分支创建、逐文件提交、推送与 PR 创建）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏六标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | 视觉与交互待用户验收；T-014 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；T-015B/T-015C 的 UI 冒烟已通过，但用户视觉验收未完成；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **51 项**（10 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ✅ Windows 本机验收通过（T-011 Done，TDR-011 Accepted） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
@@ -161,7 +173,7 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 跨模型续跑验收 | ✅ 本机验收（T-005） | 同一 run 内记录外部实验命令的计划、失败、换模型分析、同命令修复复跑与续跑摘要；输入哈希、工具版本、事件、审计、产物可追溯 | 命令由验收驱动执行，Harness 不执行命令；无自动恢复/重试；仅本次实验项目；OpenAI/Ubuntu 未验证 |
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
 | 本机动作运行时（T-010） | ✅ Windows 本机验收通过（用户已验收，`6922979`） | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
-| Gitea 集成（T-015A 已验收，T-015B 待 UI 验收） | ⚠️ T-015A 已实机验收；T-015B 真实克隆/工作区通过 | 固定 `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌从 OS 凭证库 `harness:gitea:lab` 读取，只在 `Authorization` 头发送；`/api/gitea/status` 与仓库/分支/提交/开放 PR/Issue 只读接口；无令牌时 200/`configured=false` 且不访问网络；401/403、404、不可达、请求超时、畸形响应均显式分级，令牌不回显；T-015B 新增克隆、本机工作区状态/变更/diff、fetch 与 `pull --ff-only`，脏工作区/detached/非快进一律 409；令牌只经 Git 子进程环境注入，不进入 argv、URL、`.git/config`、响应或日志。真实 Gitea 28.4.0 克隆 `RZTL/pilot-sandbox`、fetch、干净 pull 与脏工作区拒绝 18/18 通过；`RZTL/RZTL` 详情超时已修复为精简提交请求（约 0.5 秒） | 无分支创建、提交、推送、PR 创建/合并或隧道管理；T-015C 未实现；用户尚未做代码工作区视觉/交互验收；令牌 scope 最小化与轮换未验证；原生 Ubuntu 包内 Gitea 操作未验证 |
+| Gitea 集成（T-015A/B 已验收，T-015C 待远端写验收） | ⚠️ T-015A/B 已实机验收；T-015C 本机写操作与 UI 冒烟通过 | 固定 `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌从 OS 凭证库 `harness:gitea:lab` 读取，只在 `Authorization` 头发送；`/api/gitea/status` 与仓库/分支/提交/开放 PR/Issue 只读接口；无令牌时 200/`configured=false` 且不访问网络；401/403、404、不可达、请求超时、畸形响应均显式分级，令牌不回显；T-015B 新增克隆、本机工作区状态/变更/diff、fetch 与 `pull --ff-only`，脏工作区/detached/非快进一律 409；T-015C 新增写上下文、从显式基线创建分支、逐文件提交（本机身份、拒绝预暂存/未知/忽略/冲突路径）、确认后 push（不 force、不推标签）与创建 PR（只创建，不合并/批准/删除），默认/受保护分支在提交与推送前由 Gitea API 复核；每次 push/PR 写本地审计，审计失败则取消远程写。真实 Gitea 28.4.0 克隆 `RZTL/pilot-sandbox`、fetch、干净 pull、脏工作区拒绝 18/18 通过；`RZTL/RZTL` 详情超时已修复为精简提交请求（约 0.5 秒）；T-015C UI 冒烟用真实回环 Gitea 创建功能分支并提交本机文件成功 | 真实远端 push 与 PR 创建未执行（需用户逐次确认与一次性功能分支）；T-015C 用户视觉/交互验收未完成；令牌 scope 最小化与轮换未验证；原生 Ubuntu 包内 Gitea 操作未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘；自动打开系统浏览器已由启动器命令实测；复用健康后台时打印已在运行；`--stop` 读取并校验 `runtime.json`，用 Bearer 令牌请求优雅停止并等待 PID 退出，拒绝强制结束 | 无托盘；`--stop` 遇到损坏清单或“PID 存活但健康失败”会拒绝处理；打包版重复启动弹窗与停止入口已由用户验收；Ubuntu 原生未验证 |
 | 桌面打包（Windows） | ✅ Windows 本机验收通过（T-008，2026-12-02） | PyInstaller 6.22.3 one-file `dist\Harness.exe`；冻结态以 `--backend` 复用同一可执行文件启动后台；静态 Web 资产与 keyring 元数据随包；`PYINSTALLER_RESET_ENVIRONMENT=1` 让后台独立解压；health、根页面、静态资源、bootstrap、重复启动复用与过期恢复已实测；重复启动用 Windows `MessageBoxW` 提示，非 Windows 回退控制台，`--no-browser` 不弹窗；工作台顶栏“停止后台”二次确认后调用 `POST /api/shutdown`（需会话），响应后 uvicorn 优雅退出，UI 显示“Harness 已停止”；`dist\Harness.exe --stop` 已在打包版实测，进程、端口与 `runtime.json` 均清理 | 未签名、无安装器/自动更新/托盘；控制台窗口短暂出现；Anaconda `Library/bin` DLL 白名单需随环境升级复核；弹窗与停止入口已由用户验收；Ubuntu 未验证 |
@@ -267,8 +279,9 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
    已由用户验收（2026-12-02，`281a003`）。T-013 Ubuntu 26.04 分发构建已完成
    代理侧工作，并在 2026-12-02 由用户在本机双系统整体验收（反馈“Ubuntu测试
    非常良好”）；产物在 `dist/`。T-014 UI 刷新已实现，待用户视觉复核。T-015A
-   Gitea 只读连接与浏览已实现，待用户用真实令牌与手动隧道验收；之后按
-   T-015B（克隆/工作区）与 T-015C（分支/提交/推送/PR）推进，再回到 T-007。
+   只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；
+   T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，真实远端 push/PR 仍待
+   用户逐次授权验收。之后回到 T-007 Bifrost stdio MCP 桥接。
 
 ## 7. 已确认与待用户决策
 
@@ -285,13 +298,14 @@ T-010 已由用户验收并提交。T-011 已由用户复核（2026-12-02），T
 产品代码改动，验收记录已提交为 `b063747`，Done 状态与基线更新已提交为
 `982ced8`。T-008 Windows 单文件启动器已于 2026-12-02 用户验收通过，状态
 `Done`，代码与文档提交为 `281a003`，TDR-008 转 `Accepted`。
-`AGENTS.md` §6 测试基线已按用户批准更新为 **142 passed**（前端 28 passed）；
-T-013 用户整体验收通过，Linux 通知测试计入基线。用户随后指示调整 UI，并提供
-DSH Web UI 源码参考包；T-014 已实现三栏工作台、右栏标签、统一 token、明暗
-主题与窄屏适配，不引入 DSH 插件架构。T-015A 随后新增 Gitea 只读集成。
-当前实际测试为 **152 Python / 36 前端**；`AGENTS.md` 基线仍是用户已批准的
-**142 / 28**，待 T-014 视觉复核与 T-015A 验收时一并申请更新。TDR-014 与
-TDR-015 均保持 `Proposed`，视觉、真实令牌与隧道尚未由用户验收。
+`AGENTS.md` §6 测试基线已按用户 2026-12-02 批准更新为 **176 passed / 前端 51
+passed**（10 文件，mypy 23 源文件）。T-013 用户整体验收通过后，用户指示调整 UI
+并提供 DSH Web UI 源码参考包；T-014 已实现三栏工作台、右栏标签、统一 token、
+明暗主题与窄屏适配，不引入 DSH 插件架构。T-015A 只读 Gitea、T-015B 克隆与
+本机工作区、详情超时修复均已由用户验收，TDR-015 转 `Accepted`。T-015C
+分支/提交/推送/PR 已实现并通过本机 UI 冒烟（创建功能分支与本机提交）；真实
+远端 push 与 PR 创建仍需用户逐次确认，T-015 状态保持 `In Progress`。
+TDR-014 仍为 `Proposed`，T-014 视觉方向尚待用户复核。
 
 待用户决策或授权：
 
@@ -299,9 +313,8 @@ TDR-015 均保持 `Proposed`，视觉、真实令牌与隧道尚未由用户验�
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否把 `docs/COLLABORATION.md` 的 `dev/main` 旧分支条款一并收敛到当前单人
    `main` 模式。
-4. T-014 视觉方向、三栏信息架构与明暗主题需用户复核；T-015A 的真实令牌、
-   Gitea 仓库范围与只读交互需用户验收；批准前只作为候选实现，并请一并决定
-   是否把测试基线从 **142 / 28** 更新为 **152 / 36**。
-5. T-015B 是否按本 TDR 改用全宽“代码工作区”，以及写入阶段使用独立的最小权限
-   令牌；这两项需要在克隆/写入实现前确认。
+4. T-014 视觉方向、三栏信息架构与明暗主题需用户复核。
+5. T-015C 真实远端 push 与 PR 创建需用户逐次授权，并使用一次性功能分支与
+   独立的最小权限写入令牌；Harness 不会直推受保护 `main`、force push、自动
+   合并或自我批准。
 6. 构建产物是否进入后续发布、正式名称与许可证（开源前必须确定）。

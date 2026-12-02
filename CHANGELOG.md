@@ -6,6 +6,35 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-015C Gitea 分支、提交、推送与 PR（实现与本机 UI 冒烟完成，真实远端
+  push/PR 待用户逐次授权验收）：代码工作区新增写操作上下文（默认/受保护分支、
+  本地/远端分支、用户 Git 身份、ahead/behind）、从显式本地基线创建功能分支、
+  逐文件勾选提交、确认后推送当前分支、创建 PR 并显示编号/链接。后端新增
+  `GET /api/gitea/workspaces/{project_id}/write-context`、
+  `POST .../branches`、`POST .../commit`、`POST .../push`、
+  `POST .../pull-requests`，均要求 Harness 会话；push/PR 必须 `confirm=true`。
+  默认分支与受保护分支在提交和推送前由 Gitea API 复核并拒绝；提交只接受当前
+  变更列表中用户勾选的路径，拒绝 ignored/unmerged、未知路径与预暂存索引；作者
+  身份从本机 Git 配置读取并通过环境变量注入，不修改全局身份；push 使用
+  `--porcelain --no-tags`，不 force、不推标签；每次 push/PR 先写
+  `gitea.push` / `gitea.pull_request` attempt 审计，结束记录 ok/failed，审计
+  失败则取消远程写；PR 只创建，不自动合并、批准或删除分支。验证：Python
+  **176 passed**（新增 12 项）、前端 **51 passed / 10 文件**（代码工作区 11 项）、
+  Ruff 全绿、mypy 23 源文件、构建 **49 modules**（JS 310.05 kB / gzip 93.37；
+  CSS 35.82 kB / gzip 6.94；`index-vNhdSs0u.js` / `index-kNO_3O6R.css`）。
+  真实回环 Gitea UI 冒烟：`main` 受保护时提交/推送禁用；从 `main` 创建
+  `feature/ui-smoke-1796224633402` 后写入并提交 `notes-ui-smoke.txt` 成功
+  （`06e75a1`），无 inline error/warning；推送可用、PR 因未推送禁用；
+  1440/390 视口无横向溢出。**冒烟未点击 push 或 PR，未向远端写入。**
+  `AGENTS.md` 基线已按用户批准更新为 **176 / 51**。三份分发包随后按 T-015C
+  源码重建并冒烟：Windows `dist/Harness.exe` **21,616,591 字节** SHA-256
+  `a285e8cd13f951744ed692849212a5acf0aae39d499c1eab8770d4cdf00aa872`；
+  Linux one-file `Harness-linux-x86_64` **23,829,584 字节** SHA-256
+  `f9300b5f5b1de07aa15d1fad14c732188fea9e4bd8be0004b75b91faab12887b`；
+  `.deb` **23,489,950 字节** SHA-256
+  `9155002b65be2a25c324f51131651ec1c23f5764af5bbcc468479383f0363ce0`。
+  Windows 与 Linux one-file 均复验新资源、Gitea 401/bootstrap、`--stop`；
+  `.deb` 内二进制哈希与 one-file 一致。详见 `WORKBOARD.md` 3.17。
 - 新增 T-015B Gitea 克隆与本机工作区（真实 Gitea 验证完成，待用户 UI 验收）：
   用户显式选择绝对目标路径克隆，目标已存在、父目录缺失、根目录、重名项目或
   已登记项目根一律拒绝；成功后登记为 Harness 项目。新增本机工作区摘要/状态/

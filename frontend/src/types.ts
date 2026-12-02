@@ -474,6 +474,79 @@ export interface GitWorkspaceDiff {
   truncated: boolean;
 }
 
+export interface GitWriteContext {
+  project_id: string;
+  full_name: string;
+  current_branch: string;
+  default_branch: string;
+  branch_protected: boolean;
+  branch_on_remote: boolean;
+  local_branches: string[];
+  remote_branches: string[];
+  protected_branches: string[];
+  identity_name: string;
+  identity_email: string;
+  identity_detail: string;
+  ahead: number;
+  behind: number;
+}
+
+export interface GitBranchCreateInput {
+  name: string;
+  base: string;
+}
+
+export interface GitBranchCreateResult {
+  ok: boolean;
+  message: string;
+  branch: string;
+  base: string;
+  output: string;
+  output_truncated: boolean;
+  workspace: GitWorkspaceStatus;
+}
+
+export interface GitCommitInput {
+  message: string;
+  paths: string[];
+}
+
+export interface GitCommitResult {
+  ok: boolean;
+  message: string;
+  commit: string;
+  author: string;
+  output: string;
+  output_truncated: boolean;
+  workspace: GitWorkspaceStatus;
+}
+
+export interface GitPushInput {
+  confirm: boolean;
+}
+
+export interface GitPushResult {
+  ok: boolean;
+  message: string;
+  branch: string;
+  output: string;
+  output_truncated: boolean;
+  workspace: GitWorkspaceStatus;
+}
+
+export interface GitPullRequestInput {
+  title: string;
+  body: string;
+  base: string;
+  confirm: boolean;
+}
+
+export interface GitPullRequestResult {
+  ok: boolean;
+  message: string;
+  pull: GiteaPullRequest;
+}
+
 export interface GitWorkspaceCloneInput {
   destination: string;
   project_name: string;

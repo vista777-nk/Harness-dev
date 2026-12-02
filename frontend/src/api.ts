@@ -13,12 +13,21 @@ import type {
   GiteaRepoDetail,
   GiteaRepoList,
   GiteaStatus,
+  GitBranchCreateInput,
+  GitBranchCreateResult,
+  GitCommitInput,
+  GitCommitResult,
+  GitPullRequestInput,
+  GitPullRequestResult,
+  GitPushInput,
+  GitPushResult,
   GitWorkspaceCloneInput,
   GitWorkspaceCloneResult,
   GitWorkspaceDiff,
   GitWorkspaceList,
   GitWorkspaceOperation,
   GitWorkspaceStatus,
+  GitWriteContext,
   Health,
   ModelChatInput,
   ModelChatResult,
@@ -317,6 +326,38 @@ export const api = {
     request<GitWorkspaceOperation>(
       `/api/gitea/workspaces/${encodeURIComponent(projectId)}/pull`,
       { method: "POST" },
+    ),
+
+  getGitWriteContext: (projectId: string) =>
+    request<GitWriteContext>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/write-context`,
+    ),
+
+  createGitBranch: (projectId: string, input: GitBranchCreateInput) =>
+    request<GitBranchCreateResult>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/branches`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  commitGitWorkspace: (projectId: string, input: GitCommitInput) =>
+    request<GitCommitResult>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/commit`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  pushGitWorkspace: (projectId: string, input: GitPushInput) =>
+    request<GitPushResult>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/push`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  createGitPullRequest: (
+    projectId: string,
+    input: GitPullRequestInput,
+  ) =>
+    request<GitPullRequestResult>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/pull-requests`,
+      { method: "POST", body: JSON.stringify(input) },
     ),
 };
 

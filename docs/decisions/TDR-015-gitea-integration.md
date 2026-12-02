@@ -1,8 +1,8 @@
 # TDR-015 实验室 Gitea 集成：回环只读浏览到完整 Git 协作
 
-- 状态：Proposed（2026-12-02；T-015A 只读连接与浏览已由用户验收；T-015B
-  克隆与本机工作区已实现并完成真实 Gitea 验证，详情超时误报已修复，待用户
-  UI 验收；T-015C 未实现）
+- 状态：Accepted（2026-12-02；T-015A 只读连接与浏览、T-015B 克隆与本机工作区
+  已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，真实远端
+  push/PR 与用户逐次授权验收待完成）
 - 日期：2026-12-02
 - 决策人：用户（产品负责人；2026-12-02 选择“完整 Git 协作”与“我手动开隧道，
   Harness 检测”）；实现：Qoder
@@ -68,7 +68,7 @@
   pull 前必须检查未提交变更，失败不自动重置、不丢弃本地改动。
 - 读到的代码只有在用户通过既有数据出机策略授权后才能进入模型上下文。
 
-**T-015C 分支、提交、推送与 PR（未实现）**
+**T-015C 分支、提交、推送与 PR（已实现，真实远端写入待逐次授权验收）**
 
 - 新建分支只能从显式选择的基线创建；默认禁止直接在受保护 `main` 提交或推送。
 - 提交前显示待提交文件与 diff 摘要；提交作者身份使用用户本机 Git 配置，
@@ -179,3 +179,51 @@
   可达但响应过慢；前端错误带仓库名。真实详情复测约 0.54 秒。
 - 仍未实现：分支创建、提交、推送、PR 创建/审批/合并；这些属于 T-015C，需用户
   当次授权并只使用一次性功能分支。
+
+## 8. 实现记录（2026-12-02，T-015C）
+
+- T-015A/T-015B 验收：用户 2026-12-02 确认 T-015B 与详情超时修复通过，并批准
+  进入 T-015C。TDR-015 转 `Accepted`；T-015C 的真实远端写入仍需逐次确认。
+- 后端扩展 `src/harness/gitea.py`：新增仓库概要、分支列表/单分支、创建 PR
+  的最小写接口；仅 `POST /api/v1/repos/{owner}/{repo}/pulls`，不实现合并、
+  批准或删除分支。409/422 映射为 `gitea_request_rejected`，401/403/404 保持
+  既有分级；所有字段与路径继续校验。
+- 后端新增 `src/harness/gitea_workspace.py` 写操作：
+  - `write-context` 汇总当前/默认/受保护分支、本地/远端分支、身份与 ahead/behind；
+  - 创建分支只允许从显式本地基线、干净工作区、非 detached HEAD，且名称经
+    `git check-ref-format --branch`；
+  - 提交前再次检查分支保护与默认分支；只提交用户勾选且在变更列表中的路径，
+    拒绝 ignored/unmerged、未知路径与预暂存索引；作者身份从用户本机 Git 配置
+    读取并通过 `GIT_AUTHOR_*`/`GIT_COMMITTER_*` 注入，不修改全局身份；
+  - push 必须 `confirm=true`，只推送当前分支，`--porcelain --no-tags`，不使用
+    force、不推标签；推送前审计 `gitea.push` attempt，结束后记录 ok/failed；
+    审计写失败则取消远程写；
+  - PR 必须 `confirm=true`，head 必须已存在于远端、base 必须存在于远端且不同于
+    head；标题/描述有长度与控制字符校验；创建前审计 `gitea.pull_request`；
+    成功后只返回编号、标题与链接，不自动合并、批准或删除分支。
+- 新增会话保护 API：`GET .../write-context`、`POST .../branches`（201）、
+  `POST .../commit`、`POST .../push`、`POST .../pull-requests`（201）；错误统一
+  经 `GiteaError` 映射，不返回令牌。
+- 前端 `CodeWorkspace`：写操作上下文、创建功能分支、逐文件勾选提交、推送确认、
+  PR 表单与成功链接；受保护分支、身份缺失、未推送分支分别禁用对应按钮并显示
+  原因；所有远程写继续使用 `window.confirm`。
+- 测试（2026-12-02）：Python **176 passed**（T-015C 新增 12 项，覆盖会话、
+  write-context、分支基线/脏工作区、提交保护与身份、预暂存索引、push 确认与
+  审计、拒绝不泄漏令牌、PR 需先推送与只创建 PR）；前端 **51 passed / 10 文件**
+  （代码工作区增至 11 项）；Ruff 全绿；mypy 23 源文件；`npm run build`
+  **49 modules**（JS 310.05 kB / gzip 93.37；CSS 35.82 kB / gzip 6.94；
+  `index-vNhdSs0u.js` / `index-kNO_3O6R.css`）。
+- UI 冒烟（headless Edge CDP，临时 home `build/ui-smoke-t015c/home`，真实回环
+  Gitea 与真实身份）：初始 `main` 显示受保护且提交/推送禁用；创建
+  `feature/ui-smoke-1796224633402` 后显示可写；写入临时未跟踪文件并提交成功
+  （`06e75a1`），无 inline error/warning；推送按钮可用、PR 因未推送而禁用；
+  1440/390 视口无横向溢出。**未点击 push 或创建 PR**，未向远端写入。截图
+  `build/ui-smoke-t015c/shots/`（仓库忽略）。
+- 分发包（2026-12-02）：按 T-015C 源码重建 Windows `dist/Harness.exe`
+  （21,616,591 字节，SHA-256 `a285e8cd…`）、Linux one-file
+  `Harness-linux-x86_64`（23,829,584 字节，SHA-256 `f9300b5f…`）与 `.deb`
+  （23,489,950 字节，SHA-256 `9155002b…`）；one-file 与 `.deb` 内二进制哈希一致。
+  Windows 与 Linux one-file 均复验新静态资源、Gitea 401/bootstrap 与 `--stop`。
+- 未验证：真实远端 push 与 PR 创建（需用户逐次确认并使用一次性功能分支）；
+  受保护分支拒绝的真实远端行为；Gitea 端 PR 字段与审批规则；原生 Ubuntu 包内
+  写操作；T-015C 新包未在原生 Ubuntu 桌面复验。

@@ -1,4 +1,4 @@
-"""Read-only Gitea integration over a user-managed loopback tunnel.
+"""Gitea API access over a user-managed loopback tunnel.
 
 The lab Gitea instance is reachable only through an SSH local port forward to
 ``127.0.0.1:13000``. Harness never creates, manages, or stores tunnel or SSH
@@ -7,9 +7,11 @@ credential store under ``harness:gitea:<profile>`` and is sent only in an
 HTTP Authorization header. It is never placed in a URL, argv, response body,
 event log, audit record, SQLite row, or frontend storage.
 
-This module currently implements connection diagnostics and read-only
-repository browsing. Clone, branch, commit, push, and pull-request creation
-belong to later phases in TDR-015 and are intentionally absent here.
+Read operations cover connection diagnostics and repository browsing. The
+only remote write in this module is pull-request creation; branch, commit, and
+push remain in :mod:`harness.gitea_workspace`, where the token is injected only
+into a child-process environment. Pull-request merge, approval, and branch
+deletion are intentionally absent.
 """
 
 from __future__ import annotations
@@ -105,6 +107,16 @@ class GiteaPayloadError(GiteaError):
             f"Gitea 返回了无法识别的数据：{detail}",
             http_status=502,
             error_type="gitea_payload",
+        )
+
+
+class GiteaRequestRejectedError(GiteaError):
+    def __init__(self, status_code: int, detail: str = "") -> None:
+        suffix = f"：{detail}" if detail else ""
+        super().__init__(
+            f"Gitea 拒绝了请求（HTTP {status_code}）{suffix}",
+            http_status=409 if status_code == 409 else 422,
+            error_type="gitea_request_rejected",
         )
 
 
@@ -209,6 +221,19 @@ def _optional_int(data: dict[str, Any], key: str) -> int:
     return 0
 
 
+def _response_message(response: httpx.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    message = payload.get("message")
+    if not isinstance(message, str):
+        return ""
+    return message.strip()[:300]
+
+
 def _dict(value: Any, context: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise GiteaPayloadError(f"{context} 不是对象")
@@ -257,7 +282,9 @@ class GiteaService:
         path: str,
         *,
         token: str,
+        method: str = "GET",
         params: dict[str, str | int] | None = None,
+        json_body: dict[str, object] | None = None,
     ) -> Any:
         headers = {
             "Authorization": f"token {token}",
@@ -265,7 +292,13 @@ class GiteaService:
         }
         try:
             with self._client() as client:
-                response = client.get(path, params=params, headers=headers)
+                response = client.request(
+                    method,
+                    path,
+                    params=params,
+                    headers=headers,
+                    json=json_body,
+                )
         except httpx.ConnectError as exc:
             raise GiteaUnreachableError() from exc
         except httpx.ConnectTimeout as exc:
@@ -279,6 +312,11 @@ class GiteaService:
             raise GiteaAuthError(response.status_code)
         if response.status_code == 404:
             raise GiteaNotFoundError()
+        if response.status_code in {409, 422}:
+            raise GiteaRequestRejectedError(
+                response.status_code,
+                _response_message(response),
+            )
         if response.status_code >= 400:
             raise GiteaError(
                 f"Gitea 返回 HTTP {response.status_code}；请检查服务状态与令牌权限。",
@@ -348,6 +386,77 @@ class GiteaService:
             repos=repos[:_MAX_LIST_ITEMS],
             truncated=len(payload) >= _MAX_LIST_ITEMS,
         )
+
+    def repo_info(self, owner: str, name: str) -> GiteaRepo:
+        """Read only the repository metadata needed for branch safety checks."""
+        owner = _validate_name(owner, "owner")
+        name = _validate_name(name, "repo")
+        token = self._read_token()
+        base = f"/api/v1/repos/{_quote(owner)}/{_quote(name)}"
+        return self._parse_repo(
+            _dict(self._request(base, token=token), "repo"),
+            "repo",
+        )
+
+    def list_branches(self, owner: str, name: str) -> list[GiteaBranch]:
+        owner = _validate_name(owner, "owner")
+        name = _validate_name(name, "repo")
+        token = self._read_token()
+        base = f"/api/v1/repos/{_quote(owner)}/{_quote(name)}/branches"
+        payload = _list(
+            self._request(
+                base,
+                token=token,
+                params={"limit": _MAX_BRANCHES},
+            ),
+            "branches",
+        )
+        return [self._parse_branch(item, "branches[]") for item in payload]
+
+    def get_branch(self, owner: str, name: str, branch: str) -> GiteaBranch:
+        owner = _validate_name(owner, "owner")
+        name = _validate_name(name, "repo")
+        branch = _validate_branch_name(branch)
+        token = self._read_token()
+        path = (
+            f"/api/v1/repos/{_quote(owner)}/{_quote(name)}"
+            f"/branches/{_quote(branch)}"
+        )
+        return self._parse_branch(
+            _dict(self._request(path, token=token), "branch"),
+            "branch",
+        )
+
+    def create_pull_request(
+        self,
+        owner: str,
+        name: str,
+        *,
+        title: str,
+        body: str,
+        head: str,
+        base_branch: str,
+    ) -> GiteaPullRequest:
+        owner = _validate_name(owner, "owner")
+        name = _validate_name(name, "repo")
+        title = _validate_pull_title(title)
+        body = _validate_pull_body(body)
+        head = _validate_branch_name(head)
+        base_branch = _validate_branch_name(base_branch)
+        token = self._read_token()
+        path = f"/api/v1/repos/{_quote(owner)}/{_quote(name)}/pulls"
+        payload = self._request(
+            path,
+            token=token,
+            method="POST",
+            json_body={
+                "title": title,
+                "body": body,
+                "head": head,
+                "base": base_branch,
+            },
+        )
+        return self._parse_pull(_dict(payload, "pull"), "pull")
 
     def get_repo(self, owner: str, name: str) -> GiteaRepoDetail:
         owner = _validate_name(owner, "owner")
@@ -482,6 +591,46 @@ class GiteaService:
             updated_at=_optional_str(data, "updated_at"),
             html_url=_optional_str(data, "html_url"),
         )
+
+
+def _validate_branch_name(value: str) -> str:
+    value = value.strip()
+    if (
+        not value
+        or len(value) > 200
+        or value.startswith("-")
+        or value.endswith("/")
+        or "\\" in value
+        or any(ord(char) < 33 or ord(char) == 127 for char in value)
+    ):
+        raise GiteaError(
+            "非法的 Git 分支名。",
+            http_status=400,
+            error_type="gitea_invalid_branch",
+        )
+    return value
+
+
+def _validate_pull_title(value: str) -> str:
+    value = value.strip()
+    if not value or len(value) > 255 or any(ord(char) < 32 for char in value):
+        raise GiteaError(
+            "PR 标题必须在 1 到 255 个字符之间，且不能包含控制字符。",
+            http_status=400,
+            error_type="gitea_invalid_pull_title",
+        )
+    return value
+
+
+def _validate_pull_body(value: str) -> str:
+    value = value.strip()
+    if len(value) > 10_000:
+        raise GiteaError(
+            "PR 描述最多 10000 个字符。",
+            http_status=400,
+            error_type="gitea_invalid_pull_body",
+        )
+    return value
 
 
 def _validate_name(value: str, label: str) -> str:
