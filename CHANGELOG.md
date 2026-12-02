@@ -27,6 +27,18 @@ All notable changes to Harness are documented in this file.
   `build/ui-smoke-t014/shots/`（仓库忽略，headless Edge CDP；应用内浏览器本次
   viewport 0x0，未取得应用内截图）。`AGENTS.md` 基线仍为 142 / 28，待用户
   视觉复核时一并决定是否更新为 142 / 31；TDR-014 保持 `Proposed`。
+- 2026-12-02 按 T-014 UI 源码重建全部分发包：Windows
+  `dist/Harness.exe` **21,564,505 字节** SHA-256 `5c42461a…`；Linux
+  `dist/Harness` **23,774,712 字节** SHA-256 `fef546c1…`；`.deb`
+  `harness-workbench_0.0.1_amd64.deb` **23,435,482 字节** SHA-256 `795ce428…`，
+  `Version 0.0.1`、`amd64`、`Installed-Size 23288`。Windows 包实测 health 与
+  根页面 200，引用新 `index-DJjTpwVi.js` / `index-CMxJmXje.css`，未认证 API
+  401，重复启动复用，`--stop` 删除 `runtime.json` 并释放端口。Linux one-file
+  `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303
+  port=54661`，停止后端口释放；另测根页面引用新资源且均 200；`.deb` 解包
+  二进制哈希一致并复验通过。两份 Linux 产物已复制到 Windows `dist/`，哈希与
+  WSL 构建一致。Linux 证据仍来自 WSL，未执行 `apt install`/卸载；三份产物均
+  未签名；详见 `docs/WORKBOARD.md` 3.13。
 - 新增 T-013 Ubuntu 26.04 分发构建：`packaging/linux/` 提供冻结入口、PyInstaller
   one-file spec、`build.sh` 与无头验收 `verify.sh`，以及 `.deb` 元数据、`.desktop`
   入口、SVG 图标和包内 README。构建产物为 `Harness` one-file 与

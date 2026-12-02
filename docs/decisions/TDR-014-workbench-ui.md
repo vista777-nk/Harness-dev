@@ -81,6 +81,7 @@
 系统/手动明暗主题、检查点/执行 disclosure、`≤1120px` 抽屉与 `≤820px` 单列
 均已落地；前端 31 项、Python 142 项测试与 Ruff/mypy 全部通过。回环 1440 /
 1024 / 390 视口实测无横向溢出；截图由 headless Edge CDP 生成，应用内浏览器
-本次返回 `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`，未取得应用内截图。证据与
+本次返回 `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`，未取得应用内截图。Windows
+`dist/Harness.exe` 与 Linux one-file/`.deb` 已按同一 UI 源码重建并冒烟，哈希与
 命令见 `docs/WORKBOARD.md` 3.13。用户批准前不更新本 TDR 状态与 `AGENTS.md`
 测试基线。

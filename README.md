@@ -135,6 +135,8 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
+2026-12-02 已按 T-014 UI 重建当前 `dist\Harness.exe`（21,564,505 字节，
+SHA-256 `5c42461a…`），包内引用新的三栏界面资源。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
 
@@ -168,8 +170,10 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64` 与 `harness-workbench_0.0.1_amd64.deb`（构建产物被 Git
-忽略）。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收通过，但未逐项
+`Harness-linux-x86_64`（23,774,712 字节，SHA-256 `fef546c1…`）与
+`harness-workbench_0.0.1_amd64.deb`（23,435,482 字节，SHA-256 `795ce428…`），
+均为 2026-12-02 按 T-014 UI 重建，构建产物被 Git 忽略。用户已于 2026-12-02
+在本机双系统 Ubuntu 26.04 整体验收通过，但未逐项
 书面提供桌面菜单、系统浏览器、zenity、Secret Service、`apt install`/卸载与真实
 模型调用的结果；这些细节仍标“未单独复验”。
 

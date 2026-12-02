@@ -608,6 +608,42 @@
   **142 / 28**，T-014 新增 3 项前端测试后当前实际 **142 / 31**；基线更新
   待用户复核时一并批准。
 
+分发包重建（2026-12-02，用户指出 `.exe` 与 `.deb` 仍是旧 UI）：
+
+- 原因：此前只重建了 `src/harness/web`，`dist/Harness.exe` 与 Linux `.deb`
+  仍包含旧静态资源；本次按 T-014 源码重新打包，不改动功能代码。
+- Windows：`powershell -File packaging/windows/build.ps1` 重建成功。
+  `dist/Harness.exe` **21,564,505 字节**，SHA-256
+  `5c42461a1a56358829d97cb1e698be4eb25e6e0d636c155486e541b89e1582b1`。
+  临时 home `build/package-verify-win-t014`、端口 4278：health 200、根页面 200，
+  实际引用 `/assets/index-DJjTpwVi.js` 与 `/assets/index-CMxJmXje.css`，两者
+  均 200；未认证 `/api/runs` 401。第二次启动复用同一后台并输出“Harness 已在
+  运行”（退出码 0，`--no-browser` 下不弹窗）；`--stop` 输出已停止，
+  `runtime.json` 删除、端口释放。未使用 OS 级鼠标/键盘/UIA。
+- Ubuntu：在 WSL Ubuntu 26.04.1（x86_64、Python 3.14.4、PyInstaller 6.22.3）
+  将当前源码与 Web 资源同步到 `/home/chisato/harness-build-src` 后执行
+  `HARNESS_BUILD_VENV=/home/chisato/harness-build-src/.venv-linux bash
+  packaging/linux/build.sh`。产物：
+  - `dist/Harness` **23,774,712 字节**，SHA-256
+    `fef546c129a6573c05d372125776a241e538765b1f988ef762cc513e838a9d68`；
+  - `dist/harness-workbench_0.0.1_amd64.deb` **23,435,482 字节**，SHA-256
+    `795ce42866cd629b79ddae414fe5747538201e05cf254434f77405686e80b99a`，
+    `Version 0.0.1`、`Architecture amd64`、`Installed-Size 23288`。
+  `packaging/linux/verify.sh ./dist/Harness` 输出
+  `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=54661`，
+  随后停止、端口释放、`Linux executable acceptance passed.`。另以临时 home
+  实测根页面引用上述新 JS/CSS 且均 200（端口 53975）。`.deb` 解包后的
+  `/opt/harness/Harness` 哈希与 one-file 一致，`verify.sh` 复验通过
+  （端口 47457）；`/usr/bin/harness` 符号链接指向 `/opt/harness/Harness`。
+  两份产物已复制到 Windows `dist/`（`Harness-linux-x86_64` 与 `.deb`），
+  哈希与 WSL 构建一致。
+- 限制：Linux 证据仍来自 WSL，不等于原生 Ubuntu 桌面逐项复验；未执行
+  `apt install`/卸载，未验证桌面菜单、系统浏览器、zenity 与 Secret Service；
+  三个产物均未签名。Windows 本次未重复验证 MessageBox 图形弹窗，T-008 的
+  用户验收结论不变。
+- 回归不受影响：Python **142 passed**、前端 **31 passed**、Ruff 与 mypy 全绿。
+  T-014 仍在等待用户视觉复核；分发包已与当前 `src/harness/web` 对齐。
+
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
