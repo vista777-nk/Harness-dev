@@ -402,6 +402,8 @@ describe("App", () => {
           detail: "",
           checked_at: "2026-12-02T12:00:00+00:00",
         }),
+      "GET /api/gitea/workspaces": () =>
+        jsonResponse({ workspaces: [], warnings: [] }),
       "GET /api/gitea/repos": () =>
         jsonResponse({
           repos: [
@@ -428,6 +430,187 @@ describe("App", () => {
 
     expect(await screen.findByText("已连接 · v28.4.0")).toBeInTheDocument();
     expect(await screen.findByText("RZTL/pilot-sandbox")).toBeInTheDocument();
+  });
+
+  it("opens a full-width code workspace from a local Gitea workspace", async () => {
+    const workspace = {
+      project_id: PROJECT.id,
+      project_name: PROJECT.name,
+      root: PROJECT.root,
+      owner: "RZTL",
+      repo: "pilot-sandbox",
+      full_name: "RZTL/pilot-sandbox",
+      remote_url: "http://127.0.0.1:13000/RZTL/pilot-sandbox.git",
+      branch: "main",
+      upstream: "origin/main",
+      ahead: 1,
+      behind: 0,
+      dirty: true,
+      change_count: 1,
+      last_commit: "abc1234",
+      last_commit_subject: "Initial import",
+      last_commit_author: "Lab Researcher",
+      last_commit_at: "2026-12-02T09:00:00+08:00",
+    };
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([PROJECT]),
+      "GET /api/gitea/status": () =>
+        jsonResponse({
+          configured: true,
+          base_url: "http://127.0.0.1:13000",
+          provider: "gitea",
+          profile: "lab",
+          reachable: true,
+          authenticated: true,
+          version: "28.4.0",
+          user: { login: "vista777-nk", full_name: "Lab Researcher" },
+          detail: "",
+          checked_at: "2026-12-02T12:00:00+00:00",
+        }),
+      "GET /api/gitea/repos": () =>
+        jsonResponse({ repos: [], truncated: false }),
+      "GET /api/gitea/workspaces": () =>
+        jsonResponse({ workspaces: [workspace], warnings: [] }),
+      "GET /api/gitea/workspaces/prj-1": () =>
+        jsonResponse({
+          ...workspace,
+          changes: [
+            { code: ".M", path: "docs/readme.md", kind: "tracked" },
+          ],
+          changes_truncated: false,
+          diffstat: " docs/readme.md | 2 +-",
+          diffstat_truncated: false,
+        }),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Gitea" }));
+    expect(await screen.findByText("demo")).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("button", { name: "打开代码工作区" }),
+    );
+
+    expect(
+      await screen.findByRole("main", { name: "Gitea 代码工作区" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "RZTL/pilot-sandbox" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("docs/readme.md")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "运行控制" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "← 返回工作台" }));
+    expect(await screen.findByText("已连接 · v28.4.0")).toBeInTheDocument();
+  });
+
+  it("shows a success banner after cloning a Gitea repository", async () => {
+    const repo = {
+      id: 17,
+      owner: "RZTL",
+      name: "pilot-sandbox",
+      full_name: "RZTL/pilot-sandbox",
+      private: true,
+      description: "integration sandbox",
+      default_branch: "main",
+      html_url: "http://127.0.0.1:13000/RZTL/pilot-sandbox",
+      updated_at: "2026-12-02T10:00:00+08:00",
+    };
+    const workspace = {
+      project_id: PROJECT.id,
+      project_name: PROJECT.name,
+      root: PROJECT.root,
+      owner: "RZTL",
+      repo: "pilot-sandbox",
+      full_name: "RZTL/pilot-sandbox",
+      remote_url: "http://127.0.0.1:13000/RZTL/pilot-sandbox.git",
+      branch: "main",
+      upstream: "origin/main",
+      ahead: 0,
+      behind: 0,
+      dirty: false,
+      change_count: 0,
+      last_commit: "abc1234",
+      last_commit_subject: "Initial import",
+      last_commit_author: "Lab Researcher",
+      last_commit_at: "2026-12-02T09:00:00+08:00",
+    };
+    installFetch({
+      "GET /api/health": () => jsonResponse(HEALTH),
+      "GET /api/runs": () => jsonResponse([]),
+      "GET /api/credentials": () => jsonResponse([]),
+      "GET /api/policies": () => jsonResponse(POLICY_SUMMARY),
+      "GET /api/projects": () => jsonResponse([PROJECT]),
+      "GET /api/gitea/status": () =>
+        jsonResponse({
+          configured: true,
+          base_url: "http://127.0.0.1:13000",
+          provider: "gitea",
+          profile: "lab",
+          reachable: true,
+          authenticated: true,
+          version: "28.4.0",
+          user: { login: "vista777-nk", full_name: "Lab Researcher" },
+          detail: "",
+          checked_at: "2026-12-02T12:00:00+00:00",
+        }),
+      "GET /api/gitea/repos": () =>
+        jsonResponse({ repos: [repo], truncated: false }),
+      "GET /api/gitea/workspaces": () =>
+        jsonResponse({ workspaces: [], warnings: [] }),
+      "GET /api/gitea/repos/RZTL/pilot-sandbox": () =>
+        jsonResponse({
+          repo,
+          branches: [],
+          commits: [],
+          pulls: [],
+          issues: [],
+        }),
+      "POST /api/gitea/repos/RZTL/pilot-sandbox/clone": () =>
+        jsonResponse(
+          {
+            project: PROJECT,
+            workspace,
+            output: "Cloning into...",
+            output_truncated: false,
+          },
+          201,
+        ),
+      "GET /api/gitea/workspaces/prj-1": () =>
+        jsonResponse({
+          ...workspace,
+          changes: [],
+          changes_truncated: false,
+          diffstat: "",
+          diffstat_truncated: false,
+        }),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Gitea" }));
+    await user.click(
+      await screen.findByRole("button", { name: /RZTL\/pilot-sandbox/ }),
+    );
+    const destination = screen.getByLabelText("完整目标目录（绝对路径）");
+    await user.type(destination, "F:\\linux\\Documents\\pilot-sandbox");
+    await user.click(
+      screen.getByRole("button", { name: "克隆 RZTL/pilot-sandbox" }),
+    );
+
+    const text = await screen.findByText(/已克隆 RZTL\/pilot-sandbox 到/);
+    const banner = text.closest(".banner");
+    expect(banner).not.toBeNull();
+    expect(banner).toHaveClass("banner-success");
+    expect(banner).toHaveAttribute("role", "status");
   });
 
   it("creates a run from the form and selects it", async () => {

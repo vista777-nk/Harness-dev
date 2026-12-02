@@ -49,6 +49,16 @@ from .gitea import (
     GiteaService,
     GiteaStatus,
 )
+from .gitea_workspace import (
+    GitRunner,
+    GitWorkspaceCloneInput,
+    GitWorkspaceCloneResult,
+    GitWorkspaceDiff,
+    GitWorkspaceList,
+    GitWorkspaceOperation,
+    GitWorkspaceService,
+    GitWorkspaceStatus,
+)
 from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
 from .models import (
     ActionApproval,
@@ -138,6 +148,7 @@ def create_app(
     credential_backend: CredentialBackend | None = None,
     model_transport: httpx.BaseTransport | None = None,
     gitea_transport: httpx.BaseTransport | None = None,
+    git_runner: GitRunner | None = None,
 ) -> FastAPI:
     """Build the app with explicit stores so tests can use a temporary home."""
     settings.ensure_dirs()
@@ -159,6 +170,11 @@ def create_app(
         ModelAdapter(transport=model_transport),
     )
     project_registry = ProjectRegistry(settings.projects_path)
+    git_workspaces = GitWorkspaceService(
+        project_registry,
+        credentials,
+        runner=git_runner,
+    )
     action_store = ActionStore(settings.db_path)
     action_runtime = ActionRuntime(
         store,
@@ -205,6 +221,7 @@ def create_app(
     app.state.gitea = gitea_service
     app.state.model_gateway = model_gateway
     app.state.projects = project_registry
+    app.state.git_workspaces = git_workspaces
     app.state.action_store = action_store
     app.state.action_runtime = action_runtime
     app.state.agent_store = agent_store
@@ -553,6 +570,77 @@ def create_app(
     def gitea_repo(owner: str, repo: str) -> GiteaRepoDetail:
         try:
             return gitea_service.get_repo(owner, repo)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.get(
+        "/api/gitea/workspaces",
+        response_model=GitWorkspaceList,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspaces() -> GitWorkspaceList:
+        try:
+            return git_workspaces.list_workspaces()
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/repos/{owner}/{repo}/clone",
+        response_model=GitWorkspaceCloneResult,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_clone(
+        owner: str,
+        repo: str,
+        data: GitWorkspaceCloneInput,
+    ) -> GitWorkspaceCloneResult:
+        try:
+            return git_workspaces.clone(owner, repo, data)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.get(
+        "/api/gitea/workspaces/{project_id}",
+        response_model=GitWorkspaceStatus,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace(project_id: str) -> GitWorkspaceStatus:
+        try:
+            return git_workspaces.get_status(project_id)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.get(
+        "/api/gitea/workspaces/{project_id}/diff",
+        response_model=GitWorkspaceDiff,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_diff(project_id: str) -> GitWorkspaceDiff:
+        try:
+            return git_workspaces.get_diff(project_id)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/workspaces/{project_id}/fetch",
+        response_model=GitWorkspaceOperation,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_fetch(project_id: str) -> GitWorkspaceOperation:
+        try:
+            return git_workspaces.fetch(project_id)
+        except GiteaError as exc:
+            raise _gitea_http_error(exc) from exc
+
+    @app.post(
+        "/api/gitea/workspaces/{project_id}/pull",
+        response_model=GitWorkspaceOperation,
+        dependencies=[Depends(require_session)],
+    )
+    def gitea_workspace_pull(project_id: str) -> GitWorkspaceOperation:
+        try:
+            return git_workspaces.pull(project_id)
         except GiteaError as exc:
             raise _gitea_http_error(exc) from exc
 

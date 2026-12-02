@@ -428,3 +428,69 @@ export interface GiteaRepoDetail {
   pulls: GiteaPullRequest[];
   issues: GiteaIssue[];
 }
+
+export interface GitChange {
+  code: string;
+  path: string;
+  kind: string;
+}
+
+export interface GitWorkspaceSummary {
+  project_id: string;
+  project_name: string;
+  root: string;
+  owner: string;
+  repo: string;
+  full_name: string;
+  remote_url: string;
+  branch: string;
+  upstream: string;
+  ahead: number;
+  behind: number;
+  dirty: boolean;
+  change_count: number;
+  last_commit: string;
+  last_commit_subject: string;
+  last_commit_author: string;
+  last_commit_at: string;
+}
+
+export interface GitWorkspaceStatus extends GitWorkspaceSummary {
+  changes: GitChange[];
+  changes_truncated: boolean;
+  diffstat: string;
+  diffstat_truncated: boolean;
+}
+
+export interface GitWorkspaceList {
+  workspaces: GitWorkspaceSummary[];
+  warnings: string[];
+}
+
+export interface GitWorkspaceDiff {
+  project_id: string;
+  full_name: string;
+  diff: string;
+  truncated: boolean;
+}
+
+export interface GitWorkspaceCloneInput {
+  destination: string;
+  project_name: string;
+  allow_run_command: boolean;
+}
+
+export interface GitWorkspaceCloneResult {
+  project: Project;
+  workspace: GitWorkspaceSummary;
+  output: string;
+  output_truncated: boolean;
+}
+
+export interface GitWorkspaceOperation {
+  ok: boolean;
+  message: string;
+  output: string;
+  output_truncated: boolean;
+  workspace: GitWorkspaceStatus;
+}

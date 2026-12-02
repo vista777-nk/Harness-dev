@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A Gitea 只读浏览待真实令牌/隧道验收；之后 T-015B/C 与 T-007**。
+> 最近核实：2026-12-02（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A Gitea 只读连接/浏览已由用户实机验收；T-015B 克隆与本机工作区已实现并完成真实 Gitea 验证，待用户 UI 验收；之后 T-015C 与 T-007**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -53,15 +53,28 @@ Ubuntu 26.04.1（x86_64、Python 3.14.4）用 PyInstaller 6.22.3 构建 one-file
 明暗主题、窄屏抽屉/单列；功能 API 不变。Windows `dist/Harness.exe` 与 Linux
 one-file/`.deb` 已按同一 UI 源码重建并冒烟。Python 152、前端 36 测试与构建通过，
 回环布局截图已留证；**视觉与交互尚未经用户验收，TDR-014 仍为 `Proposed`**。
-T-015A 新增 **Gitea 只读集成候选**：固定访问 `http://127.0.0.1:13000`，SSH
-本地转发由用户手动建立；令牌存操作系统凭证库 `harness:gitea:lab`，API 只在
-Authorization 头使用，不落盘、不回传；后端提供连接状态、仓库列表、分支、最近
-提交、开放 PR 与 Issue 的只读接口，前端右侧新增「Gitea」标签。未保存令牌时
-返回 200/`configured=false`，不访问网络；本阶段没有任何克隆、分支、提交、推送、
-PR 创建或隧道管理代码。**真实令牌与真实隧道尚未验收，TDR-015 仍为 `Proposed`**。
-2026-12-02 已按同一源码重建 Windows `dist\Harness.exe` 与 Linux one-file/`.deb`；
-新包包含 Gitea 标签，Windows 包已复验 health、静态资源、未认证状态接口与
-`--stop`，Linux 包已复验 one-file/.deb 哈希一致及 Gitea UI/API。
+T-015A **Gitea 只读集成已由用户实机验收**（2026-12-02 截图：`已连接 ·
+v28.4.0`、`@vista777-nk`、四个仓库）：固定访问 `http://127.0.0.1:13000`，
+SSH 本地转发由用户手动建立；令牌存操作系统凭证库 `harness:gitea:lab`，API
+只在 Authorization 头使用，不落盘、不回传；后端提供连接状态、仓库列表、分支、
+最近提交、开放 PR 与 Issue 的只读接口，前端右侧「Gitea」标签。T-015B 新增
+**克隆与本机工作区候选**：用户显式选择绝对目标路径克隆并登记为项目；本机
+工作区摘要、变更列表、diffstat、按需 diff、显式 fetch 与 `pull --ff-only`；
+脏工作区、detached HEAD 与非快进 pull 一律 409，不自动 stash/reset。令牌只从
+OS 凭证库读取，只通过 Git 子进程环境注入 `http.extraHeader`，不进入 argv、URL、
+`.git/config`、响应或日志；Git 子进程禁用 system/global 配置、代理、重定向、
+凭证助手与 hooks。前端新增全宽「代码工作区」，Gitea 面板新增本机工作区与克隆
+表单。真实 Gitea 18/18 检查通过：克隆 `RZTL/pilot-sandbox` 成功，fetch 与干净
+pull 成功，本地脏文件使 pull 返回 409，令牌未出现在受检位置；确认 Gitea 28.4.0
+的 Git HTTP 接受 `Authorization: token <PAT>`。**用户尚未对代码工作区做视觉与
+交互验收，TDR-015 仍为 `Proposed`；分支/提交/推送/PR 属 T-015C，未实现。**
+2026-12-02 已按 T-015B 源码重建 Windows `dist\Harness.exe` 与 Linux
+one-file/`.deb`；新包包含全宽代码工作区，Windows 包已复验 health、静态资源、
+未认证 Gitea 接口与 `--stop`，Linux 包已复验 one-file/.deb 哈希一致及
+Gitea UI/API。随后修复用户截图中的矛盾提示：`RZTL/RZTL` 详情因提交列表默认
+携带 diff/验证/文件明细而超过 6 秒，被误报为“隧道未连接”。现在提交请求改为
+精简字段，读超时独立返回 `gitea_timeout`，真实详情约 0.5 秒；Python **164**、
+前端 **45** 测试通过，三份分发包再次重建。
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
 `4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
@@ -72,11 +85,11 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **152 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
-| 前端测试 | Vitest **36 passed**（9 文件：事件合并 2、主流程 9、Gitea 面板 4、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
-| 前端构建 | `tsc --noEmit` + Vite 构建通过（48 modules；JS 291.19 kB / CSS 28.66 kB；gzip 88.72 / 6.03；`index-CdwGci3f.js` / `index-5cHBhjYk.css`） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
+| 单元与集成测试 | **164 passed**（Python），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest` |
+| 前端测试 | Vitest **45 passed / 10 文件**（事件合并 2、主流程 11、Gitea 面板 6、代码工作区 5、检查点面板 3、凭证面板 2、策略面板 2、模型调用面板 3、动作面板 4、Agent 面板 7） | `cd frontend; npm run test` |
+| 前端构建 | `tsc --noEmit` + Vite 构建通过（49 modules；JS 301.53 kB / CSS 33.85 kB；gzip 91.31 / 6.69；`index-4MZv8PH6.js` / `index-BYOAbhUi.css`） | `cd frontend; npm run build`；输出 `src/harness/web/index.html` 与 `assets/` |
 | Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise` |
-| mypy strict | **no issues found in 22 source files** | `.\.venv\Scripts\python.exe -m mypy` |
+| mypy strict | **no issues found in 23 source files** | `.\.venv\Scripts\python.exe -m mypy` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
@@ -100,10 +113,14 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | Windows 单文件启动器（T-008） | ✅ Windows 本机验收通过（2026-12-02 用户验收，`281a003`）；Ubuntu 未验证 | PyInstaller **6.22.3** one-file 构建 `dist\Harness.exe`（21,559,902 字节，SHA-256 `dbbf4106…`）；临时 home `data/t008-live/final4-home`，默认端口 **4276**。首次运行 PID 100428：`/api/health` 200、`/` 200、静态 JS/CSS 200；bootstrap 200 设置 `harness_session`。`Harness.exe --stop` 退出码 0，进程退出、`runtime.json` 删除、端口无 LISTENING。再次启动 PID 101036，应用内浏览器加载页面并触发顶栏“停止后台”，页面显示“Harness 已停止”，backend.log 记录完整 graceful shutdown，进程/端口/运行时文件均清理。第三次启动 PID 100780，再次运行复用同一 PID，`--stop` 退出码 0。重复启动提示为 Windows `MessageBoxW`（标题“Harness 已在运行”，含基础 URL），实现在 `notify.py`；T-008 时 4 项单测，T-013 扩为 9 项，实际弹窗已由用户验收。证据 `data/t008-live/final4-home`（仓库忽略）；详见 `WORKBOARD.md` 3.11 与 `docs/decisions/TDR-008-windows-packaging.md` | 未签名、无安装器/更新/托盘；one-file 首次启动需解压；Anaconda `Library/bin` DLL 白名单需随环境升级复核；控制台窗口短暂出现；打包版凭证保存/读取与真实模型调用未实测；弹窗与停止入口已由用户验收；Ubuntu 未验证 |
 | Ubuntu 构建（T-013） | WSL Ubuntu 26.04.1 构建通过；原生未验证 | WSL 26.04.1 LTS（内核 6.18.33.2-microsoft-standard-WSL2，x86_64，Python 3.14.4）用 PyInstaller **6.22.3** 构建：`dist/Harness` **23,769,536 字节** SHA-256 `30a43401…`；`harness-workbench_0.0.1_amd64.deb` **23,430,486 字节** SHA-256 `178569d9…`。产物已复制到 Windows `dist/`（`Harness-linux-x86_64` 与 `.deb`），两侧哈希一致。`packaging/linux/verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=53707`，停止后端口释放、backend.log 无 Traceback。证据见 `WORKBOARD.md` 3.12 |
 | 分发包重建（T-014） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 按 T-014 UI 源码重建：`dist/Harness.exe` **21,564,505 字节** SHA-256 `5c42461a…`；`Harness-linux-x86_64` **23,774,712 字节** SHA-256 `fef546c1…`；`harness-workbench_0.0.1_amd64.deb` **23,435,482 字节** SHA-256 `795ce428…`。Windows 包实测 health/根页面 200，引用新 `index-DJjTpwVi.js` 与 `index-CMxJmXje.css`，未认证 API 401，重复启动复用，`--stop` 清理运行时与端口。Linux one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=54661`，停止后端口释放；另测根页面引用新资源且均 200；`.deb` 解包二进制哈希一致并复验通过。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.13 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；Windows MessageBox 图形弹窗本次未重复验证 |
-| 分发包重建（T-015A） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015A 源码重建：`dist/Harness.exe` **21,576,931 字节** SHA-256 `42db736a…`；`Harness-linux-x86_64` **23,787,992 字节** SHA-256 `dd2e77b7…`；`.deb` **23,450,530 字节** SHA-256 `c7dc0c3a…`。Windows 包：health 200、根页面 200、`index-CdwGci3f.js`/`index-5cHBhjYk.css` 均 200，JS 含 Gitea UI，未认证 `/api/gitea/status` 401，bootstrap 后 200/`configured=false`；`--stop` 清理 runtime 与 4278 端口。Linux one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=43707`；`.deb` 内二进制哈希与 one-file 一致，解包二进制复验 Gitea UI、未认证 401、bootstrap 后 `configured=false`，停止后端口释放。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.14 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；真实 Gitea 令牌/隧道仍未验收 |
+| Gitea UI 冒烟（T-015B） | Windows 通过；headless Edge CDP；真实克隆 | 临时 home `build/ui-smoke-t015b/home`：Gitea 标签选择 `RZTL/pilot-sandbox`，填写唯一项目名与绝对目标路径后克隆；显示绿色 `banner-success` 并自动进入全宽代码工作区，分支 `main`、跟踪 `origin/main`、↑0 ↓0、变更“无”、最近提交 `0d70d79`，右栏开关隐藏。1440 视口 `scrollWidth=innerWidth=1406`，390 视口 `scrollWidth=innerWidth=390`、工作区 390，无横向溢出。截图 `build/ui-smoke-t015b/shots/code-workspace-1440.png`、`code-workspace-390.png`（仓库忽略）。冒烟发现成功提示误用红色横幅，已改为成功样式与 `role=status`，并补 1 项 App 测试 | 用户视觉验收仍未完成；未测试真实脏工作区在 UI 中的pull 拒绝与完整 diff 按钮 |
+| Gitea 克隆与工作区（T-015B，真实） | Windows 通过；真实 `RZTL/pilot-sandbox` 与手动隧道 | 临时 home `build/live-t015b/home-20261202-220927`，只写入凭证元数据后从 OS 凭证库读取真实 `gitea:lab` 令牌（长度 40，未打印）。克隆到 `build/live-t015b/pilot-sandbox-20261202-220927` 成功：分支 `main`、upstream `origin/main`、最近提交 `0d70d79`；fetch 与干净工作区 pull 成功。本地新增文件后状态 `dirty`（1 项），pull 返回 **409 / `git_dirty_worktree`**；删除后恢复干净并 pull 成功。18/18 检查通过：令牌不在 `.git/config`、任何 Git argv、状态/diff 响应、`harness.db`、`projects.json` 或后续 argv，只出现在子进程环境；origin 为回环 URL。真实请求确认 Gitea 28.4.0 Git HTTP 接受 `Authorization: token <PAT>`。脚本 `build/live_t015b.py` 与临时目录均被 Git 忽略。详见 `WORKBOARD.md` 3.15 | 未验证真实远端新提交导致的快进合并（本次 pull 时远端无新提交）；用户尚未做 UI 验收；令牌 scope 最小化与轮换未验证；分支/提交/推送/PR 未实现 |
+| Gitea 详情超时修复（T-015B 补充） | Windows 通过；真实隧道与 `RZTL/RZTL` | 用户截图显示绿色“已连接”同时出现红色“无法连接…请先建立 SSH 转发”。复现定位：`status` 0.26 秒、仓库列表 0.09 秒正常；`RZTL/RZTL` 详情在 `commits` 请求处超过 6 秒。Gitea `/commits` 默认携带 diff 统计/验证/文件明细，响应约 965,782 字节、耗时约 9.05 秒。修复为请求 `stat=false&verification=false&files=false` 并将超时拆分为连接 3 秒/读取 10 秒；读超时返回 **504 / `gitea_timeout`**，不再误报隧道未建立。真实服务复测详情 **0.54 秒、5 commits / 2 branches**；headless Edge UI 冒烟显示“已连接 · v28.4.0”、`RZTL/RZTL` 详情与分支/提交，`inline-error` 为空，1440 视口无横向溢出（`build/ui-smoke-t015c/shots/gitea-rztl-detail-1440.png`） | 未在慢速/拥塞隧道下重复压测；超时阈值 10 秒为当前经验值；用户尚未对该修复截图验收 |
+| 分发包重建（T-015A） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015A 源码重建：`dist/Harness.exe` **21,576,931 字节** SHA-256 `42db736a…`；`Harness-linux-x86_64` **23,787,992 字节** SHA-256 `dd2e77b7…`；`.deb` **23,450,530 字节** SHA-256 `c7dc0c3a…`。Windows 包：health 200、根页面 200、`index-CdwGci3f.js`/`index-5cHBhjYk.css` 均 200，JS 含 Gitea UI，未认证 `/api/gitea/status` 401，bootstrap 后 200/`configured=false`；`--stop` 清理 runtime 与 4278 端口。Linux one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=43707`；`.deb` 内二进制哈希与 one-file 一致，解包二进制复验 Gitea UI、未认证 401、bootstrap 后 `configured=false`，停止后端口释放。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.14 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名；当次尚未验收真实 Gitea 令牌/隧道（后由 T-015B 实机验证） |
+| 分发包重建（T-015B + 超时修复） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 2026-12-02 按 T-015B 最终源码与详情超时修复重建：`dist/Harness.exe` **21,598,313 字节** SHA-256 `8795c91da2345d2c8108bf361ed2e0b1a0aa04bc2dbeeb9795bc0af67ebe9e3b`；`Harness-linux-x86_64` **23,982,496 字节** SHA-256 `d196ed0410f9bf027f35e02cf59cfa88dc9deda7b6fba80f54e2c7b31e745b9a`；`.deb` **23,647,896 字节** SHA-256 `27bd7239cd68b70ebc917f5c3ac6fc42988082cd0771c05c3583c768353ec5a4`。Windows 包以临时 home `build/package-verify-win-t015c-1796223033`、端口 4278 复验 health/根页面 200，`index-4MZv8PH6.js`/`index-BYOAbhUi.css` 均 200，JS 含“代码工作区”与“详情失败”，未认证 `/api/gitea/status` 401，bootstrap 后 `configured=false`；`--stop` 退出码 0，runtime 删除、端口释放。Linux 用修正后的 `build.sh` 完整重建，one-file `verify.sh` 输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=50855`；另测包内引用新资源、JS 含“代码工作区/详情失败”、未认证 Gitea 401 与 bootstrap 后 `configured=false`，停止后 runtime 删除；`.deb` 解包二进制哈希与 one-file 一致，同一套检查通过。两份 Linux 产物已复制到 Windows `dist/`，哈希一致。详见 `WORKBOARD.md` 3.16 | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名 |
 | Ubuntu 运行与停止（T-013） | 用户原生整体验收通过；WSL/代理证据如下 | 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，整体验收通过；未逐项提供安装命令、桌面截图或 Secret Service 结果。代理 WSL 证据：WSL 内启动端口 **59205**、PID **470**：Windows `curl` health 200；应用内浏览器经 localhost 转发显示完整工作台（`v0.0.1 · 59205 · pid 470`）；第二次启动复用同一 PID 并提示已在运行；UI “停止后台”后显示已停止页，PID/端口/`runtime.json` 清理。修复文案后重建，端口 **60573**、PID **1000** 复验同样通过；未取得截图（视口不可用），仅有 AX/结构证据。`.deb` 解包到 `/tmp/harness-deb` 后运行，health 200（PID 1098、端口 44937）、根页面 200，`--stop` 退出码 0 并删除 runtime。**WSL 内未执行 `apt install`**（sudo 需交互密码），桌面菜单、符号链接与卸载未实测 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| 仓库复检 | `main...origin/main` 同步；最新提交 `281a003`（T-008 验收）由用户手工完成、无 `Agent` trailer；T-013 与 T-014 的打包、UI、测试与文档改动仍在工作区，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
+| 仓库复检 | `main...origin/main` 同步；最新提交 `281a003`（T-008 验收）由用户手工完成、无 `Agent` trailer；T-013、T-014 与 T-015 的打包、UI、测试与文档改动仍在工作区，未提交、未推送 | `git status --short --branch`、`git log -5 --oneline`（2026-12-02） |
 
 ## 3. 环境事实（本机）
 
@@ -134,8 +151,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错；检查点事件严格解析，非法事件显式失败 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础（T-014 待视觉验收） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、Gitea 只读面板（连接状态、仓库、分支、提交、开放 PR/Issue）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏六标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | 视觉与交互待用户验收；T-014 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；T-015A 尚未用真实令牌/隧道验收；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **36 项**（9 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| Web UI | ✅ 基础（T-014、T-015B 待视觉验收） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、Gitea 面板（连接状态、仓库、分支、提交、开放 PR/Issue、本机工作区与克隆表单）、全宽代码工作区（fetch/pull/变更/diff）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏六标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | 视觉与交互待用户验收；T-014 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；T-015B 的真实克隆/工作区 UI 冒烟已通过，但用户视觉验收未完成；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **45 项**（10 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ✅ Windows 本机验收通过（T-011 Done，TDR-011 Accepted） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
@@ -144,7 +161,7 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 跨模型续跑验收 | ✅ 本机验收（T-005） | 同一 run 内记录外部实验命令的计划、失败、换模型分析、同命令修复复跑与续跑摘要；输入哈希、工具版本、事件、审计、产物可追溯 | 命令由验收驱动执行，Harness 不执行命令；无自动恢复/重试；仅本次实验项目；OpenAI/Ubuntu 未验证 |
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
 | 本机动作运行时（T-010） | ✅ Windows 本机验收通过（用户已验收，`6922979`） | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
-| Gitea 只读集成（T-015A） | ⚠️ 已实现；真实令牌与隧道未验收 | 固定 `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌从 OS 凭证库 `harness:gitea:lab` 读取，只在 `Authorization` 头发送；`/api/gitea/status` 与仓库/分支/提交/开放 PR/Issue 只读接口；无令牌时 200/`configured=false` 且不访问网络；401/403、404、不可达、畸形响应均显式分级，令牌不回显；前端「Gitea」标签显示四种连接状态与只读详情 | 无克隆、分支、提交、推送、PR 创建、diff 或本地工作区；无隧道管理；只读令牌实际 scope 与真实 Gitea 响应未验证；Ubuntu 未验证；T-015B/C 未开始 |
+| Gitea 集成（T-015A 已验收，T-015B 待 UI 验收） | ⚠️ T-015A 已实机验收；T-015B 真实克隆/工作区通过 | 固定 `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌从 OS 凭证库 `harness:gitea:lab` 读取，只在 `Authorization` 头发送；`/api/gitea/status` 与仓库/分支/提交/开放 PR/Issue 只读接口；无令牌时 200/`configured=false` 且不访问网络；401/403、404、不可达、请求超时、畸形响应均显式分级，令牌不回显；T-015B 新增克隆、本机工作区状态/变更/diff、fetch 与 `pull --ff-only`，脏工作区/detached/非快进一律 409；令牌只经 Git 子进程环境注入，不进入 argv、URL、`.git/config`、响应或日志。真实 Gitea 28.4.0 克隆 `RZTL/pilot-sandbox`、fetch、干净 pull 与脏工作区拒绝 18/18 通过；`RZTL/RZTL` 详情超时已修复为精简提交请求（约 0.5 秒） | 无分支创建、提交、推送、PR 创建/合并或隧道管理；T-015C 未实现；用户尚未做代码工作区视觉/交互验收；令牌 scope 最小化与轮换未验证；原生 Ubuntu 包内 Gitea 操作未验证 |
 | 分层记忆 | ❌ | — | 无偏好、项目事实、运行记录、经验晋升 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘；自动打开系统浏览器已由启动器命令实测；复用健康后台时打印已在运行；`--stop` 读取并校验 `runtime.json`，用 Bearer 令牌请求优雅停止并等待 PID 退出，拒绝强制结束 | 无托盘；`--stop` 遇到损坏清单或“PID 存活但健康失败”会拒绝处理；打包版重复启动弹窗与停止入口已由用户验收；Ubuntu 原生未验证 |
 | 桌面打包（Windows） | ✅ Windows 本机验收通过（T-008，2026-12-02） | PyInstaller 6.22.3 one-file `dist\Harness.exe`；冻结态以 `--backend` 复用同一可执行文件启动后台；静态 Web 资产与 keyring 元数据随包；`PYINSTALLER_RESET_ENVIRONMENT=1` 让后台独立解压；health、根页面、静态资源、bootstrap、重复启动复用与过期恢复已实测；重复启动用 Windows `MessageBoxW` 提示，非 Windows 回退控制台，`--no-browser` 不弹窗；工作台顶栏“停止后台”二次确认后调用 `POST /api/shutdown`（需会话），响应后 uvicorn 优雅退出，UI 显示“Harness 已停止”；`dist\Harness.exe --stop` 已在打包版实测，进程、端口与 `runtime.json` 均清理 | 未签名、无安装器/自动更新/托盘；控制台窗口短暂出现；Anaconda `Library/bin` DLL 白名单需随环境升级复核；弹窗与停止入口已由用户验收；Ubuntu 未验证 |

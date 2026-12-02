@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, streamUrl } from "./api";
 import { CreateRunForm } from "./components/CreateRunForm";
+import { CodeWorkspace } from "./components/CodeWorkspace";
 import { CredentialPanel } from "./components/CredentialPanel";
 import { GiteaPanel } from "./components/GiteaPanel";
 import { ModelPanel } from "./components/ModelPanel";
@@ -25,6 +26,8 @@ import type {
   GiteaRepo,
   GiteaRepoDetail,
   GiteaStatus,
+  GitWorkspaceCloneInput,
+  GitWorkspaceSummary,
   Health,
   ModelChatInput,
   ModelChatResult,
@@ -118,6 +121,7 @@ export default function App() {
   const [streamState, setStreamState] = useState<StreamState>("idle");
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [bannerKind, setBannerKind] = useState<"error" | "success">("error");
   const [shuttingDown, setShuttingDown] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [credentials, setCredentials] = useState<Credential[]>([]);
@@ -147,12 +151,21 @@ export default function App() {
   const [giteaLoading, setGiteaLoading] = useState(false);
   const [giteaDetailLoading, setGiteaDetailLoading] = useState(false);
   const [giteaError, setGiteaError] = useState<string | null>(null);
+  const [giteaWorkspaces, setGiteaWorkspaces] = useState<
+    GitWorkspaceSummary[]
+  >([]);
+  const [giteaWorkspaceWarnings, setGiteaWorkspaceWarnings] = useState<
+    string[]
+  >([]);
+  const [giteaCloneBusy, setGiteaCloneBusy] = useState(false);
+  const [codeWorkspaceId, setCodeWorkspaceId] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
   const [controlTab, setControlTab] = useState<ControlTab>("task");
   const sourceRef = useRef<EventSource | null>(null);
 
   const reportError = useCallback((error: unknown) => {
+    setBannerKind("error");
     if (error instanceof ApiError && error.status === 401) {
       setBanner(
         "当前页面没有会话凭据。请从启动器打开，或访问 /bootstrap?token=<runtime.json 中的 token>。",
@@ -236,6 +249,20 @@ export default function App() {
     try {
       const next = await api.giteaStatus();
       setGiteaStatus(next);
+      try {
+        const local = await api.listGitWorkspaces();
+        setGiteaWorkspaces(local.workspaces);
+        setGiteaWorkspaceWarnings(local.warnings);
+      } catch (localError) {
+        setGiteaWorkspaces([]);
+        setGiteaWorkspaceWarnings([]);
+        setGiteaError(
+          localError instanceof Error ? localError.message : String(localError),
+        );
+        if (localError instanceof ApiError && localError.status === 401) {
+          reportError(localError);
+        }
+      }
       if (!next.configured || !next.authenticated) {
         setGiteaRepos([]);
         setGiteaSelected(null);
@@ -261,7 +288,9 @@ export default function App() {
       try {
         setGiteaSelected(await api.getGiteaRepo(repo.owner, repo.name));
       } catch (error) {
-        setGiteaError(error instanceof Error ? error.message : String(error));
+        const message =
+          error instanceof Error ? error.message : String(error);
+        setGiteaError(`读取 ${repo.full_name} 详情失败：${message}`);
         if (error instanceof ApiError && error.status === 401) {
           reportError(error);
         }
@@ -270,6 +299,32 @@ export default function App() {
       }
     },
     [reportError],
+  );
+
+  const cloneGiteaRepo = useCallback(
+    async (repo: GiteaRepo, input: GitWorkspaceCloneInput) => {
+      setGiteaCloneBusy(true);
+      setGiteaError(null);
+      try {
+        const result = await api.cloneGiteaRepo(repo.owner, repo.name, input);
+        setBannerKind("success");
+        setBanner(
+          `已克隆 ${result.workspace.full_name} 到 ${result.project.root}`,
+        );
+        await loadGitea();
+        setCodeWorkspaceId(result.project.id);
+        return true;
+      } catch (error) {
+        setGiteaError(error instanceof Error ? error.message : String(error));
+        if (error instanceof ApiError && error.status === 401) {
+          reportError(error);
+        }
+        return false;
+      } finally {
+        setGiteaCloneBusy(false);
+      }
+    },
+    [loadGitea, reportError],
   );
 
   const loadActions = useCallback(
@@ -755,10 +810,14 @@ export default function App() {
         }
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
+        showInspector={codeWorkspaceId === null}
       />
 
       {banner ? (
-        <div className="banner" role="alert">
+        <div
+          className={`banner${bannerKind === "success" ? " banner-success" : ""}`}
+          role={bannerKind === "success" ? "status" : "alert"}
+        >
           <span>{banner}</span>
           <button
             type="button"
@@ -771,6 +830,12 @@ export default function App() {
         </div>
       ) : null}
 
+      {codeWorkspaceId ? (
+        <CodeWorkspace
+          projectId={codeWorkspaceId}
+          onBack={() => setCodeWorkspaceId(null)}
+        />
+      ) : (
       <main className="workspace">
         <aside className="panel nav-panel" aria-label="任务导航">
           <button
@@ -958,17 +1023,23 @@ export default function App() {
                 status={giteaStatus}
                 repos={giteaRepos}
                 selected={giteaSelected}
+                workspaces={giteaWorkspaces}
+                workspaceWarnings={giteaWorkspaceWarnings}
                 loading={giteaLoading}
                 detailLoading={giteaDetailLoading}
+                cloneBusy={giteaCloneBusy}
                 error={giteaError}
                 onRefresh={() => void loadGitea()}
                 onSelect={(repo) => void selectGiteaRepo(repo)}
                 onOpenCredentials={() => openControl("credentials")}
+                onClone={cloneGiteaRepo}
+                onOpenWorkspace={setCodeWorkspaceId}
               />
             ) : null}
           </div>
         </aside>
       </main>
+      )}
 
       <footer className="footer">
         <span>M0.2 · Vite + React + TypeScript · 本机回环工作台</span>

@@ -1,7 +1,11 @@
+import { useState, type FormEvent } from "react";
+
 import type {
   GiteaRepo,
   GiteaRepoDetail,
   GiteaStatus,
+  GitWorkspaceCloneInput,
+  GitWorkspaceSummary,
 } from "../types";
 import { Disclosure } from "./Disclosure";
 
@@ -9,12 +13,20 @@ interface Props {
   status: GiteaStatus | null;
   repos: GiteaRepo[];
   selected: GiteaRepoDetail | null;
+  workspaces: GitWorkspaceSummary[];
+  workspaceWarnings: string[];
   loading: boolean;
   detailLoading: boolean;
+  cloneBusy: boolean;
   error: string | null;
   onRefresh: () => void;
   onSelect: (repo: GiteaRepo) => void;
   onOpenCredentials: () => void;
+  onClone: (
+    repo: GiteaRepo,
+    input: GitWorkspaceCloneInput,
+  ) => Promise<boolean>;
+  onOpenWorkspace: (projectId: string) => void;
 }
 
 function shortDate(value: string): string {
@@ -65,16 +77,97 @@ function statusState(status: GiteaStatus | null): {
   };
 }
 
+function CloneForm({
+  repo,
+  busy,
+  onClone,
+}: {
+  repo: GiteaRepo;
+  busy: boolean;
+  onClone: Props["onClone"];
+}) {
+  const [destination, setDestination] = useState("");
+  const [projectName, setProjectName] = useState(repo.name);
+  const [allowCommand, setAllowCommand] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!destination.trim() || !projectName.trim()) return;
+    const ok = await onClone(repo, {
+      destination: destination.trim(),
+      project_name: projectName.trim(),
+      allow_run_command: allowCommand,
+    });
+    if (ok) {
+      setDestination("");
+    }
+  }
+
+  return (
+    <form className="stack gitea-clone" onSubmit={handleSubmit}>
+      <div className="gitea-clone-head">
+        <strong>克隆到本机</strong>
+        <span className="muted">目标路径必须不存在</span>
+      </div>
+      <label>
+        项目名
+        <input
+          value={projectName}
+          onChange={(event) => setProjectName(event.target.value)}
+          required
+          maxLength={200}
+        />
+      </label>
+      <label>
+        完整目标目录（绝对路径）
+        <input
+          value={destination}
+          onChange={(event) => setDestination(event.target.value)}
+          required
+          maxLength={2000}
+          autoComplete="off"
+          placeholder="例如：F:\\linux\\Documents\\pilot-sandbox"
+        />
+      </label>
+      <p className="hint">
+        父目录必须已存在；Harness 执行 <span className="mono">git clone</span>
+        后登记为项目。令牌只注入本次 Git 子进程环境，不写入
+        <span className="mono">.git/config</span>。
+      </p>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={allowCommand}
+          onChange={(event) => setAllowCommand(event.target.checked)}
+        />
+        启用 <span className="mono">run_command</span>
+      </label>
+      <button
+        type="submit"
+        className="ghost compact"
+        disabled={busy || !destination.trim() || !projectName.trim()}
+      >
+        {busy ? "克隆中…" : `克隆 ${repo.full_name}`}
+      </button>
+    </form>
+  );
+}
+
 export function GiteaPanel({
   status,
   repos,
   selected,
+  workspaces,
+  workspaceWarnings,
   loading,
   detailLoading,
+  cloneBusy,
   error,
   onRefresh,
   onSelect,
   onOpenCredentials,
+  onClone,
+  onOpenWorkspace,
 }: Props) {
   const state = statusState(status);
   const connected = Boolean(status?.authenticated);
@@ -118,6 +211,58 @@ export function GiteaPanel({
           {error}
         </p>
       ) : null}
+
+      <div className="gitea-local">
+        <div className="gitea-list-head">
+          <h3>本机工作区</h3>
+          <span className="count-pill">{workspaces.length}</span>
+        </div>
+        {workspaceWarnings.map((warning) => (
+          <p className="inline-warning" role="status" key={warning}>
+            {warning}
+          </p>
+        ))}
+        {workspaces.length === 0 ? (
+          <p className="muted">
+            还没有本机 Gitea 工作区。选择仓库后可在详情中克隆。
+          </p>
+        ) : (
+          <ul className="gitea-workspaces" aria-label="本机 Gitea 工作区">
+            {workspaces.map((workspace) => (
+              <li key={workspace.project_id}>
+                <div className="gitea-work">
+                  <div className="gitea-work-head">
+                    <strong>{workspace.project_name}</strong>
+                    <span className="badge">{workspace.full_name}</span>
+                  </div>
+                  <div className="gitea-work-meta mono">
+                    <span>{workspace.branch || "（无分支）"}</span>
+                    {workspace.dirty ? (
+                      <span className="warn-text">
+                        {workspace.change_count} 项未提交
+                      </span>
+                    ) : (
+                      <span className="ok-text">工作区干净</span>
+                    )}
+                    {workspace.ahead ? <span>↑{workspace.ahead}</span> : null}
+                    {workspace.behind ? <span>↓{workspace.behind}</span> : null}
+                  </div>
+                  <div className="gitea-work-path mono" title={workspace.root}>
+                    {workspace.root}
+                  </div>
+                  <button
+                    type="button"
+                    className="ghost compact"
+                    onClick={() => onOpenWorkspace(workspace.project_id)}
+                  >
+                    打开代码工作区
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {connected ? (
         <>
@@ -177,6 +322,15 @@ export function GiteaPanel({
             </div>
             <span className="badge">{selected.repo.default_branch || "—"}</span>
           </div>
+
+          {status?.configured ? (
+            <CloneForm
+              key={selected.repo.full_name}
+              repo={selected.repo}
+              busy={cloneBusy}
+              onClone={onClone}
+            />
+          ) : null}
 
           <Disclosure title="分支" meta={`${selected.branches.length}`}>
             {selected.branches.length === 0 ? (

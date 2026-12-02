@@ -3,7 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { GiteaPanel } from "./GiteaPanel";
-import type { GiteaRepo, GiteaRepoDetail, GiteaStatus } from "../types";
+import type {
+  GiteaRepo,
+  GiteaRepoDetail,
+  GiteaStatus,
+  GitWorkspaceSummary,
+} from "../types";
 
 const STATUS: GiteaStatus = {
   configured: true,
@@ -28,6 +33,26 @@ const REPO: GiteaRepo = {
   default_branch: "main",
   html_url: "http://127.0.0.1:13000/RZTL/pilot-sandbox",
   updated_at: "2026-12-02T10:00:00+08:00",
+};
+
+const WORKSPACE: GitWorkspaceSummary = {
+  project_id: "prj-1",
+  project_name: "demo",
+  root: "F:\linux\Documents\demo",
+  owner: "RZTL",
+  repo: "pilot-sandbox",
+  full_name: "RZTL/pilot-sandbox",
+  remote_url: "http://127.0.0.1:13000/RZTL/pilot-sandbox.git",
+  branch: "main",
+  upstream: "origin/main",
+  ahead: 1,
+  behind: 0,
+  dirty: true,
+  change_count: 2,
+  last_commit: "abc1234",
+  last_commit_subject: "Initial import",
+  last_commit_author: "Lab Researcher",
+  last_commit_at: "2026-12-02T09:00:00+08:00",
 };
 
 const DETAIL: GiteaRepoDetail = {
@@ -85,6 +110,11 @@ describe("GiteaPanel", () => {
         selected={null}
         loading={false}
         detailLoading={false}
+        workspaces={[]}
+        workspaceWarnings={[]}
+        cloneBusy={false}
+        onClone={vi.fn(async () => true)}
+        onOpenWorkspace={vi.fn()}
         error={null}
         onRefresh={vi.fn()}
         onSelect={vi.fn()}
@@ -110,6 +140,11 @@ describe("GiteaPanel", () => {
         selected={null}
         loading={false}
         detailLoading={false}
+        workspaces={[]}
+        workspaceWarnings={[]}
+        cloneBusy={false}
+        onClone={vi.fn(async () => true)}
+        onOpenWorkspace={vi.fn()}
         error={null}
         onRefresh={vi.fn()}
         onSelect={onSelect}
@@ -133,6 +168,11 @@ describe("GiteaPanel", () => {
         selected={DETAIL}
         loading={false}
         detailLoading={false}
+        workspaces={[]}
+        workspaceWarnings={[]}
+        cloneBusy={false}
+        onClone={vi.fn(async () => true)}
+        onOpenWorkspace={vi.fn()}
         error={null}
         onRefresh={vi.fn()}
         onSelect={vi.fn()}
@@ -145,6 +185,75 @@ describe("GiteaPanel", () => {
     expect(screen.getByText("initial")).toBeInTheDocument();
     expect(screen.getByText("#3 Add Gitea integration")).toBeInTheDocument();
     expect(screen.getByText("#8 Document token scopes")).toBeInTheDocument();
+  });
+
+  it("lists local workspaces and opens the full-width code view", async () => {
+    const onOpenWorkspace = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <GiteaPanel
+        status={STATUS}
+        repos={[REPO]}
+        selected={null}
+        workspaces={[WORKSPACE]}
+        workspaceWarnings={[]}
+        loading={false}
+        detailLoading={false}
+        cloneBusy={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onSelect={vi.fn()}
+        onOpenCredentials={vi.fn()}
+        onClone={vi.fn(async () => true)}
+        onOpenWorkspace={onOpenWorkspace}
+      />,
+    );
+
+    expect(screen.getByText("demo")).toBeInTheDocument();
+    expect(screen.getByText("2 项未提交")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "打开代码工作区" }),
+    );
+    expect(onOpenWorkspace).toHaveBeenCalledWith("prj-1");
+  });
+
+  it("submits an explicit clone destination", async () => {
+    const onClone = vi.fn(async () => true);
+    const user = userEvent.setup();
+
+    render(
+      <GiteaPanel
+        status={STATUS}
+        repos={[REPO]}
+        selected={DETAIL}
+        workspaces={[]}
+        workspaceWarnings={[]}
+        loading={false}
+        detailLoading={false}
+        cloneBusy={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onSelect={vi.fn()}
+        onOpenCredentials={vi.fn()}
+        onClone={onClone}
+        onOpenWorkspace={vi.fn()}
+      />,
+    );
+
+    await user.type(
+      screen.getByLabelText("完整目标目录（绝对路径）"),
+      "F:\tmp\pilot-sandbox",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "克隆 RZTL/pilot-sandbox" }),
+    );
+
+    expect(onClone).toHaveBeenCalledWith(REPO, {
+      destination: "F:\tmp\pilot-sandbox",
+      project_name: "pilot-sandbox",
+      allow_run_command: false,
+    });
   });
 
   it("shows the tunnel failure detail", () => {
@@ -160,6 +269,11 @@ describe("GiteaPanel", () => {
         selected={null}
         loading={false}
         detailLoading={false}
+        workspaces={[]}
+        workspaceWarnings={[]}
+        cloneBusy={false}
+        onClone={vi.fn(async () => true)}
+        onOpenWorkspace={vi.fn()}
         error={null}
         onRefresh={vi.fn()}
         onSelect={vi.fn()}

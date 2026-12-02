@@ -290,6 +290,34 @@ def test_repo_detail_uses_default_branch_for_commits(settings: Settings) -> None
 
     assert response.status_code == 200
     assert seen[0].params["sha"] == "main"
+    assert seen[0].params["stat"] == "false"
+    assert seen[0].params["verification"] == "false"
+    assert seen[0].params["files"] == "false"
+
+
+def test_repo_detail_timeout_does_not_blame_the_tunnel(settings: Settings) -> None:
+    backend = MemoryBackend()
+    detail = repo_payload()
+
+    def slow_commits(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow commits", request=request)
+
+    routes = {
+        "/api/v1/repos/RZTL/pilot-sandbox": lambda _: httpx.Response(200, json=detail),
+        "/api/v1/repos/RZTL/pilot-sandbox/branches": lambda _: httpx.Response(200, json=[]),
+        "/api/v1/repos/RZTL/pilot-sandbox/commits": slow_commits,
+        "/api/v1/repos/RZTL/pilot-sandbox/pulls": lambda _: httpx.Response(200, json=[]),
+        "/api/v1/repos/RZTL/pilot-sandbox/issues": lambda _: httpx.Response(200, json=[]),
+    }
+    with client_for(settings, backend, handler_for(routes)) as client:
+        save_token(client)
+        response = client.get("/api/gitea/repos/RZTL/pilot-sandbox")
+
+    assert response.status_code == 504
+    message = response.json()["detail"]
+    assert "超时" in message
+    assert "SSH" not in message
+    assert TOKEN not in response.text
 
 
 def test_invalid_owner_is_rejected_without_a_request(settings: Settings) -> None:

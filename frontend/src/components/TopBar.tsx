@@ -9,6 +9,7 @@ interface Props {
   onToggleTheme: () => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  showInspector?: boolean;
 }
 
 function SunIcon() {
@@ -46,6 +47,7 @@ export function TopBar({
   onToggleTheme,
   inspectorOpen,
   onToggleInspector,
+  showInspector = true,
 }: Props) {
   const state = unreachable ? "bad" : health ? "ok" : "wait";
   const text = unreachable
@@ -84,16 +86,18 @@ export function TopBar({
         >
           {theme === "dark" ? <SunIcon /> : <MoonIcon />}
         </button>
-        <button
-          type="button"
-          className="ghost compact control-toggle"
-          onClick={onToggleInspector}
-          aria-expanded={inspectorOpen}
-          aria-controls="run-controls"
-        >
-          <PanelIcon />
-          {inspectorOpen ? "隐藏控制" : "运行控制"}
-        </button>
+        {showInspector ? (
+          <button
+            type="button"
+            className="ghost compact control-toggle"
+            onClick={onToggleInspector}
+            aria-expanded={inspectorOpen}
+            aria-controls="run-controls"
+          >
+            <PanelIcon />
+            {inspectorOpen ? "隐藏控制" : "运行控制"}
+          </button>
+        ) : null}
         <button
           type="button"
           className="ghost compact stop-button"

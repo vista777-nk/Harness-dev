@@ -29,7 +29,7 @@
 | T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
-| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A 连接与只读浏览已实现，待真实令牌与隧道验收） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；`pytest`、`ruff`、`mypy`、前端测试与构建通过；三份分发包已重建并冒烟；真实 Gitea 由用户验收 | 见第 3.14 节 |
+| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A 用户已验收；T-015B 克隆/工作区已实现并完成真实 Gitea 验证；详情超时误报已修复，待用户 UI 验收） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；详情请求超时独立分级且不误报隧道；`pytest` **164 passed**、`ruff`、`mypy`、前端 **45 passed** 与构建通过；三份分发包已重建并冒烟；真实 Gitea 由用户验收 | 见第 3.14、3.15、3.16 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -696,6 +696,144 @@
   今后涉及 Web UI 或后端能力的分发改动，验收前必须同步重建 Windows
   `.exe` 与 Linux one-file/`.deb`，不能再留旧包。
 
+### 3.15 T-015B 克隆与本机工作区（2026-12-02，实现与真实 Gitea 验证完成，待用户 UI 验收）
+
+- 前置验收：2026-12-02 用户提供真实工作台截图，Gitea 显示“已连接 · v28.4.0”、
+  登录名 `@vista777-nk` 与四个仓库（`RZTL/RZTL`、`RZTL/_cargo-index`、
+  `vista777-nk/_cargo-index`、`RZTL/pilot-sandbox`）；T-015A 的真实令牌与手动
+  隧道验收通过。
+- 范围：按 TDR-015 实现克隆、本机工作区摘要/状态/diff、显式 fetch 与
+  `pull --ff-only`；没有分支创建、提交、推送、PR 创建、合并或隧道管理代码。
+- 后端：新增 `src/harness/gitea_workspace.py`。Gitea 基址固定
+  `http://127.0.0.1:13000`，只识别该回环 origin；克隆目标必须是已存在的父目录下
+  的不存在绝对路径，拒绝根目录、已登记项目根和重名项目；成功后按现有 projects
+  注册表登记并返回摘要。只读状态解析 `git status --porcelain=v2 --branch`，
+  返回分支、upstream、ahead/behind、变更列表、diffstat 与最近提交；
+  diff 合并且/未暂存并设 64 KiB/200 条/20,000 字符上限。fetch 使用显式 refspec；
+  pull 先拒绝脏工作区或 detached HEAD，再 fetch 并只执行 `git merge --ff-only`，
+  非快进返回 409，绝不 stash、reset 或覆盖本地改动。
+- 令牌隔离：令牌只从 OS 凭证库 `harness:gitea:lab` 读取，只通过子进程环境
+  `GIT_CONFIG_COUNT/KEY_0/VALUE_0` 注入 `http.extraHeader`；不进入 argv、URL、
+  `.git/config`、响应或日志。Git 子进程禁用 system/global 配置、重定向、代理与
+  凭证助手，使用空的 hooks 目录；网络操作前拒绝 `include.*`、`url.*`、代理与
+  重定向相关本地配置；stdout/stderr 统一擦除令牌。网络操作串行化。
+- API（均要求 Harness 会话）：`GET /api/gitea/workspaces`、
+  `POST /api/gitea/repos/{owner}/{repo}/clone`（201）、
+  `GET /api/gitea/workspaces/{project_id}`、
+  `GET /api/gitea/workspaces/{project_id}/diff`、
+  `POST /api/gitea/workspaces/{project_id}/fetch`、
+  `POST /api/gitea/workspaces/{project_id}/pull`。
+- 前端：按 TDR-015 新增全宽「代码工作区」，激活时替换三栏主区并隐藏右栏开关；
+  显示分支/upstream/ahead-behind/变更数/最近提交，提供显式 fetch、带确认的
+  `pull --ff-only`、变更列表、diffstat 与按需完整 diff；Gitea 面板新增本机
+  工作区列表与克隆表单（项目名可编辑、绝对目标路径、可选 `run_command`
+  工具开关），克隆成功后自动打开代码工作区。所有 token 只存在于后端。
+- 测试（2026-12-02）：Python **163 passed**（T-015B 新增 11 项，覆盖会话要求、
+  列表/状态/diff、克隆令牌只在子进程环境、项目登记、已存在/相对/缺父目录拒绝、
+  无令牌不调用 Git、fetch/pull、脏工作区拒绝、不安全本地配置拒绝、非 Gitea
+  remote 忽略、内嵌凭据告警与项目 ID 404）；前端 **45 passed / 10 文件**（新增
+  代码工作区 5 项、Gitea 面板克隆与本机工作区 2 项、App 全宽工作区与成功提示 2 项）；
+  `ruff check .` **All checks passed**；mypy strict **23 source files**；
+  `npm run build` **49 modules**（JS 301.48 kB / gzip 91.29；CSS 33.85 kB /
+  gzip 6.69；`index-DHIrRztZ.js` / `index-BYOAbhUi.css`）。
+- 真实 Gitea 验证（2026-12-02，用户手动隧道开启）：临时 home
+  `build/live-t015b/home-20261202-220927`，只写入凭证元数据后从 OS 凭证库读取
+  真实 `gitea:lab` 令牌（长度 40，未打印）。克隆 `RZTL/pilot-sandbox` 到
+  `build/live-t015b/pilot-sandbox-20261202-220927` 成功，分支 `main`、
+  upstream `origin/main`、最近提交 `0d70d79`；随后 fetch 与干净工作区 pull
+  成功。18/18 检查通过：令牌不在 `.git/config`、不在任何 Git argv、只出现在
+  子进程环境；状态/diff 响应、`harness.db`、`projects.json` 与后续 argv 均无
+  令牌；origin URL 为回环地址；写入一个本地文件后状态显示 dirty（1 项），
+  pull 返回 **409 / `git_dirty_worktree`**，删除该文件后恢复干净并 pull 成功。
+  真实请求确认 Gitea 28.4.0 的 Git HTTP 接受
+  `Authorization: token <PAT>`，无需改用 Basic。
+  验证脚本 `build/live_t015b.py` 与临时 home 均被 Git 忽略。
+- UI 冒烟（2026-12-02，headless Edge CDP，临时 home `build/ui-smoke-t015b/home`）：
+  通过 Gitea 标签选择 `RZTL/pilot-sandbox`，填写唯一项目名与绝对目标路径后点击
+  克隆；成功后显示绿色 `banner-success` 提示并自动进入全宽代码工作区，分支
+  `main`、跟踪 `origin/main`、↑0 ↓0、变更“无”、最近提交 `0d70d79`；右栏开关
+  在代码工作区隐藏。1440 视口 `scrollWidth=innerWidth=1406`，390 视口
+  `scrollWidth=innerWidth=390`、工作区宽度 390，无横向溢出。截图
+  `build/ui-smoke-t015b/shots/code-workspace-1440.png` 与
+  `code-workspace-390.png`（仓库忽略）。该冒烟发现克隆成功提示误用红色错误
+  横幅，已新增成功样式与 `role=status`，并补 1 项 App 测试。
+- 分发包重建（2026-12-02，最终源码）：Windows `dist/Harness.exe`
+  **21,601,181 字节** SHA-256
+  `c16feb35d8a0858b571cc2211e37b280e16ce11b13617cbb97611b3ea7693133`；
+  Linux one-file `dist/Harness-linux-x86_64` **23,813,768 字节** SHA-256
+  `d9880816cc80d2a0cc4576ebbffc68578b98e031814782e6361197bf9aca37b2`；
+  `.deb` **23,474,908 字节** SHA-256
+  `d15789bf990eb17189766193928697b466531669be869506ba8bf0310bdf3ac4`。
+  Windows 包以临时 home `build/package-verify-win-t015b-final`、端口 4278 复验
+  health 200、根页面 200、`index-DHIrRztZ.js`/`index-BYOAbhUi.css` 200、JS 含
+  “代码工作区”、未认证 `/api/gitea/status` 与 `/api/gitea/workspaces` 均 401；
+  `--stop` 退出码 0，`runtime.json` 删除、端口释放。Linux one-file `verify.sh`
+  输出 `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=35917`；
+  另测临时 home 根页面引用新资源且均 200、JS 含“代码工作区”、两个 Gitea 接口
+  未认证 401，`--stop` 后 runtime 删除；`.deb` 解包二进制哈希与 one-file 一致，
+  运行 health/根页面 200，停止后 runtime 删除、端口释放。两份 Linux 产物已复制
+  到 Windows `dist/`，哈希一致。
+- 未验证：用户对全宽代码工作区与克隆表单的视觉/交互验收；真实仓库出现远端新
+  提交时的实际快进合并（本次 pull 时远端无新提交）；令牌 scope 最小化与轮换；
+  原生 Ubuntu 桌面包内 Gitea 操作；提交、推送与 PR 仍属 T-015C，未实现。
+- 状态：`In Progress`；TDR-015 仍为 `Proposed`，T-015A 已验收，T-015B 待用户
+  UI 验收后进入 T-015C。测试基线当前实际 **164 / 45**，`AGENTS.md` 仍写
+  用户已批准的 **142 / 28**，更新需用户批准。
+
+### 3.16 T-015B 详情超时误报修复（2026-12-02）
+
+- 用户反馈：Gitea 面板同时显示绿色“已连接 · v28.4.0 / @vista777-nk”和红色
+  “无法连接 http://127.0.0.1:13000。请先建立…SSH 本地转发”，但用户手动隧道
+  实际可用。
+- 复现与根因：真实令牌加手动隧道下，`status` 0.26 秒、仓库列表 0.09 秒均正常；
+  失败只发生在 `GET /api/gitea/repos/RZTL/RZTL`。逐端点计时显示 `repo` 0.13 秒、
+  `branches` 0.09 秒、`commits` **6.02 秒超时**、`pulls` 0.08 秒、`issues`
+  0.07 秒。放宽到 40 秒后，Gitea `/commits` 返回 HTTP 200，耗时 **9.05 秒**、
+  **965,782 字节**；加 `limit=5` 或 `sha=main` 仍接近该体积，因 Gitea 默认在
+  提交对象中计算 diff 统计、验证与文件明细。原实现把 `httpx.HTTPError`
+  （含读超时）统一映射为 `GiteaUnreachableError`，于是 6 秒超时被误报成
+  “隧道未建立”。
+- 修复：`src/harness/gitea.py` 将连接错误/连接超时仍映射
+  `gitea_unreachable`（502），读/写/池超时独立映射新增
+  `GiteaTimeoutError`（**504 / `gitea_timeout`**），文案明确“隧道可以连接，
+  但服务或仓库数据响应过慢”；超时拆为连接 3 秒、读取 10 秒；提交列表请求显式
+  携带 `stat=false&verification=false&files=false`。前端在选择仓库失败时把错误
+  前缀为“读取 `<owner/repo>` 详情失败”，避免与绿色连接状态混淆。
+- 真实复测（2026-12-02，同一手动隧道与真实 `gitea:lab` 令牌）：`RZTL/RZTL`
+  详情 **0.54 秒**，返回 5 commits / 2 branches / 0 pulls / 0 issues；精简
+  `/commits` 请求 0.15 秒、11,812 字节（对比 9.05 秒、965,782 字节）。
+- UI 冒烟（headless Edge CDP，临时 home `build/gitea-detail-check`、端口 4277）：
+  Gitea 标签显示“已连接 · v28.4.0 / @vista777-nk · 张凯宁”，点击 `RZTL/RZTL`
+  后详情标题正确、分支与“最近提交”均出现，`inline-error` 为空；1440 视口
+  `scrollWidth=innerWidth=1406`，无横向溢出。截图
+  `build/ui-smoke-t015c/shots/gitea-rztl-detail-1440.png`（仓库忽略）。
+- 分发包重建（2026-12-02，修复后源码）：Windows `dist/Harness.exe`
+  **21,598,313 字节** SHA-256
+  `8795c91da2345d2c8108bf361ed2e0b1a0aa04bc2dbeeb9795bc0af67ebe9e3b`；
+  Linux one-file `dist/Harness-linux-x86_64` **23,982,496 字节** SHA-256
+  `d196ed0410f9bf027f35e02cf59cfa88dc9deda7b6fba80f54e2c7b31e745b9a`；
+  `.deb` **23,647,896 字节** SHA-256
+  `27bd7239cd68b70ebc917f5c3ac6fc42988082cd0771c05c3583c768353ec5a4`。
+  Windows 包以临时 home `build/package-verify-win-t015c-1796223033`、端口 4278
+  复验 health/根页面 200，`index-4MZv8PH6.js`/`index-BYOAbhUi.css` 均 200，JS
+  含“代码工作区”与“详情失败”，未认证 `/api/gitea/status` 401，bootstrap 后
+  `configured=false`；`--stop` 退出码 0，`runtime.json` 删除、端口释放。Linux
+  修复后的 `packaging/linux/build.sh` 从头重建成功，one-file `verify.sh` 输出
+  `health=200 root=200 js=200 css=200 runs=401 bootstrap=303 port=50855`；
+  另测包内引用新资源、JS 含“代码工作区/详情失败”、未认证 Gitea 401 与
+  bootstrap 后 `configured=false`，停止后 runtime 删除；`.deb` 解包二进制哈希
+  与 one-file 一致，同一套检查通过。两份 Linux 产物已复制到 Windows `dist/`，
+  哈希一致。构建时发现原 `build.sh` 在 WSL `/mnt/f` 下生成 0777 的 `DEBIAN`
+  目录而被 `dpkg-deb` 拒绝；已改为在 `${TMPDIR:-/tmp}` 组装包树并用 `trap`
+  清理，最终按修正后的脚本完整重建并通过上述验收。
+- 测试（2026-12-02）：Python **164 passed**（新增 1 项读超时映射测试，并扩展
+  默认分支测试断言 `stat/verification/files=false`）；前端 **45 passed / 10 文件**；
+  `ruff check .` **All checks passed**；mypy strict **23 source files**；
+  `npm run build` **49 modules**（JS 301.53 kB / gzip 91.31；CSS 33.85 kB /
+  gzip 6.69；`index-4MZv8PH6.js` / `index-BYOAbhUi.css`）。
+- 未验证：慢速/拥塞隧道下的重复压测；10 秒读取超时为经验阈值；用户尚未对修复
+  后的截图做验收；T-015C 写入能力仍未实现。
+
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
@@ -725,19 +863,22 @@ Done 状态与基线更新已提交为 `982ced8`。
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
-4. T-014 的视觉方向与信息架构需由用户复核；T-015A 的真实令牌、可信仓库范围
-   与只读交互需用户验收。在用户明确批准前，三栏布局、明暗主题与 Gitea 只读面板
-   只作为候选实现，不写成已验收能力。
-5. T-015B 是否按 TDR-015 改用全宽“代码工作区”；写入阶段使用独立的最小权限令牌。
+4. T-014 的视觉方向与信息架构需由用户复核；T-015A 的真实令牌与只读连接已由
+   用户截图验收；T-015B 的全宽“代码工作区”、克隆表单与 fetch/pull 交互需用户
+   做视觉与实机验收。批准前只作为候选实现，不写成已验收能力。
+5. T-015C 写入阶段需用户当次授权，并使用独立的最小权限令牌与一次性功能分支；
+   Harness 不会直推受保护 `main`、force push、自动合并或自我批准。
 6. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
+7. `AGENTS.md` §6 测试基线是否从用户已批准的 **142 / 28** 更新为当前实际
+   **164 / 45**（mypy 23 源文件）。
 
 ## 5. 下一步建议
 
-- T-014 UI 刷新与 T-015A Gitea 只读层已实现（见 3.13、3.14），待用户查看
-  回环工作台并复核视觉/交互；T-015A 还需用真实 `gitea:lab` 令牌与手动隧道
-  验收。批准后再更新 TDR-014/TDR-015 与测试基线。
-- T-015A 验收后按 TDR-015 做 T-015B 克隆与本机工作区，再做 T-015C 分支/提交/
-  推送/PR；写入前必须取得当次授权，并使用一次性功能分支。
+- T-014 UI 刷新与 T-015B 全宽代码工作区已实现（见 3.13、3.15），待用户查看
+  回环工作台并复核视觉/交互；T-015A 的真实令牌与只读浏览已验收。批准后再更新
+  TDR-014/TDR-015 与测试基线；三份分发包已按 T-015B 源码重建。
+- T-015B 用户验收后，再做 T-015C 分支/提交/推送/PR；写入前必须取得当次授权，
+  使用一次性功能分支，每个远程写操作单独确认并审计，不自动 push 或合并。
 - Gitea 工作完成后再回到 T-007 Bifrost stdio MCP 桥接（需 Bifrost 工程、
   MCP 配置与独立解释器可用）。
 - 仍未逐项复验：原生 Ubuntu 的安装/卸载、桌面菜单、zenity、Secret Service

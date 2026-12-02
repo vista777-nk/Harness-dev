@@ -58,9 +58,13 @@ fi
 VERSION="$("$VENV/bin/python" -c 'import harness; print(harness.__version__)')"
 ARCH="$(dpkg --print-architecture)"
 PKG_NAME="harness-workbench"
-PKG_ROOT="$ROOT/build/linux-deb/$PKG_NAME"
+# Build the package tree on the native filesystem. Building under /mnt/<drive>
+# on WSL leaves the control directory at 0777, which dpkg-deb rejects.
+PKG_BUILD_ROOT="${TMPDIR:-/tmp}/harness-deb-build"
+PKG_ROOT="$PKG_BUILD_ROOT/$PKG_NAME"
+trap 'rm -rf "$PKG_BUILD_ROOT"' EXIT
 
-rm -rf "$PKG_ROOT"
+rm -rf "$PKG_BUILD_ROOT"
 install -Dm755 "$ROOT/dist/Harness" "$PKG_ROOT/opt/harness/Harness"
 install -Dm644 "$ROOT/packaging/linux/harness.desktop" \
     "$PKG_ROOT/usr/share/applications/harness.desktop"

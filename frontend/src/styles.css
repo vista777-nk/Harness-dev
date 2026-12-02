@@ -291,6 +291,12 @@ h3 {
   font-size: 12px;
 }
 
+.banner-success {
+  border-bottom-color: var(--success-soft);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
 .banner-close {
   flex: 0 0 auto;
   border: 0;
@@ -677,6 +683,36 @@ h3 {
   color: var(--danger);
   font-size: 11.5px;
   overflow-wrap: anywhere;
+}
+
+.inline-warning {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 24%, transparent);
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.inline-success {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--success) 22%, transparent);
+  border-radius: 8px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
+.ok-text {
+  color: var(--success);
 }
 
 .mono {
@@ -1480,6 +1516,325 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.gitea-local {
+  margin-top: 2px;
+}
+
+.gitea-workspaces {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gitea-work {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.gitea-work-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gitea-work-head strong {
+  min-width: 0;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.gitea-work-head .badge {
+  flex: 0 0 auto;
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gitea-work-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.gitea-work-path {
+  color: var(--faint);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.gitea-work .ghost {
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
+.gitea-clone {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.gitea-clone-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gitea-clone-head strong {
+  font-size: 11.5px;
+}
+
+.gitea-clone-head .muted {
+  font-size: 9.5px;
+}
+
+.gitea-clone .hint {
+  margin-top: 0;
+  font-size: 10px;
+}
+
+/* ---------- code workspace ---------- */
+
+.code-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 18px clamp(16px, 4vw, 48px) 20px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.code-workspace-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.code-workspace-title {
+  min-width: 0;
+}
+
+.code-workspace-title h1 {
+  margin-top: 2px;
+  font-size: 22px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.code-workspace-title .mono {
+  margin-top: 4px;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.code-workspace-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.code-loading {
+  flex: 1;
+  min-height: 240px;
+}
+
+.code-summary {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.code-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.code-summary span {
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.code-summary strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.code-summary small {
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.code-summary-commit {
+  grid-column: 1 / -1;
+}
+
+.code-actionbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+}
+
+.code-actionbar .hint {
+  margin: 0;
+  font-size: 10.5px;
+}
+
+.code-output {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.code-output summary {
+  padding: 8px 11px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.code-output pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 0 11px 11px;
+  overflow: auto;
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-panel {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.code-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.code-panel-head h2 {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.code-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.code-changes li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-muted);
+}
+
+.code-change-code {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.code-change-path {
+  min-width: 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.code-diffstat,
+.code-diff {
+  margin: 9px 0 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+
+.code-diffstat {
+  max-height: 220px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-diff {
+  max-height: 56vh;
+}
+
+.code-panel > .hint {
+  margin-top: 5px;
+}
+
+.ok-note {
+  margin-top: 7px;
+  color: var(--success);
+  font-size: 11.5px;
+}
+
 /* ---------- egress policy ---------- */
 
 .policy-path {
@@ -2092,6 +2447,42 @@ h3 {
 
   .detail {
     min-height: 620px;
+  }
+
+  .code-workspace {
+    min-height: 0;
+    padding: 10px 8px 16px;
+    overflow: visible;
+  }
+
+  .code-workspace-head {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .code-workspace-actions {
+    justify-content: flex-start;
+  }
+
+  .code-workspace-title h1 {
+    font-size: 18px;
+  }
+
+  .code-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .code-summary-commit {
+    grid-column: 1 / -1;
+  }
+
+  .code-changes li {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .code-changes li .badge {
+    grid-column: 2;
+    justify-self: start;
   }
 
   .agent-form .field-row:last-of-type {

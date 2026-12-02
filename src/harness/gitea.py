@@ -30,7 +30,8 @@ DEFAULT_PROFILE = "lab"
 _MAX_LIST_ITEMS = 50
 _MAX_COMMITS = 20
 _MAX_BRANCHES = 50
-_REQUEST_TIMEOUT = 6.0
+_CONNECT_TIMEOUT = 3.0
+_READ_TIMEOUT = 10.0
 
 
 class GiteaError(RuntimeError):
@@ -66,6 +67,16 @@ class GiteaUnreachableError(GiteaError):
             "SSH 本地转发；Harness 不管理隧道的建立与凭证。",
             http_status=502,
             error_type="gitea_unreachable",
+        )
+
+
+class GiteaTimeoutError(GiteaError):
+    def __init__(self) -> None:
+        super().__init__(
+            f"Gitea 请求超时：{_READ_TIMEOUT:g} 秒内未返回数据。隧道可以连接，但"
+            "服务或仓库数据响应过慢；请稍后重试，并检查实验室 Gitea 的负载与仓库规模。",
+            http_status=504,
+            error_type="gitea_timeout",
         )
 
 
@@ -229,7 +240,7 @@ class GiteaService:
     def _client(self) -> httpx.Client:
         return httpx.Client(
             base_url=GITEA_BASE_URL,
-            timeout=_REQUEST_TIMEOUT,
+            timeout=httpx.Timeout(_READ_TIMEOUT, connect=_CONNECT_TIMEOUT),
             transport=self.transport,
             trust_env=False,
             follow_redirects=False,
@@ -255,6 +266,12 @@ class GiteaService:
         try:
             with self._client() as client:
                 response = client.get(path, params=params, headers=headers)
+        except httpx.ConnectError as exc:
+            raise GiteaUnreachableError() from exc
+        except httpx.ConnectTimeout as exc:
+            raise GiteaUnreachableError() from exc
+        except httpx.TimeoutException as exc:
+            raise GiteaTimeoutError() from exc
         except httpx.HTTPError as exc:
             raise GiteaUnreachableError() from exc
 
@@ -355,7 +372,12 @@ class GiteaService:
             self._parse_branch(item, "branches[]") for item in branches_payload
         ]
 
-        commit_params: dict[str, str | int] = {"limit": _MAX_COMMITS}
+        commit_params: dict[str, str | int] = {
+            "limit": _MAX_COMMITS,
+            "stat": "false",
+            "verification": "false",
+            "files": "false",
+        }
         if repo.default_branch:
             commit_params["sha"] = repo.default_branch
         commits_payload = _list(

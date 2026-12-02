@@ -6,7 +6,40 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
-- 新增 T-015A Gitea 只读集成候选（待真实令牌与手动隧道验收）：固定访问
+- 新增 T-015B Gitea 克隆与本机工作区（真实 Gitea 验证完成，待用户 UI 验收）：
+  用户显式选择绝对目标路径克隆，目标已存在、父目录缺失、根目录、重名项目或
+  已登记项目根一律拒绝；成功后登记为 Harness 项目。新增本机工作区摘要/状态/
+  diffstat/按需 diff、显式 fetch 与 `pull --ff-only`；脏工作区、detached HEAD
+  与非快进 pull 返回 409，绝不自动 stash/reset/覆盖本地改动。令牌只从 OS 凭证库
+  `harness:gitea:lab` 读取，只通过 Git 子进程环境
+  `GIT_CONFIG_COUNT/KEY_0/VALUE_0` 注入 `http.extraHeader`，不进入 argv、URL、
+  `.git/config`、响应或日志；Git 子进程禁用 system/global 配置、重定向、代理、
+  凭证助手与 hooks，网络操作前拒绝不安全的本地配置，输出统一擦除令牌。新增
+  `/api/gitea/workspaces`（列表）、`/api/gitea/repos/{owner}/{repo}/clone`、
+  `/api/gitea/workspaces/{project_id}`、`/diff`、`/fetch`、`/pull`，均要求
+  Harness 会话。前端新增全宽「代码工作区」，显示分支、upstream、ahead/behind、
+  变更与最近提交，提供显式 fetch、带确认的 pull、变更列表、diffstat 与完整
+  diff；Gitea 面板新增本机工作区与克隆表单，克隆成功后自动打开工作区。
+  T-015A 的真实令牌与手动隧道已由用户截图验收（“已连接 · v28.4.0”、
+  `@vista777-nk`、四个仓库）。验证：Python **163 passed**（新增 11 项）、前端
+  **45 passed / 10 文件**（新增代码工作区 5 项、Gitea 面板 2 项、App 全宽工作区与
+  成功提示 2 项）、Ruff 全绿、mypy 23 源文件、构建 **49 modules**（JS 301.48 kB /
+  gzip 91.29；CSS 33.85 kB / gzip 6.69；`index-DHIrRztZ.js` / `index-BYOAbhUi.css`）。
+  真实 Gitea 18/18 检查通过：临时 home 克隆 `RZTL/pilot-sandbox` 成功，分支
+  `main`、upstream `origin/main`、提交 `0d70d79`；fetch 与干净 pull 成功；
+  本地脏文件使 pull 返回 409；令牌不在 `.git/config`、argv、状态/diff 响应、
+  SQLite、项目登记或后续 argv。另以 headless Edge CDP 从 UI 完成真实克隆：
+  成功后显示绿色 `banner-success` 并自动进入全宽代码工作区，1440/390 视口均无
+  横向溢出；冒烟发现成功提示误用红色错误横幅，已修复并补 1 项 App 测试。
+  分发包已按最终源码重建：Windows `dist/Harness.exe` **21,601,181 字节**
+  SHA-256 `c16feb35…`；Linux one-file `Harness-linux-x86_64` **23,813,768 字节**
+  SHA-256 `d9880816…`；`.deb` **23,474,908 字节** SHA-256 `d15789bf…`。Windows
+  包与 Linux one-file/.deb 均复验新静态资源、Gitea UI/API 401 与 `--stop` 清理。
+  真实仓库出现远端新提交时的快进合并、令牌 scope 最小化、用户对代码工作区的
+  视觉验收仍未验证；分支/提交/推送/PR 属 T-015C，未实现。`AGENTS.md` 基线仍为
+  142 / 28，待批准后更新为 164 / 45。上述包哈希为超时修复前的构建；修复后的
+  最终三包哈希见 README 与 `WORKBOARD.md` 3.16。
+- 新增 T-015A Gitea 只读集成（真实令牌与手动隧道已由用户验收）：固定访问
   `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌只从 OS 凭证库
   `harness:gitea:lab` 读取并放在 `Authorization` 头，API 响应、页面、日志与
   SQLite 均不回传。后端新增 `/api/gitea/status`、`/api/gitea/repos` 与
@@ -22,8 +55,8 @@ All notable changes to Harness are documented in this file.
   回环临时 home 冒烟：未认证 `/api/gitea/status` 401，认证后 200、
   `configured=false`，detail 含 provider/profile，令牌字符串未出现在响应；
   根页面引用新 JS；停止后 runtime 删除、4279 释放。README 同步六标签、
-  Gitea 只读边界与当前回归数字。真实 Gitea 令牌、隧道与仓库数据尚未验收。
-  `AGENTS.md` 基线仍为 142 / 28，待批准后更新为 152 / 36。
+  Gitea 只读边界与当前回归数字。真实 Gitea 令牌、隧道与仓库数据已于 2026-12-02 由用户实机验收。
+  `AGENTS.md` 基线仍为 142 / 28，待批准后更新为当前实际 163 / 45。
 - 2026-12-02 用户在本机双系统 Ubuntu 26.04 测试后反馈“Ubuntu测试非常良好”，
   T-013 整体验收通过，TDR-013 转 `Accepted`。用户未逐项提供安装命令、桌面截图
   或 Secret Service 结果，代理未复跑原生细节；WSL 证据仍只作构建/冒烟证据。
@@ -350,6 +383,17 @@ All notable changes to Harness are documented in this file.
 
 ### Fixed
 
+- 修复 Gitea 仓库详情把慢响应误报为“隧道未连接”：`RZTL/RZTL` 的提交列表默认
+  携带 diff 统计/验证/文件明细，响应约 965 KB、耗时约 9 秒，超过原 6 秒统一
+  超时。现在 `/commits` 显式请求 `stat=false&verification=false&files=false`
+  （约 12 KB、0.15 秒，真实详情约 0.54 秒）；连接超时仍映射
+  `gitea_unreachable`，读取超时独立映射 **504 / `gitea_timeout`** 并明确隧道
+  可达但响应过慢；连接/读取超时拆为 3 秒/10 秒。前端详情错误带仓库名，避免
+  绿色连接状态与红色隧道提示并存。新增读超时映射与精简提交参数测试。
+  当前 Python **164 passed**、前端 **45 passed**。
+- 修复 `packaging/linux/build.sh` 在 WSL `/mnt/<drive>` 下构建 `.deb` 失败：
+  `dpkg-deb` 拒绝 0777 的 `DEBIAN` 控制目录。现在在 `${TMPDIR:-/tmp}` 组装
+  包树并用 `trap` 清理，避免依赖 Windows 盘权限语义。
 - 固定 `.js/.mjs/.css/.json/.svg` 的 MIME 类型，修复 Windows 注册表将 `.js` 报为
   `text/plain`、导致 ES module 被浏览器拒绝、UI 无法加载的问题；新增对应测试。
 - 浏览器实测确认任务详情、事件回放与 SSE 实时追加均正常（截图

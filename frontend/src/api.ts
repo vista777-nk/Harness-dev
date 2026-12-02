@@ -13,6 +13,12 @@ import type {
   GiteaRepoDetail,
   GiteaRepoList,
   GiteaStatus,
+  GitWorkspaceCloneInput,
+  GitWorkspaceCloneResult,
+  GitWorkspaceDiff,
+  GitWorkspaceList,
+  GitWorkspaceOperation,
+  GitWorkspaceStatus,
   Health,
   ModelChatInput,
   ModelChatResult,
@@ -276,6 +282,41 @@ export const api = {
   getGiteaRepo: (owner: string, repo: string) =>
     request<GiteaRepoDetail>(
       `/api/gitea/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    ),
+
+  listGitWorkspaces: () =>
+    request<GitWorkspaceList>("/api/gitea/workspaces"),
+
+  cloneGiteaRepo: (
+    owner: string,
+    repo: string,
+    input: GitWorkspaceCloneInput,
+  ) =>
+    request<GitWorkspaceCloneResult>(
+      `/api/gitea/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/clone`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  getGitWorkspace: (projectId: string) =>
+    request<GitWorkspaceStatus>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}`,
+    ),
+
+  getGitWorkspaceDiff: (projectId: string) =>
+    request<GitWorkspaceDiff>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/diff`,
+    ),
+
+  fetchGitWorkspace: (projectId: string) =>
+    request<GitWorkspaceOperation>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/fetch`,
+      { method: "POST" },
+    ),
+
+  pullGitWorkspace: (projectId: string) =>
+    request<GitWorkspaceOperation>(
+      `/api/gitea/workspaces/${encodeURIComponent(projectId)}/pull`,
+      { method: "POST" },
     ),
 };
 
