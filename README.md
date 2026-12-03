@@ -12,6 +12,7 @@ Ubuntu 持续维护，以及 Windows 本机 / WSL2 / 远程 SSH 三类工作区�
 Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）+
 Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015B 用户已验收）+
 分支/提交/推送/PR（T-015C 实现完成，本机 UI 冒烟通过，真实远端写待逐次授权）+
+工作记忆与检索 v1（T-017 仅元数据，2026-12-04 用户验收）+
 Workspace v1 设计（TDR-016 已起草，待评审；尚未实现）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
@@ -26,9 +27,11 @@ Workspace v1 设计（TDR-016 已起草，待评审；尚未实现）**。
 Ubuntu 26.04 分发构建：WSL 26.04.1 产出 one-file `Harness` 与
 `harness-workbench` `.deb`，无头验收、UI 停止与 `.deb` 解包运行均通过；用户
 2026-12-02 在本机双系统 Ubuntu 测试后反馈“Ubuntu测试非常良好”，整体验收通过。
-尚未实现自动继续、自动执行、文件读写工具、分层记忆、三端工作区/远程执行、
-沙箱/网络隔离、安装器、签名与自动更新；用户未逐项书面确认 Ubuntu 安装/
-Secret Service 细节。
+T-017 已提供**仅元数据**的工作记忆与检索 v1（任务标题、白名单事件摘要与产物名，
+本机 FTS5、无向量/云嵌入，2026-12-04 用户验收）；完整分层记忆（偏好、项目事实、
+经验晋升）、内容检索与保留策略仍未实现。尚未实现自动继续、自动执行、文件读写
+工具、三端工作区/远程执行、沙箱/网络隔离、安装器、签名与自动更新；用户未逐项
+书面确认 Ubuntu 安装/Secret Service 细节。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
@@ -46,12 +49,19 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
 - 每任务一份 append-only JSONL 事件日志（fsync，行号即 seq）。
 - SQLite（WAL）索引；内容寻址产物（SHA-256）。
 - SSE 实时事件流。
+- 工作记忆与检索 v1（T-017，仅元数据，2026-12-04 用户验收）：可删除重建的派生
+  SQLite FTS5（trigram）索引 `data/memory.db`，只索引任务标题、白名单事件摘要
+  与产物名；提示词、备注、argv、stdout/stderr、metadata 与产物正文不入索引。
+  提供索引状态、关键词检索（1–2 字符 LIKE 回退）、项目时间线、重建与确定性
+  续跑摘要（固定规则、0 模型调用、不出机）；按 `memory_cursor` 增量同步，
+  FTS5 不可用时显式 `available=false`/503。`workspace_id` 已预留但恒为空。
 - 长任务检查点与显式恢复：后台启动把残留“运行中”任务标为“已中断”并写事件；
   检查点存为 `run.checkpoint`；恢复只接受最新检查点、人工核实的外部状态与非空
   依据；可从 `?run=<id>` 或粘贴任务 ID 接回。恢复不探活外部进程、不自动重放或
   重试，也不校验产物。
 - React 19 + TypeScript 5.9 + Vite 7 Web UI：宽屏三栏工作台（任务导航 / 任务
-  详情 / 运行控制），右栏六标签，系统/手动明暗主题，检查点与执行区可折叠；
+  详情 / 运行控制），右栏七标签（含「检索」），系统/手动明暗主题，检查点与
+  执行区可折叠；
   任务登记、状态更新、事件时间线、人工备注与 SSE 实时追加；窄屏右栏转抽屉、
   更窄时单列；构建产物随包分发，运行时不依赖 Node。
 - 实验室 Gitea 集成（T-015A/B 已由用户实机验收；T-015C 实现完成，真实远端写
@@ -108,9 +118,9 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   密钥永不入仓，只存 OS 凭证库或 ssh-agent。
 - SSH 首版用系统 OpenSSH + SFTP，严格主机密钥校验；远程工作区按数据出机
   逐次授权并审计，不复用云模型策略。
-- 实施顺序：T-017 记忆检索先行（记录预留工作区维度），T-016 Workspace v1
-  评审后实现本机/WSL2/SSH 边界，再扩展只读文件、执行与写入；工作区、远程
-  执行与文件工具目前均未实现。
+- 实施顺序：T-017 元数据记忆检索已完成并验收（预留工作区维度）；T-016
+  Workspace v1 评审后实现本机/WSL2/SSH 边界，再扩展只读文件、执行与写入；
+  工作区、远程执行与文件工具目前均未实现。
 
 ## 快速开始
 
@@ -172,15 +182,17 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
-2026-12-02 文档收口后已按当前 T-015C 源码再次重建 `dist\Harness.exe`
-（21,615,591 字节，SHA-256
-`8e3dc366c82c0d98d079823101daff89bb6c02b906ddab78c00a9d01843762bf`）。
-包内引用 `index-vNhdSs0u.js` / `index-kNO_3O6R.css`，包含「Gitea」标签、全宽
-「代码工作区」、分支/提交/推送/PR 表单与 Gitea 详情超时修复；显式请求
-`/api/health` 返回 200/`status=ok`，未保存 Gitea 令牌时状态接口返回
-200/`configured=false`，未认证 `/api/gitea/status` 返回 401。`--stop` 在本次包上
-复验通过，运行文件和端口均已清理；冒烟 home 与日志为
-`build/package-verify-win-docs-1796226755`、`build/win-package-check-docs-20261202.log`
+2026-12-04 已按 T-017 源码重建 `dist\Harness.exe`
+（21,640,651 字节，SHA-256
+`ef5868fc95ce62736fc20e1873dd078ecef13af326f5d578d04cb6311da9e582`）。
+包内引用 `index-CisUYsi8.js` / `index-Br1_L76q.css`，包含「检索」标签、
+`memoryQuery`、`memory/timeline` 与 `resume-summary`，以及原有 Gitea 面板、
+全宽代码工作区与写操作表单；`/api/health` 返回 200/`status=ok`，未认证
+`/api/memory/status` 与 `/api/gitea/status` 均返回 401，bootstrap 后
+`available=true`/trigram，未保存 Gitea 令牌时为 `configured=false`；创建任务后
+检索命中、续跑摘要为 `deterministic_rules`。`--stop` 在本次包上复验通过，
+运行文件和端口均已清理；冒烟 home 与日志为
+`build/package-verify-win-t017-1796331560`、`build/win-package-check-t017.log`
 （仓库忽略）。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
@@ -215,20 +227,20 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64`（23,828,152 字节，SHA-256
-`1ff92c66dbf6e7aafc301ea0f748784ee4a9ff92d4fb31370ff7a30e099db8c0`）与
-`harness-workbench_0.0.1_amd64.deb`（23,488,612 字节，SHA-256
-`1857e95b3664cb6ee22de05853c50a64e3ac90adedb6ab1b2b5495feffeb23f4`），
-均为 2026-12-02 文档收口后再次按当前 T-015C 源码重建，包含 Gitea 面板、全宽
-代码工作区、分支/提交/推送/PR 表单与详情超时修复，构建产物被 Git 忽略。
-`.deb` 内 `/opt/harness/Harness` 与 one-file 哈希一致，one-file 已通过
-health/静态资源/bootstrap/停止冒烟及 Gitea UI/API 检查：根页面引用
-`index-vNhdSs0u.js` / `index-kNO_3O6R.css`，JS 含 `write-context` 与
-`pull-requests`，未认证 `/api/gitea/status` 返回 401，bootstrap 后返回
-200/`configured=false`；`dist/Harness` 与 one-file 哈希一致。证据日志为
-`build/linux-build-docs-20261202.log`、`build/linux-verify-docs-20261202.log`、
-`build/linux-package-check-docs-20261202.log`、
-`build/linux-deb-check-docs-20261202.log`（仓库忽略）。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收
+`Harness-linux-x86_64`（23,855,240 字节，SHA-256
+`9ae3528b14245b6be4ee4e3f52a112995ffc547789f39951f9f2489cf2e5662b`）与
+`harness-workbench_0.0.1_amd64.deb`（23,515,708 字节，SHA-256
+`e1a023b1246ea4ff7f927e0f2c8b9550bbb20bea592d2f4cbeb85dce26aaa802`），
+均为 2026-12-04 按 T-017 源码重建，包含检索面板以及原有 Gitea 面板、全宽
+代码工作区与写操作表单，构建产物被 Git 忽略。`.deb` 内 `/opt/harness/Harness`
+与 one-file 哈希一致，one-file 已通过 health/静态资源/bootstrap/停止冒烟及
+memory API 检查：根页面引用 `index-CisUYsi8.js` / `index-Br1_L76q.css`，JS 含
+`memoryQuery` 与 `resume-summary`，未认证 `/api/memory/status` 返回 401，
+bootstrap 后 `available=true`/trigram，创建任务后检索命中、续跑摘要为
+`deterministic_rules`；`dist/Harness` 与 one-file 哈希一致。证据日志为
+`build/linux-build-t017.log`、`build/linux-verify-t017.log`、
+`build/linux-package-check-t017.log`、`build/linux-deb-check-t017.log`
+（仓库忽略）。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收
 通过，但未逐项书面提供桌面菜单、系统浏览器、zenity、Secret Service、
 `apt install`/卸载与真实模型调用的结果；这些细节仍标“未单独复验”。
 
@@ -340,18 +352,21 @@ npm run test
 npm run build
 ```
 
-2026-12-02 当前回归：Python **176 passed**；前端 **51 passed / 10 文件**；Ruff 全绿；
-mypy strict 无问题（23 个源文件）；构建 49 modules（JS 310.05 kB / CSS 35.82 kB）。
+2026-12-04 当前回归（T-017 用户验收后基线）：Python **189 passed**；前端
+**55 passed / 11 文件**；Ruff 全绿；mypy strict 无问题（24 个源文件）；构建
+50 modules（JS 317.93 kB / gzip 95.28；CSS 38.27 kB / gzip 7.25）。
 真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、
 真实 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
-单文件启动器、T-013 Ubuntu 构建/冒烟与 T-014 回环布局证据见
+单文件启动器、T-013 Ubuntu 构建/冒烟、T-014 回环布局与 T-017 检索证据见
 [docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
-3.12–3.17。T-014 视觉与交互、T-015C 代码工作区尚待用户复核；`AGENTS.md`
-基线已按用户批准更新为 176 / 51。T-015C 真实远端 push/PR 尚未执行，需用户
-逐次授权并在一次性功能分支上验收。
-Windows/Linux 三份分发包已于 2026-12-02 文档收口后按当前 T-015C 源码再次重建，
-包含 Gitea 面板、代码工作区写操作并通过包内冒烟；Windows 包显式复验
-`/api/health`；仍未在原生 Ubuntu 桌面逐项复验。
+3.12–3.19。T-017 已由用户验收（2026-12-04）；T-014 视觉与交互、T-015C 代码
+工作区尚待用户复核。`AGENTS.md` 基线已按用户 2026-12-04 验收更新为
+**189 / 55（11 文件，mypy 24）**。T-015C 真实远端 push/PR 尚未执行，需用户
+逐次授权并在一次性功能分支上验收。TDR-016 仍为 `Proposed`，评审通过前不得
+宣称三端工作区或远程执行可用。
+Windows/Linux 三份分发包已于 2026-12-04 按 T-017 源码重建，包含检索面板与
+原有 Gitea/代码工作区能力并通过包内冒烟；Windows 包显式复验 `/api/health`；
+仍未在原生 Ubuntu 桌面逐项复验。
 
 ## 架构
 
@@ -369,6 +384,7 @@ Python 后台（FastAPI，127.0.0.1）
    ├── 模型适配（DeepSeek / OpenAI 兼容；策略前置；事件仅元数据）
    ├── 项目与动作（项目根、`run_command` 白名单、逐次审批、执行与输出产物）
    ├── Agent 循环（模型只提议；待批准动作；有界结果回填；步数/token 上限）
+   ├── 工作记忆索引（派生 FTS5，仅元数据；增量同步、可重建、不出机）
    └── SSE ──► 系统浏览器 Web UI
 ```
 
@@ -387,6 +403,7 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-014 三栏工作台 UI](docs/decisions/TDR-014-workbench-ui.md)
 - [TDR-015 实验室 Gitea 集成](docs/decisions/TDR-015-gitea-integration.md)
 - [TDR-016 工作区模型与三端执行目标](docs/decisions/TDR-016-workspace-model.md)
+- [TDR-017 工作记忆与检索 v1](docs/decisions/TDR-017-memory-retrieval.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录

@@ -6,6 +6,13 @@ All notable changes to Harness are documented in this file.
 
 ### Changed
 
+- 文档收口（T-017 验收，2026-12-04）：新增
+  [TDR-017 工作记忆与检索 v1](docs/decisions/TDR-017-memory-retrieval.md)
+  （补记仅元数据、本机 FTS5、确定性续跑与 `workspace_id` 预留决策）；README
+  更新阶段、七标签、检索面板、测试基线、架构、TDR 索引与分发包哈希；
+  STATUS/WORKBOARD 将 T-017 标为 `Done` 并记录验收证据；`AGENTS.md` §6 基线
+  同步为 189/55；`docs/HANDOFF-2026-12-02.md` 标注为历史快照、以
+  STATUS/WORKBOARD 为准。无代码或测试变化。
 - 新增 [TDR-016 工作区模型与三端执行目标](docs/decisions/TDR-016-workspace-model.md)
   （`Proposed`，尚无实现）：记录用户 2026-12-02 拍板的四项边界——项目与工作区
   一对多；工作区主配置放 Harness 本机目录、仓库文件可选且密钥永不入仓；SSH
@@ -21,8 +28,8 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
-- 新增 T-017 工作记忆与检索 v1（仅元数据；实现与本机 API/UI 冒烟完成，待用户
-  验收）：用户 2026-12-04 拍板 v1 只索引元数据并预留 `workspace_id`。后端新增
+- 新增 T-017 工作记忆与检索 v1（仅元数据；2026-12-04 实现、本机冒烟与用户验收
+  完成）：用户 2026-12-04 拍板 v1 只索引元数据并预留 `workspace_id`。后端新增
   可删除重建的派生 SQLite FTS5 索引 `data/memory.db`（`tokenize='trigram'`），
   只索引任务标题、白名单事件摘要与产物名；提示词、备注、argv、stdout/stderr、
   metadata 与产物正文不进入索引。事件日志与 run 索引仍是事实源，同步按
@@ -57,8 +64,9 @@ All notable changes to Harness are documented in this file.
   通过同一检查；`dist/Harness` 同步更新为同一哈希。日志
   `build/win-package-check-t017.log`、`linux-verify-t017.log`、
   `linux-package-check-t017.log`、`linux-deb-check-t017.log`（仓库忽略）。
-  未验证：内容/向量检索、保留与经验晋升策略、Ubuntu 原生、用户验收；
-  `AGENTS.md` §6 基线仍为 176/51，待用户批准后更新为 189/55。
+  未验证：内容/向量检索、保留与经验晋升策略、Ubuntu 原生。2026-12-04 用户
+  验收通过（反馈“没什么问题”），任务 `Done`；`AGENTS.md` §6 基线已同步为
+  **189 / 55**（11 文件，mypy 24），不得据此宣称完整分层记忆完成。
 - 新增 T-015C Gitea 分支、提交、推送与 PR（实现与本机 UI 冒烟完成，真实远端
   push/PR 待用户逐次授权验收）：代码工作区新增写操作上下文（默认/受保护分支、
   本地/远端分支、用户 Git 身份、ahead/behind）、从显式本地基线创建功能分支、
