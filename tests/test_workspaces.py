@@ -111,7 +111,7 @@ def test_create_list_probe_and_delete_local_workspace(
     assert body["error_type"] == ""
     assert body["os"]
     assert body["capabilities"]["probe"] is True
-    assert body["capabilities"]["run"] is False
+    assert body["capabilities"]["run"] is True
     assert body["capabilities"]["read"] is False
     assert body["capabilities"]["write"] is False
 

@@ -80,7 +80,8 @@ Target 不是“所有操作都必须支持”的最低共同接口，而是带�
 - `probe()`：返回可达性、OS/架构、shell、Python、Git、根路径与关键工具版本；
   只运行固定的只读探测，不执行用户命令。
 - `run()`：在目标根内执行显式 argv/命令，返回退出码、stdout/stderr、耗时与
-  中断状态；必须支持超时、取消和“停止结果未知”的显式状态。
+  中断状态；必须支持超时、取消和“停止结果未知”的显式状态。工作区绑定任务
+  绝不静默回退到项目根；`workspace_id` 为空的历史任务继续按项目根执行。
 - `list/read`：只读文件访问；路径必须限制在工作区根内，解析符号链接后再次
   校验，限制文件大小与编码，不跟随越界链接。
 - `write`：**v1 不实现**；后续必须默认新修订、不覆盖原文件、显示 diff、逐次
@@ -95,12 +96,17 @@ UI 同时显示“本机登记路径”和“目标根路径”（如适用）�
 
 ### 2.5 WSL2 边界
 
-- 首版通过 `wsl.exe -d <distro>` 调用目标发行版；发行版必须由用户显式选择，
+- 首版通过 `wsl.exe -d <distro> --cd <posix-cwd> --exec <absolute-executable>
+  <args...>` 调用目标发行版；不经过 shell，发行版必须由用户显式选择，
   Harness 不自动安装、不自动升级、不擅自 `--terminate` 整个发行版。
-- 根路径、cwd 与文件路径使用发行版内 POSIX 路径；不依赖 `\\wsl$` UNC 路径作为
-  唯一实现，避免权限、性能和大小写语义混淆。
+- cwd 在提议时按发行版 POSIX 相对路径解析并限制在工作区根内；执行时重新校验
+  已固定的绝对 cwd 仍在根内。可执行文件由目标内固定脚本解析为绝对路径，
+  找不到或不可执行时显式失败。
 - WSL 进程可能不随 Windows 侧父进程退出；取消/超时必须显式报告“已请求停止”
-  与“停止结果未知”，不能假装已清理。
+  与“停止结果未知”，不能假装已清理。PID 作用域标记为 `wsl_bridge`，界面
+  明确它是 `wsl.exe` 桥接进程而不是 WSL 内进程。
+- 根路径与 cwd 使用发行版内 POSIX 路径；首版不依赖 `\\wsl$` UNC 路径，文件
+  读取/写入尚未开放，避免权限、性能和大小写语义混淆。
 - WSL 仍属于本机数据边界，但跨了 OS 用户空间；文件与命令操作仍需审计。v1
   不宣称 WSL 是沙箱。
 
@@ -211,25 +217,31 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
 | `wsl_probe_failed` | 200（探测结果） | WSL 命令失败或发行版不可用 |
 | `workspace_root_not_found` | 200（探测结果） | 目标根不存在或不可读 |
 | `workspace_probe_timeout` | 200（探测结果） | 探测超时；不自动重试 |
+| `workspace_changed` | 409 | 动作批准后工作区被删除、改名或目标字段变化 |
+| `workspace_cwd_invalid` | 400 | cwd 越界或 WSL 内不存在/不可进入 |
+| `executable_not_found` | 400 | WSL 内找不到可执行文件或不可执行 |
+| `workspace_target_unavailable` | 409/500 | `wsl.exe` 缺失、目标检查超时或注册表未接入 |
 
 探测失败不是服务器错误：API 返回 200 的 `WorkspaceProbe`，由
 `reachable=false`、`error_type` 与 `error_detail` 说明；创建/删除/注册表错误
-使用上表 HTTP 状态。
+使用上表 HTTP 状态。执行前预检失败不启动进程，并写 `workspace.command`
+审计（`phase=preflight`、`result=failed`）。
 
-**能力矩阵 v1（T-016B1）**
+**能力矩阵 v1（T-016B2）**
 
 | 能力 | windows_local | wsl2 |
 |---|---|---|
 | `probe` | true | true |
-| `run` | false（T-016B2 接入） | false（T-016B2 接入） |
+| `run` | true | true |
 | `read` | false | false |
 | `write` | false | false |
 | `git` | 按探测 | 按探测 |
 | `process` | false | false |
 | `desktop` | false | false |
 
-`run=false` 表示“尚未通过工作区 target 执行”，不是假装已支持；现有项目级
-`run_command` 行为保持不变，直到 T-016B2 显式切换。
+`run=true` 表示 `run_command` 已通过工作区 target 路由到目标根；`read`、
+`write`、`process`、`desktop` 仍未实现，SSH 工作区仍未实现。空
+`workspace_id` 的历史任务继续按项目根执行，不因本阶段切换而改变位置。
 
 **审计字段（`data/audit.jsonl`）**
 
@@ -237,6 +249,10 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
   `root`、`name`、结果。
 - `workspace.probe`：`workspace_id`、`project_id`、`kind`、`reachable`、
   `root_exists`、`error_type`、`duration_ms`、结果。
+- `workspace.command`：仅工作区绑定动作；`workspace_id`、`workspace_name`、
+  `project_id`、`kind`、`root`、`action_id`、`phase`（`preflight`/`started`/
+  `finished`）、`result`；结束时另记退出码、耗时、错误类型与 `stop_result`。
+  **不记录 argv、环境变量、stdout/stderr 正文或密钥。**
 - 不记录密钥、完整环境变量、SSH 私钥、passphrase、令牌或文件正文；错误详情
   只保留受控短文本。
 
@@ -299,7 +315,29 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
   - 真实 WSL2 证据：Ubuntu 26.04.1 LTS、x86_64、Python 3.14.4、Git 2.53.0、
     根路径 `/home/chisato` 存在；Windows 本机探测通过。证据
     `build/wsl-evidence-20261204/api-evidence.json`。
-  - 能力矩阵保持 `probe=true`、`run/read/write/process/desktop=false`，
+  - 能力矩阵保持 `probe=true`、`run/read/write/process/desktop=false`
+    （该阶段；T-016B2 起 `run=true`，见下），
     Git 能力按探测结果返回。**未实现**：`run_command` 的 target 路由与 WSL2
-    执行（T-016B2）、文件读写、进程与桌面能力、SSH 工作区（T-016C/D）；
+    执行（T-016B2，后已实现）、文件读写、进程与桌面能力、SSH 工作区（T-016C/D）；
+    不得据此宣称三端工作区或远程执行可用。
+- 2026-12-04：T-016B2 实现并通过本机与真实 WSL2 证据：
+  - `run_command` 提议与执行统一经过 target 解析；动作固定工作区快照字段，
+    批准后工作区删除/改名/目标变化显式 409 `workspace_changed`，不回退。
+  - WSL2 使用 `wsl.exe -d <distro> --cd <posix-cwd> --exec <absolute> <args>`
+    执行，不经过 shell；cwd 限制在工作区根内，目标内可执行文件预解析为绝对
+    路径；超时/取消只终止 `wsl.exe` 桥接并标记 `stop_result=unknown`。
+  - 空 `workspace_id` 历史任务保持项目根行为；Windows 本机工作区与旧项目根
+    均通过真实包执行验证。
+  - 能力矩阵 `run` 在 `windows_local`/`wsl2` 探测可达时开放；前端新增工作区
+    绑定建任务与目标/停止结果展示。
+  - 测试：Python 205 passed，前端 62 passed / 13 文件；ruff 与 mypy 通过。
+  - 真实证据：WSL Ubuntu 26.04.1 目标根写入与 stdout、取消后停止结果未知、
+    Windows 本机工作区与旧项目根执行；审计 6 条 `workspace.command`，不含
+    argv。摘要 `build/win-verify-t016b2-source.json`、`...-exe.json`、Linux
+    `build/linux-evidence-t016b2/onefile.json` 与 `deb.json`，UI 截图
+    `build/ui-smoke-t016b2/0*.png`。
+  - 三份分发包复验：Windows `dist/Harness.exe`、Linux one-file
+    `dist/Harness`、`dist/harness-workbench_0.0.1_amd64.deb`；SHA-256 见
+    `docs/STATUS.md`。
+  - **仍未实现**：文件读写、进程树终止、桌面能力、SSH 工作区（T-016C/D）；
     不得据此宣称三端工作区或远程执行可用。

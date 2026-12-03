@@ -20,6 +20,7 @@ import type {
   Run,
   RunStatus,
   StreamState,
+  Workspace,
 } from "../types";
 import { ActionPanel } from "./ActionPanel";
 import { AgentPanel } from "./AgentPanel";
@@ -43,6 +44,7 @@ interface Props {
   onCreateCheckpoint: (input: CheckpointCreateInput) => Promise<boolean>;
   onResume: (input: ResumeInput) => Promise<boolean>;
   projects: Project[];
+  workspaces: Workspace[];
   actions: ActionView[];
   actionsLoading: boolean;
   actionsError: string | null;
@@ -72,6 +74,7 @@ export function RunDetail({
   onCreateCheckpoint,
   onResume,
   projects,
+  workspaces,
   actions,
   actionsLoading,
   actionsError,
@@ -189,6 +192,7 @@ export function RunDetail({
           <ActionPanel
             run={run}
             projects={projects}
+            workspaces={workspaces}
             actions={actions}
             loading={actionsLoading}
             error={actionsError}

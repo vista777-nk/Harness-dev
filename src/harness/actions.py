@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import posixpath
 import re
 import shutil
 import sqlite3
@@ -20,10 +21,12 @@ import traceback
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
 from .artifacts import ArtifactError, ArtifactStore
+from .audit import AuditLog
 from .config import utc_now
 from .events import EventLog
 from .models import (
@@ -35,11 +38,14 @@ from .models import (
     ActionView,
     Artifact,
     EventIn,
+    Run,
     ToolInfo,
+    Workspace,
 )
 from .policy import load_policies
 from .projects import ProjectRegistry, ProjectRegistryError
 from .store import RunStore
+from .workspaces import WorkspaceError, WorkspaceRegistry
 
 MAX_OUTPUT_BYTES = 1024 * 1024
 PREVIEW_BYTES = 2048
@@ -48,7 +54,10 @@ _READ_CHUNK = 65536
 TOOL_INFOS: tuple[ToolInfo, ...] = (
     ToolInfo(
         name="run_command",
-        description="在已登记项目根内以 argv 执行一个本地命令；每次执行都需要显式批准。",
+        description=(
+            "在任务绑定的执行目标内以 argv 执行命令；未绑定工作区时沿用项目根，"
+            "每次执行都需要显式批准。"
+        ),
         approval_required=True,
         command_scoped=True,
     ),
@@ -153,6 +162,196 @@ def _resolve_executable(argv0: str, root: Path, cwd: Path) -> Path:
     if not resolved.is_file():
         raise ActionError("可执行文件必须是普通文件。", error_type="executable_not_file")
     return resolved
+
+
+def _workspace_action_error(exc: WorkspaceError) -> ActionError:
+    return ActionError(
+        exc.message,
+        http_status=exc.http_status,
+        error_type=exc.error_type,
+    )
+
+
+def _local_workspace_root(workspace: Workspace) -> Path:
+    candidate = Path(workspace.root)
+    if not candidate.is_absolute():
+        raise ActionError(
+            "工作区根必须是绝对路径。",
+            error_type="workspace_root_invalid",
+        )
+    try:
+        root = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise ActionError(
+            f"工作区根无法解析：{exc}",
+            error_type="workspace_root_invalid",
+        ) from exc
+    if root == Path(root.anchor):
+        raise ActionError(
+            "工作区根不能是文件系统根。",
+            error_type="workspace_root_invalid",
+        )
+    if not root.is_dir():
+        raise ActionError(
+            "工作区根必须是已存在的目录。",
+            error_type="workspace_root_invalid",
+        )
+    return root
+
+
+def _wsl_root(workspace: Workspace) -> str:
+    root = workspace.root
+    if "\\" in root or not posixpath.isabs(root):
+        raise ActionError(
+            "WSL2 工作区根必须是 POSIX 绝对路径。",
+            error_type="workspace_root_invalid",
+        )
+    if ".." in root.split("/"):
+        raise ActionError(
+            "WSL2 工作区根不得包含 .. 越界段。",
+            error_type="workspace_root_invalid",
+        )
+    normalized = posixpath.normpath(root)
+    if normalized in ("", ".", "/"):
+        raise ActionError(
+            "WSL2 工作区根无效。",
+            error_type="workspace_root_invalid",
+        )
+    return normalized
+
+
+def _check_wsl_inside(root: str, value: str) -> str:
+    if "\\" in value:
+        raise ActionError(
+            "WSL2 的 cwd 必须使用 POSIX 路径。",
+            error_type="cwd_not_relative",
+        )
+    if ".." in value.split("/"):
+        raise ActionError(
+            "cwd 越出 WSL2 工作区根。",
+            error_type="cwd_outside_project",
+        )
+    resolved = posixpath.normpath(value)
+    if resolved != root and not resolved.startswith(root.rstrip("/") + "/"):
+        raise ActionError(
+            "cwd 越出 WSL2 工作区根。",
+            error_type="cwd_outside_project",
+        )
+    return resolved
+
+
+def _resolve_wsl_cwd(root: str, value: str) -> str:
+    if posixpath.isabs(value):
+        raise ActionError(
+            "cwd 必须是工作区根内的相对路径。",
+            error_type="cwd_not_relative",
+        )
+    return _check_wsl_inside(root, posixpath.join(root, value))
+
+
+def _validate_wsl_cwd(root: str, value: str) -> str:
+    if not posixpath.isabs(value):
+        raise ActionError(
+            "已批准动作的 cwd 必须是工作区根内的绝对 POSIX 路径。",
+            error_type="cwd_invalid",
+        )
+    return _check_wsl_inside(root, value)
+
+
+_WSL_RESOLVE_SCRIPT = """
+cd "$1" 2>/dev/null || exit 2
+resolved=$(command -v "$2" 2>/dev/null) || exit 3
+case "$resolved" in
+    /*) ;;
+    *) resolved="$1/$resolved" ;;
+esac
+[ -f "$resolved" ] && [ -x "$resolved" ] || exit 3
+printf '%s\\n' "$resolved"
+""".strip()
+
+
+def _decode_wsl_output(data: bytes) -> str:
+    if not data:
+        return ""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    if b"\x00" in data[:200]:
+        return data.decode("utf-16-le", errors="replace")
+    return data.decode("utf-8", errors="replace")
+
+
+def _resolve_wsl_executable(
+    wsl_path: str,
+    distro: str,
+    cwd: str,
+    executable: str,
+) -> str:
+    """Validate cwd/executable inside WSL and return the absolute target path."""
+    try:
+        completed = subprocess.run(
+            [
+                wsl_path,
+                "-d",
+                distro,
+                "--exec",
+                "/bin/sh",
+                "-c",
+                _WSL_RESOLVE_SCRIPT,
+                "sh",
+                cwd,
+                executable,
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ActionError(
+            "WSL 目标检查超时；未启动命令，也没有自动重试。",
+            http_status=409,
+            error_type="workspace_target_unavailable",
+        ) from exc
+    except OSError as exc:
+        raise ActionError(
+            f"无法启动 wsl.exe：{exc}",
+            http_status=409,
+            error_type="workspace_target_unavailable",
+        ) from exc
+    stdout = _decode_wsl_output(completed.stdout).strip()
+    stderr = _decode_wsl_output(completed.stderr).strip()
+    if completed.returncode == 0 and posixpath.isabs(stdout):
+        return posixpath.normpath(stdout)
+    if completed.returncode == 2:
+        raise ActionError(
+            "WSL 工作目录不存在或不可进入。",
+            error_type="workspace_cwd_invalid",
+        )
+    if completed.returncode == 3:
+        raise ActionError(
+            f"WSL 内找不到可执行文件：{executable!r}",
+            error_type="executable_not_found",
+        )
+    detail = stderr or stdout or f"退出码 {completed.returncode}"
+    raise ActionError(
+        f"WSL 目标检查失败：{detail[:500]}",
+        http_status=409,
+        error_type="workspace_target_unavailable",
+    )
+
+
+@dataclass(frozen=True)
+class _TargetCommand:
+    workspace_id: str
+    workspace_name: str
+    target_kind: str
+    target_root: str
+    target_distro: str
+    cwd: str
+    resolved_executable: str
+    spawn_argv: list[str]
+    spawn_cwd: Path | None
+    pid_scope: str
 
 
 def _check_argv_secrets(argv: list[str]) -> None:
@@ -320,6 +519,10 @@ class ActionRuntime:
         projects: ProjectRegistry,
         artifacts: ArtifactStore,
         policy_path: Path,
+        *,
+        workspaces: WorkspaceRegistry | None = None,
+        audit: AuditLog | None = None,
+        wsl_path: str | None = None,
     ) -> None:
         self.runs = runs
         self.store = store
@@ -327,6 +530,13 @@ class ActionRuntime:
         self.projects = projects
         self.artifacts = artifacts
         self.policy_path = policy_path
+        self.workspaces = workspaces
+        self.audit = audit
+        self.wsl_path = (
+            (shutil.which("wsl.exe") or shutil.which("wsl"))
+            if wsl_path is None
+            else (wsl_path or None)
+        )
         self._active: dict[str, subprocess.Popen[bytes]] = {}
         self._cancel_requested: set[str] = set()
         self._interrupted: set[str] = set()
@@ -395,6 +605,167 @@ class ActionRuntime:
             recovered.append(action.id)
         return recovered
 
+    def _prepare_target(
+        self,
+        *,
+        run: Run,
+        project_id: str,
+        project_root: str,
+        cwd_value: str,
+        executable: str,
+        argv: list[str],
+        pinned: Action | None = None,
+    ) -> _TargetCommand:
+        """Resolve the approved command against the run's target.
+
+        Legacy runs without ``workspace_id`` keep the project-root behavior.
+        A workspace-bound run never falls back to the project root.
+        """
+        if pinned is not None and pinned.workspace_id != run.workspace_id:
+            raise ActionError(
+                "动作创建时的执行目标与任务当前工作区不一致；请重新提议动作。",
+                http_status=409,
+                error_type="workspace_changed",
+            )
+        if not run.workspace_id:
+            root = Path(project_root)
+            cwd = (
+                _resolve_cwd(root, cwd_value)
+                if pinned is None
+                else _validate_existing_cwd(root, Path(cwd_value))
+            )
+            resolved = _resolve_executable(executable, root, cwd)
+            return _TargetCommand(
+                workspace_id="",
+                workspace_name="",
+                target_kind="windows_local",
+                target_root=str(root),
+                target_distro="",
+                cwd=str(cwd),
+                resolved_executable=str(resolved),
+                spawn_argv=[str(resolved), *argv[1:]],
+                spawn_cwd=cwd,
+                pid_scope="process",
+            )
+
+        if self.workspaces is None:
+            raise ActionError(
+                "工作区注册表未接入，拒绝执行绑定工作区的动作。",
+                http_status=500,
+                error_type="workspace_target_unavailable",
+            )
+        try:
+            workspace = self.workspaces.require(run.workspace_id)
+        except WorkspaceError as exc:
+            raise _workspace_action_error(exc) from exc
+        if workspace.project_id != project_id:
+            raise ActionError(
+                "动作项目与任务绑定的工作区所属项目不一致。",
+                http_status=409,
+                error_type="workspace_project_mismatch",
+            )
+        if pinned is not None and (
+            pinned.workspace_name != workspace.name
+            or pinned.target_kind != workspace.kind
+            or pinned.target_root != workspace.root
+            or pinned.target_distro != workspace.distro
+        ):
+            raise ActionError(
+                "工作区登记在批准后发生变化；请重新提议并核对目标。",
+                http_status=409,
+                error_type="workspace_changed",
+            )
+
+        if workspace.kind == "windows_local":
+            local_root = _local_workspace_root(workspace)
+            local_cwd = (
+                _resolve_cwd(local_root, cwd_value)
+                if pinned is None
+                else _validate_existing_cwd(local_root, Path(cwd_value))
+            )
+            local_executable = _resolve_executable(
+                executable, local_root, local_cwd
+            )
+            return _TargetCommand(
+                workspace_id=workspace.id,
+                workspace_name=workspace.name,
+                target_kind=workspace.kind,
+                target_root=str(local_root),
+                target_distro="",
+                cwd=str(local_cwd),
+                resolved_executable=str(local_executable),
+                spawn_argv=[str(local_executable), *argv[1:]],
+                spawn_cwd=local_cwd,
+                pid_scope="process",
+            )
+        if workspace.kind == "wsl2":
+            wsl_root = _wsl_root(workspace)
+            wsl_cwd = (
+                _resolve_wsl_cwd(wsl_root, cwd_value)
+                if pinned is None
+                else _validate_wsl_cwd(wsl_root, cwd_value)
+            )
+            if not self.wsl_path:
+                raise ActionError(
+                    "当前主机找不到 wsl.exe；WSL2 工作区不可用。",
+                    http_status=409,
+                    error_type="workspace_target_unavailable",
+                )
+            wsl_executable = _resolve_wsl_executable(
+                self.wsl_path,
+                workspace.distro,
+                wsl_cwd,
+                executable,
+            )
+            return _TargetCommand(
+                workspace_id=workspace.id,
+                workspace_name=workspace.name,
+                target_kind=workspace.kind,
+                target_root=wsl_root,
+                target_distro=workspace.distro,
+                cwd=wsl_cwd,
+                resolved_executable=wsl_executable,
+                spawn_argv=[
+                    self.wsl_path,
+                    "-d",
+                    workspace.distro,
+                    "--cd",
+                    wsl_cwd,
+                    "--exec",
+                    wsl_executable,
+                    *argv[1:],
+                ],
+                spawn_cwd=None,
+                pid_scope="wsl_bridge",
+            )
+        raise ActionError(
+            f"工作区类型 {workspace.kind!r} 尚未支持执行。",
+            http_status=400,
+            error_type="workspace_kind_not_supported",
+        )
+
+    def _audit_workspace_command(
+        self,
+        action: Action,
+        phase: str,
+        result: str,
+        **fields: object,
+    ) -> None:
+        if not action.workspace_id or self.audit is None:
+            return
+        self.audit.append(
+            "workspace.command",
+            workspace_id=action.workspace_id,
+            workspace_name=action.workspace_name,
+            project_id=action.project_id,
+            kind=action.target_kind,
+            root=action.target_root,
+            action_id=action.id,
+            phase=phase,
+            result=result,
+            **fields,
+        )
+
     def create(self, run_id: str, data: ActionCreate) -> ActionView:
         run = self.runs.get_run(run_id)
         if run is None:
@@ -419,9 +790,14 @@ class ActionRuntime:
                 http_status=409,
                 error_type="project_mismatch",
             )
-        root = Path(project.root)
-        cwd = _resolve_cwd(root, data.cwd)
-        executable = _resolve_executable(data.argv[0], root, cwd)
+        target = self._prepare_target(
+            run=run,
+            project_id=project.id,
+            project_root=project.root,
+            cwd_value=data.cwd,
+            executable=data.argv[0],
+            argv=data.argv,
+        )
         _check_argv_secrets(data.argv)
         policy_mode, policy_fingerprint = _policy_snapshot(
             self.policy_path, project.name
@@ -432,10 +808,16 @@ class ActionRuntime:
             run_id=run_id,
             project_id=project.id,
             project_name=project.name,
+            workspace_id=target.workspace_id,
+            workspace_name=target.workspace_name,
+            target_kind=target.target_kind,
+            target_root=target.target_root,
+            target_distro=target.target_distro,
+            pid_scope=target.pid_scope,
             tool=data.tool,
             argv=data.argv,
-            resolved_executable=str(executable),
-            cwd=str(cwd),
+            resolved_executable=target.resolved_executable,
+            cwd=target.cwd,
             timeout_seconds=data.timeout_seconds,
             expected_exit_code=data.expected_exit_code,
             purpose=data.purpose,
@@ -454,6 +836,12 @@ class ActionRuntime:
                     "action_id": action.id,
                     "project_id": project.id,
                     "project_name": project.name,
+                    "workspace_id": action.workspace_id,
+                    "workspace_name": action.workspace_name,
+                    "target_kind": action.target_kind,
+                    "target_root": action.target_root,
+                    "target_distro": action.target_distro,
+                    "pid_scope": action.pid_scope,
                     "tool": action.tool,
                     "argv": action.argv,
                     "resolved_executable": action.resolved_executable,
@@ -622,10 +1010,14 @@ class ActionRuntime:
                     error_type="project_changed",
                 )
             try:
-                root = Path(project.root)
-                cwd = _validate_existing_cwd(root, Path(action.cwd))
-                executable = _resolve_executable(
-                    action.resolved_executable, root, cwd
+                target = self._prepare_target(
+                    run=run,
+                    project_id=project.id,
+                    project_root=project.root,
+                    cwd_value=action.cwd,
+                    executable=action.resolved_executable,
+                    argv=action.argv,
+                    pinned=action,
                 )
                 policy_mode, policy_fingerprint = _policy_snapshot(
                     self.policy_path, project.name
@@ -643,10 +1035,24 @@ class ActionRuntime:
                     "HARNESS_PROJECT_ID": action.project_id,
                 }
             )
+            if target.workspace_id:
+                env["HARNESS_WORKSPACE_ID"] = target.workspace_id
+            if target.target_kind == "wsl2":
+                shared = [
+                    "HARNESS_RUN_ID",
+                    "HARNESS_ACTION_ID",
+                    "HARNESS_PROJECT_ID",
+                    "HARNESS_WORKSPACE_ID",
+                ]
+                existing = env.get("WSLENV", "").strip(":")
+                entries = [f"{name}/u" for name in shared]
+                env["WSLENV"] = ":".join(
+                    ([existing] if existing else []) + entries
+                )
             try:
                 process = subprocess.Popen(
-                    [str(executable), *action.argv[1:]],
-                    cwd=str(cwd),
+                    target.spawn_argv,
+                    cwd=str(target.spawn_cwd) if target.spawn_cwd else None,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -671,6 +1077,12 @@ class ActionRuntime:
                     "updated_at": now,
                     "started_at": now,
                     "pid": process.pid,
+                    "workspace_id": target.workspace_id,
+                    "workspace_name": target.workspace_name,
+                    "target_kind": target.target_kind,
+                    "target_root": target.target_root,
+                    "target_distro": target.target_distro,
+                    "pid_scope": target.pid_scope,
                     "policy_mode": policy_mode,
                     "policy_fingerprint": policy_fingerprint,
                 }
@@ -683,9 +1095,15 @@ class ActionRuntime:
                     payload={
                         "action_id": action.id,
                         "pid": process.pid,
+                        "pid_scope": target.pid_scope,
                         "argv": running.argv,
-                        "resolved_executable": str(executable),
-                        "cwd": str(cwd),
+                        "workspace_id": target.workspace_id,
+                        "workspace_name": target.workspace_name,
+                        "target_kind": target.target_kind,
+                        "target_root": target.target_root,
+                        "target_distro": target.target_distro,
+                        "resolved_executable": target.resolved_executable,
+                        "cwd": target.cwd,
                         "timeout_seconds": running.timeout_seconds,
                         "expected_exit_code": running.expected_exit_code,
                         "policy_mode": policy_mode,
@@ -699,14 +1117,14 @@ class ActionRuntime:
             stderr_reader.start()
             with self._lock:
                 self._active[action.id] = process
+            self._audit_workspace_command(running, "started", "ok")
             monitor = threading.Thread(
                 target=self._monitor,
                 args=(
                     running,
                     process,
                     started,
-                    cwd,
-                    executable,
+                    target,
                     stdout_reader,
                     stderr_reader,
                 ),
@@ -775,6 +1193,12 @@ class ActionRuntime:
         )
         self.store.save(updated)
         self._append_status(updated, "action.failed")
+        self._audit_workspace_command(
+            updated,
+            "preflight",
+            "failed",
+            error_type=error_type,
+        )
 
     @staticmethod
     def _terminate(process: subprocess.Popen[bytes]) -> None:
@@ -792,8 +1216,7 @@ class ActionRuntime:
         action: Action,
         process: subprocess.Popen[bytes],
         started: float,
-        cwd: Path,
-        executable: Path,
+        target: _TargetCommand,
         stdout_reader: _StreamCollector,
         stderr_reader: _StreamCollector,
     ) -> None:
@@ -842,18 +1265,38 @@ class ActionRuntime:
                 artifact_error = f"输出产物写入失败：{exc}"[:1000]
 
             exit_code = process.returncode
+            stop_result = ""
             if interrupted:
                 status: ActionStatus = "interrupted"
                 error_type = "backend_shutdown"
-                detail = "后台关闭时终止了该动作；未自动重放。"
+                if target.target_kind == "wsl2":
+                    detail = (
+                        "后台关闭时终止了 wsl.exe 桥接；WSL 内进程状态未知，"
+                        "未自动重放。"
+                    )
+                else:
+                    detail = "后台关闭时终止了该动作；未自动重放。"
             elif cancelled:
                 status = "cancelled"
                 error_type = "cancelled"
                 detail = latest.cancel_note or "用户取消了动作。"
+                if target.target_kind == "wsl2":
+                    detail += (
+                        "；已终止 wsl.exe 桥接，WSL 内进程可能仍在运行，"
+                        "停止结果未知。"
+                    )
             elif timed_out:
                 status = "timed_out"
                 error_type = "timeout"
-                detail = f"超过 {action.timeout_seconds} 秒，已终止直接子进程。"
+                if target.target_kind == "wsl2":
+                    detail = (
+                        f"超过 {action.timeout_seconds} 秒，已终止 wsl.exe 桥接；"
+                        "WSL 内进程可能仍在运行，停止结果未知。"
+                    )
+                else:
+                    detail = (
+                        f"超过 {action.timeout_seconds} 秒，已终止直接子进程。"
+                    )
             elif artifact_error:
                 status = "failed"
                 error_type = "artifact_write_failed"
@@ -871,6 +1314,12 @@ class ActionRuntime:
                 error_type = "exit_code"
                 detail = (
                     f"退出码 {exit_code}，期望 {action.expected_exit_code}。"
+                )
+            if status in {"cancelled", "timed_out", "interrupted"}:
+                stop_result = (
+                    "unknown"
+                    if target.target_kind == "wsl2"
+                    else "direct_child_terminated"
                 )
 
             now = utc_now()
@@ -890,11 +1339,27 @@ class ActionRuntime:
                     "stderr_truncated": stderr_reader.truncated,
                     "error_type": error_type,
                     "error_detail": detail[:1000],
-                    "cwd": str(cwd),
-                    "resolved_executable": str(executable),
+                    "stop_result": stop_result,
+                    "workspace_id": target.workspace_id,
+                    "workspace_name": target.workspace_name,
+                    "target_kind": target.target_kind,
+                    "target_root": target.target_root,
+                    "target_distro": target.target_distro,
+                    "pid_scope": target.pid_scope,
+                    "cwd": target.cwd,
+                    "resolved_executable": target.resolved_executable,
                 }
             )
             self.store.save(finished)
+            self._audit_workspace_command(
+                finished,
+                "finished",
+                status,
+                exit_code=exit_code,
+                duration_ms=duration_ms,
+                error_type=error_type,
+                stop_result=stop_result,
+            )
             self.events.append(
                 action.run_id,
                 EventIn(
@@ -904,6 +1369,13 @@ class ActionRuntime:
                         "status": status,
                         "exit_code": exit_code,
                         "expected_exit_code": action.expected_exit_code,
+                        "workspace_id": target.workspace_id,
+                        "workspace_name": target.workspace_name,
+                        "target_kind": target.target_kind,
+                        "target_root": target.target_root,
+                        "target_distro": target.target_distro,
+                        "pid_scope": target.pid_scope,
+                        "stop_result": stop_result,
                         "duration_ms": duration_ms,
                         "timed_out": timed_out,
                         "stdout_bytes": stdout_reader.total,

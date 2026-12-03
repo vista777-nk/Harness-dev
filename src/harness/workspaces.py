@@ -495,6 +495,7 @@ class WorkspaceProbeService:
             error_detail="" if root_exists else "工作区根不存在或不是目录。",
             capabilities=WorkspaceCapabilities(
                 probe=True,
+                run=root_exists,
                 git=bool(git),
             ),
         )
@@ -575,6 +576,7 @@ class WorkspaceProbeService:
             error_detail=detail,
             capabilities=WorkspaceCapabilities(
                 probe=True,
+                run=root_exists,
                 git=bool(fields.get("git")),
             ),
         )

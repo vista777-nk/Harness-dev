@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ActionView, Project, Run } from "../types";
+import type { ActionView, Project, Run, Workspace } from "../types";
 import { ActionPanel } from "./ActionPanel";
 
 const RUN: Run = {
@@ -38,6 +38,13 @@ const PENDING: ActionView = {
   run_id: RUN.id,
   project_id: PROJECT.id,
   project_name: PROJECT.name,
+  workspace_id: "",
+  workspace_name: "",
+  target_kind: "windows_local",
+  target_root: "",
+  target_distro: "",
+  pid_scope: "process",
+  stop_result: "",
   tool: "run_command",
   argv: ["python", "-m", "exp.verify_numbers"],
   resolved_executable: "C:\\Python313\\python.exe",
@@ -98,6 +105,7 @@ function baseProps() {
   return {
     run: RUN,
     projects: [PROJECT, DISABLED_PROJECT],
+    workspaces: [] as Workspace[],
     actions: [] as ActionView[],
     loading: false,
     error: null as string | null,
@@ -172,6 +180,43 @@ describe("ActionPanel", () => {
     render(<ActionPanel {...props} />);
 
     expect(screen.getByRole("button", { name: "执行" })).toBeDisabled();
+  });
+
+  it("shows the workspace target and unknown WSL stop result", () => {
+    const workspace = {
+      id: "c".repeat(32),
+      project_id: PROJECT.id,
+      name: "WSL 开发",
+      kind: "wsl2" as const,
+      root: "/home/researcher/project",
+      distro: "Ubuntu-26.04",
+      created_at: "2026-12-04T00:00:00.000+00:00",
+      updated_at: "2026-12-04T00:00:00.000+00:00",
+    };
+    const props = baseProps();
+    props.run = { ...RUN, workspace_id: workspace.id };
+    props.workspaces = [workspace];
+    props.actions = [
+      {
+        ...PENDING,
+        workspace_id: workspace.id,
+        workspace_name: workspace.name,
+        target_kind: "wsl2",
+        target_root: workspace.root,
+        target_distro: workspace.distro,
+        pid_scope: "wsl_bridge",
+        stop_result: "unknown",
+        status: "cancelled",
+        error_detail: "已终止 wsl.exe 桥接；WSL 内进程可能仍在运行，停止结果未知。",
+      },
+    ];
+    render(<ActionPanel {...props} />);
+
+    expect(screen.getByText(/工作区 WSL 开发（WSL2）/)).toBeInTheDocument();
+    expect(screen.getByText(/目标根 \/home\/researcher\/project/)).toBeInTheDocument();
+    expect(screen.getAllByText(/发行版 Ubuntu-26.04/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/停止结果未知/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/WSL 内进程可能残留/)).toBeInTheDocument();
   });
 
   it("shows terminal results, previews, and artifact links", () => {

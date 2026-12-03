@@ -28,6 +28,33 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-016B2 工作区执行目标（`run_command` 路由与 WSL2 显式执行，2026-12-04
+  实现，待用户审阅）：动作新增 `workspace_id`/目标快照字段；绑定工作区的
+  `run_command` 按 `windows_local` 或 `wsl2` target 执行，空 `workspace_id`
+  保持项目根旧行为，且工作区路径绝不回退到项目根。WSL2 通过显式
+  `wsl.exe -d <发行版> --cd <POSIX 目录> --exec <绝对可执行文件>` 运行，不经
+  shell；cwd 必须位于工作区根内，可执行文件先按目标解析，失败返回
+  `workspace_changed` 409、`workspace_cwd_invalid`/`executable_not_found` 400
+  或 `workspace_target_unavailable`。预检与结束写入 `workspace.command` 审计
+  （不含 argv/输出）；超时/取消仍只终止直接子进程，WSL 下明确报告
+  `stop_result=unknown`；能力矩阵 `probe/run=true`，读取/写入/进程/桌面仍为
+  false。前端新建任务可绑定/继承工作区，动作面板显示目标根与发行版。验证：
+  Python **205 passed**、前端 **62 passed / 13 文件**、`ruff check .` 全绿、
+  mypy strict **25 source files**、`npm run build` **51 modules**；真实
+  Windows 本机与 WSL Ubuntu 26.04 执行成功、WSL 取消报告未知、旧项目根路径
+  回归与审计无 argv 均通过；打包 exe 的应用内浏览器冒烟执行真实 WSL 动作成功。
+  三份分发包按 T-016B2 重建：`dist/Harness.exe` SHA-256
+  `d6d88325c5de1967cf6a414eea051d1a4976611ea8968ad9d698e54fca7079c3`；
+  `Harness-linux-x86_64`（与 `dist/Harness` 同步）SHA-256
+  `bada4a08c24b3d8fcb0dab0d1d46d47a31f0afc73d1105e9079c7221d04583ac`；
+  `.deb` SHA-256
+  `fb7249556bfa9927a807347a2e77b211276cd6e4c48e97370469e0df6832c6fc`。
+  证据在 `build/win-verify-t016b2-{source,exe}.json`、
+  `build/wsl-evidence-20261204/verify-t016b2-*.log`、
+  `build/ui-smoke-t016b2/`、`build/linux-evidence-t016b2/` 与
+  `build/linux-*-t016b2.log`（仓库忽略）。**未实现**：工作区文件读写、
+  进程树控制、桌面与 SSH（T-016C/D）；失败预检仅单测覆盖，不得宣称三端
+  工作区完整可用。
 - 新增 T-016B1 工作区 v1 第一阶段（登记与只读探测，2026-12-04）：后端
   `src/harness/workspaces.py` 提供严格 `home/workspaces.json`（version 1、
   未知字段拒绝、最多 50 个、原子写入）、`windows_local` / `wsl2` 根路径校验、

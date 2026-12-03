@@ -192,6 +192,7 @@ def create_app(
     model_transport: httpx.BaseTransport | None = None,
     gitea_transport: httpx.BaseTransport | None = None,
     git_runner: GitRunner | None = None,
+    wsl_path: str | None = None,
 ) -> FastAPI:
     """Build the app with explicit stores so tests can use a temporary home."""
     settings.ensure_dirs()
@@ -214,10 +215,11 @@ def create_app(
     )
     project_registry = ProjectRegistry(settings.projects_path)
     workspace_registry = WorkspaceRegistry(settings.workspaces_path, project_registry)
+    audit_log = AuditLog(settings.audit_path)
     workspace_service = WorkspaceService(
         workspace_registry,
-        WorkspaceProbeService(),
-        AuditLog(settings.audit_path),
+        WorkspaceProbeService(wsl_path=wsl_path),
+        audit_log,
     )
     git_workspaces = GitWorkspaceService(
         project_registry,
@@ -233,6 +235,9 @@ def create_app(
         project_registry,
         artifacts,
         settings.policies_path,
+        workspaces=workspace_registry,
+        audit=audit_log,
+        wsl_path=wsl_path,
     )
     agent_store = AgentStore(settings.db_path)
     agent_runtime = AgentRuntime(

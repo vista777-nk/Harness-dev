@@ -42,7 +42,7 @@ const PROBE: WorkspaceProbe = {
   error_detail: "",
   capabilities: {
     probe: true,
-    run: false,
+    run: true,
     read: false,
     write: false,
     git: true,
@@ -117,8 +117,8 @@ describe("WorkspacePanel", () => {
     expect(await screen.findByText("可达")).toBeInTheDocument();
     expect(screen.getByText("Ubuntu 26.04 LTS")).toBeInTheDocument();
     expect(screen.getByText("Python 3.13.7")).toBeInTheDocument();
-    expect(screen.getByText(/探测、Git可用/)).toBeInTheDocument();
-    expect(screen.getByText(/运行、读取、写入、进程、桌面未开放/)).toBeInTheDocument();
+    expect(screen.getByText(/探测、运行、Git可用/)).toBeInTheDocument();
+    expect(screen.getByText(/读取、写入、进程、桌面未开放/)).toBeInTheDocument();
     expect(
       calls.some((call) => call.url.endsWith("/probe") && call.init.method === "POST"),
     ).toBe(true);

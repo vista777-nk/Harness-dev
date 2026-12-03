@@ -6,11 +6,13 @@ import type {
   ActionView,
   Project,
   Run,
+  Workspace,
 } from "../types";
 
 interface Props {
   run: Run;
   projects: Project[];
+  workspaces: Workspace[];
   actions: ActionView[];
   loading: boolean;
   error: string | null;
@@ -42,6 +44,12 @@ function ArtifactLink({
   );
 }
 
+const KIND_LABELS: Record<string, string> = {
+  windows_local: "Windows 本机",
+  wsl2: "WSL2",
+  ssh_remote: "SSH 远端",
+};
+
 function durationLabel(durationMs: number | null): string {
   if (durationMs === null) return "—";
   return durationMs >= 1000
@@ -52,6 +60,7 @@ function durationLabel(durationMs: number | null): string {
 export function ActionPanel({
   run,
   projects,
+  workspaces,
   actions,
   loading,
   error,
@@ -72,11 +81,22 @@ export function ActionPanel({
   const [purpose, setPurpose] = useState("");
   const [decisionNote, setDecisionNote] = useState("");
 
-  const commandProjects = projects.filter((project) =>
+  const runWorkspace = workspaces.find(
+    (workspace) => workspace.id === run.workspace_id,
+  );
+  const workspaceUnavailable = Boolean(run.workspace_id) && !runWorkspace;
+  const scopedProjects = runWorkspace
+    ? projects.filter((project) => project.id === runWorkspace.project_id)
+    : projects;
+  const commandProjects = scopedProjects.filter((project) =>
     project.allowed_tools.includes("run_command"),
   );
 
   useEffect(() => {
+    if (runWorkspace) {
+      setProjectId(runWorkspace.project_id);
+      return;
+    }
     const selected = projects.find((project) => project.id === projectId);
     if (selected && selected.allowed_tools.includes("run_command")) return;
     const preferred = commandProjects.find(
@@ -85,7 +105,7 @@ export function ActionPanel({
     setProjectId((preferred ?? commandProjects[0])?.id ?? "");
     // commandProjects is derived from projects; depend on the stable inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, run.project, projectId]);
+  }, [projects, workspaces, run.project, run.workspace_id, projectId]);
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,11 +163,38 @@ export function ActionPanel({
         </button>
       </div>
 
-      <p className="hint">
-        命令以当前 Windows 用户权限运行，<strong>没有沙箱或网络隔离</strong>；
-        argv 会写入事件日志，请勿在参数中放密钥。创建只登记提议，必须逐次批准，
-        再单独执行。超时或取消只终止直接子进程。
-      </p>
+      {runWorkspace ? (
+        runWorkspace.kind === "wsl2" ? (
+          <p className="hint">
+            命令将通过 <span className="mono">wsl.exe</span> 在 WSL2 工作区
+            “{runWorkspace.name}”（发行版 {runWorkspace.distro}）内运行，目标根{" "}
+            <span className="mono">{runWorkspace.root}</span>；cwd 使用发行版
+            POSIX 相对路径。<strong>没有沙箱或网络隔离</strong>。超时或取消只
+            终止 Windows 侧 <span className="mono">wsl.exe</span> 桥接，WSL
+            内进程可能残留，界面会标记“停止结果未知”。
+          </p>
+        ) : (
+          <p className="hint">
+            命令以当前 Windows 用户权限在工作区“{runWorkspace.name}”的目标根{" "}
+            <span className="mono">{runWorkspace.root}</span> 内运行，
+            <strong>没有沙箱或网络隔离</strong>；超时或取消只终止直接子进程。
+            argv 会写入事件日志，请勿在参数中放密钥。
+          </p>
+        )
+      ) : (
+        <p className="hint">
+          命令以当前 Windows 用户权限运行，<strong>没有沙箱或网络隔离</strong>；
+          argv 会写入事件日志，请勿在参数中放密钥。创建只登记提议，必须逐次批准，
+          再单独执行。超时或取消只终止直接子进程。
+        </p>
+      )}
+
+      {workspaceUnavailable ? (
+        <p className="inline-error" role="alert">
+          任务绑定的工作区已不存在；新动作会被拒绝，请重新登记工作区或新建未绑定
+          工作区的任务。
+        </p>
+      ) : null}
 
       {error ? (
         <p className="inline-error" role="alert">
@@ -155,7 +202,7 @@ export function ActionPanel({
         </p>
       ) : null}
 
-      {commandProjects.length === 0 ? (
+      {workspaceUnavailable ? null : commandProjects.length === 0 ? (
         <p className="muted">
           没有启用 <span className="mono">run_command</span> 的项目；请先在右侧
           「项目」标签登记项目根并启用工具。
@@ -177,7 +224,7 @@ export function ActionPanel({
               </select>
             </label>
             <label>
-              工作目录（相对项目根）
+              工作目录（相对目标根）
               <input
                 value={cwd}
                 onChange={(event) => setCwd(event.target.value)}
@@ -193,7 +240,11 @@ export function ActionPanel({
               onChange={(event) => setExecutable(event.target.value)}
               required
               maxLength={1000}
-              placeholder="例如：E:\\anaconda3\\python.exe 或 python"
+              placeholder={
+                runWorkspace?.kind === "wsl2"
+                  ? "例如：python3 或 /usr/bin/python3"
+                  : "例如：E:\\anaconda3\\python.exe 或 python"
+              }
               autoComplete="off"
             />
           </label>
@@ -246,6 +297,7 @@ export function ActionPanel({
             className="ghost"
             disabled={
               busy ||
+              workspaceUnavailable ||
               !projectId ||
               !executable.trim() ||
               !purpose.trim() ||
@@ -293,10 +345,21 @@ export function ActionPanel({
                 </div>
                 <code className="action-command">{action.argv.join(" ")}</code>
                 <div className="action-meta">
-                  {action.project_name} · cwd {action.cwd} ·{" "}
-                  {action.timeout_seconds} 秒 · 期望退出码{" "}
+                  {action.project_name} ·{" "}
+                  {action.workspace_id
+                    ? `工作区 ${action.workspace_name}（${KIND_LABELS[action.target_kind] ?? action.target_kind}）`
+                    : "项目根"}{" "}
+                  · cwd {action.cwd} · {action.timeout_seconds} 秒 · 期望退出码{" "}
                   {action.expected_exit_code}
                 </div>
+                {action.target_root ? (
+                  <div className="action-meta">
+                    目标根 {action.target_root}
+                    {action.target_distro
+                      ? ` · 发行版 ${action.target_distro}`
+                      : ""}
+                  </div>
+                ) : null}
                 <p className="action-purpose">{action.purpose}</p>
 
                 {action.status === "pending_approval" ? (
@@ -349,7 +412,8 @@ export function ActionPanel({
                 {action.status === "running" ? (
                   <div className="action-buttons">
                     <span className="muted">
-                      pid {action.pid ?? "—"} · 已运行{" "}
+                      {action.pid_scope === "wsl_bridge" ? "wsl.exe pid" : "pid"}{" "}
+                      {action.pid ?? "—"} · 已运行{" "}
                       {formatTime(action.started_at ?? action.updated_at)}
                     </span>
                     <button
@@ -375,6 +439,11 @@ export function ActionPanel({
                     </div>
                     {action.error_detail ? (
                       <p className="inline-error">{action.error_detail}</p>
+                    ) : null}
+                    {action.stop_result === "unknown" ? (
+                      <p className="inline-error">
+                        停止结果未知：WSL 内进程可能仍在运行，请自行核实。
+                      </p>
                     ) : null}
                     <div className="action-artifacts">
                       <ArtifactLink

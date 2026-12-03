@@ -352,6 +352,13 @@ class Action(BaseModel):
     run_id: str
     project_id: str
     project_name: str
+    workspace_id: str = ""
+    workspace_name: str = ""
+    target_kind: str = ""
+    target_root: str = ""
+    target_distro: str = ""
+    pid_scope: str = "process"
+    stop_result: str = ""
     tool: ActionTool
     argv: list[str]
     resolved_executable: str

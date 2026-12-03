@@ -178,6 +178,13 @@ export interface Action {
   run_id: string;
   project_id: string;
   project_name: string;
+  workspace_id: string;
+  workspace_name: string;
+  target_kind: string;
+  target_root: string;
+  target_distro: string;
+  pid_scope: string;
+  stop_result: string;
   tool: ActionTool;
   argv: string[];
   resolved_executable: string;

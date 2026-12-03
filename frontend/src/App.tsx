@@ -43,6 +43,7 @@ import type {
   RunCreateInput,
   RunStatus,
   StreamState,
+  Workspace,
 } from "./types";
 
 const RUN_STATUSES: RunStatus[] = [
@@ -139,6 +140,7 @@ export default function App() {
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [actionsLoading, setActionsLoading] = useState(false);
   const [actionsError, setActionsError] = useState<string | null>(null);
@@ -244,6 +246,16 @@ export default function App() {
       }
     } finally {
       setProjectsLoading(false);
+    }
+  }, [reportError]);
+
+  const loadWorkspaces = useCallback(async () => {
+    try {
+      setWorkspaces(await api.listWorkspaces());
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
     }
   }, [reportError]);
 
@@ -386,9 +398,18 @@ export default function App() {
     void loadCredentials();
     void loadPolicies();
     void loadProjects();
+    void loadWorkspaces();
     const timer = window.setInterval(() => void loadHealth(), 15_000);
     return () => window.clearInterval(timer);
-  }, [loadHealth, loadRuns, loadCredentials, loadPolicies, loadProjects, stopped]);
+  }, [
+    loadHealth,
+    loadRuns,
+    loadCredentials,
+    loadPolicies,
+    loadProjects,
+    loadWorkspaces,
+    stopped,
+  ]);
 
   useEffect(() => {
     if (stopped || !inspectorOpen || controlTab !== "gitea") return;
@@ -888,6 +909,7 @@ export default function App() {
               onCreateCheckpoint={createCheckpoint}
               onResume={resumeRun}
               projects={projects}
+              workspaces={workspaces}
               actions={actions}
               actionsLoading={actionsLoading}
               actionsError={actionsError}
@@ -982,7 +1004,12 @@ export default function App() {
             aria-label={`运行控制：${activeTab.label}`}
           >
             {controlTab === "task" ? (
-              <CreateRunForm busy={busy} onCreate={createRun} />
+              <CreateRunForm
+                busy={busy}
+                projects={projects}
+                workspaces={workspaces}
+                onCreate={createRun}
+              />
             ) : null}
             {controlTab === "project" ? (
               <ProjectPanel
@@ -995,7 +1022,10 @@ export default function App() {
               />
             ) : null}
             {controlTab === "workspace" ? (
-              <WorkspacePanel projects={projects} />
+              <WorkspacePanel
+                projects={projects}
+                onChanged={() => void loadWorkspaces()}
+              />
             ) : null}
             {controlTab === "credentials" ? (
               <CredentialPanel

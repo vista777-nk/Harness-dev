@@ -12,6 +12,7 @@ import type {
 
 interface Props {
   projects: Project[];
+  onChanged?: () => void;
 }
 
 type SupportedKind = Extract<WorkspaceKind, "windows_local" | "wsl2">;
@@ -49,7 +50,7 @@ function capabilityText(capabilities: WorkspaceCapabilities): string {
   return parts.join("；");
 }
 
-export function WorkspacePanel({ projects }: Props) {
+export function WorkspacePanel({ projects, onChanged }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +106,7 @@ export function WorkspacePanel({ projects }: Props) {
       setName("");
       setRoot("");
       setDistro("");
+      onChanged?.();
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -142,6 +144,7 @@ export function WorkspacePanel({ projects }: Props) {
         delete next[workspace.id];
         return next;
       });
+      onChanged?.();
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -164,8 +167,9 @@ export function WorkspacePanel({ projects }: Props) {
       </div>
 
       <p className="hint">
-        工作区是执行位置登记，与项目一对多。v1 只做登记与只读探测；通过工作区
-        运行命令、读写文件或启动进程尚未开放，SSH 工作区留到后续阶段。
+        工作区是执行位置登记，与项目一对多。绑定工作区的任务会按目标根运行
+        显式命令；Windows 本机与 WSL2 已开放运行，文件读写、进程与桌面操作
+        尚未开放，SSH 工作区留到后续阶段。
       </p>
 
       {error ? (

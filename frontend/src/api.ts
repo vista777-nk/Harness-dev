@@ -188,6 +188,11 @@ export const api = {
     );
   },
 
+  getWorkspace: (workspaceId: string) =>
+    request<Workspace>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}`,
+    ),
+
   createWorkspace: (input: WorkspaceCreateInput) =>
     request<Workspace>("/api/workspaces", {
       method: "POST",

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import io
+import json
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import harness.actions as actions_module
 from harness.app import create_app
 from harness.config import Settings
 from tests.conftest import TEST_BASE_URL, TEST_TOKEN
@@ -73,6 +79,43 @@ def create_action(
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def register_workspace(
+    client: TestClient,
+    project_id: str,
+    root: str,
+    *,
+    name: str = "target",
+    kind: str = "windows_local",
+    distro: str = "",
+) -> dict[str, object]:
+    response = client.post(
+        "/api/workspaces",
+        json={
+            "project_id": project_id,
+            "name": name,
+            "kind": kind,
+            "root": root,
+            "distro": distro,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_workspace_run(
+    client: TestClient,
+    workspace_id: str,
+) -> str:
+    run = client.post(
+        "/api/runs",
+        json={"title": "workspace action", "workspace_id": workspace_id},
+    ).json()
+    assert client.patch(
+        f"/api/runs/{run['id']}", json={"status": "running"}
+    ).status_code == 200
+    return str(run["id"])
 
 
 def approve(client: TestClient, action_id: str) -> dict[str, object]:
@@ -410,3 +453,390 @@ def test_running_action_becomes_interrupted_after_restart(
         assert events[-1]["type"] == "action.interrupted"
         assert events[-1]["payload"]["status"] == "interrupted"
     assert app.state.recovered_action_ids == [action["id"]]
+
+
+class _FakePopen:
+    """Minimal Popen replacement for WSL bridge tests."""
+
+    finish_immediately = True
+    stdout_data = b""
+    stderr_data = b""
+    instances: list[_FakePopen] = []
+
+    def __init__(self, argv: list[str], **kwargs: object) -> None:
+        self.argv = argv
+        self.kwargs = kwargs
+        self.pid = 4242
+        self.returncode: int | None = None
+        self.stdout = io.BytesIO(type(self).stdout_data)
+        self.stderr = io.BytesIO(type(self).stderr_data)
+        self._done = threading.Event()
+        type(self).instances.append(self)
+        if type(self).finish_immediately:
+            self.returncode = 0
+            self._done.set()
+
+    @classmethod
+    def reset(
+        cls,
+        *,
+        finish_immediately: bool = True,
+        stdout_data: bytes = b"",
+        stderr_data: bytes = b"",
+    ) -> None:
+        cls.finish_immediately = finish_immediately
+        cls.stdout_data = stdout_data
+        cls.stderr_data = stderr_data
+        cls.instances = []
+
+    def wait(self, timeout: float | None = None) -> int | None:
+        if not self._done.wait(timeout):
+            raise subprocess.TimeoutExpired(cmd=self.argv, timeout=timeout)
+        return self.returncode
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        if self.returncode is None:
+            self.returncode = -15
+        self._done.set()
+
+    def kill(self) -> None:
+        if self.returncode is None:
+            self.returncode = -9
+        self._done.set()
+
+
+def _patch_wsl(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    resolved: str = "/usr/bin/python3",
+) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def fake_resolve(
+        wsl_path: str,
+        distro: str,
+        cwd: str,
+        executable: str,
+    ) -> str:
+        calls.append([wsl_path, distro, cwd, executable])
+        return resolved
+
+    monkeypatch.setattr(actions_module, "_resolve_wsl_executable", fake_resolve)
+    monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
+    return calls
+
+
+def test_local_workspace_routes_action_to_workspace_root(
+    client: TestClient,
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    target_root = tmp_path / "target"
+    target_root.mkdir()
+    project = register_project(client, project_root)
+    workspace = register_workspace(
+        client,
+        str(project["id"]),
+        str(target_root),
+        name="本机目标",
+    )
+    run_id = create_workspace_run(client, str(workspace["id"]))
+    action = create_action(
+        client,
+        run_id,
+        str(project["id"]),
+        [
+            sys.executable,
+            "-c",
+            (
+                "import os, pathlib; print(os.getcwd()); "
+                "pathlib.Path('marker.txt').write_text('ok')"
+            ),
+            "ARGV_MARKER",
+        ],
+    )
+    assert action["workspace_id"] == workspace["id"]
+    assert action["workspace_name"] == "本机目标"
+    assert action["target_kind"] == "windows_local"
+    assert action["target_root"] == str(target_root.resolve())
+    assert action["target_distro"] == ""
+    assert action["pid_scope"] == "process"
+    assert action["cwd"] == str(target_root.resolve())
+
+    approve(client, str(action["id"]))
+    started = client.post(f"/api/actions/{action['id']}/execute")
+    assert started.status_code == 202, started.text
+    finished = wait_terminal(client, str(action["id"]))
+    assert finished["status"] == "succeeded"
+    assert finished["stop_result"] == ""
+    assert (target_root / "marker.txt").read_text(encoding="utf-8") == "ok"
+    assert not (project_root / "marker.txt").exists()
+    assert finished["stdout_preview"].strip() == str(target_root.resolve())
+
+    events = client.get(f"/api/runs/{run_id}/events").json()
+    requested = next(event for event in events if event["type"] == "action.requested")
+    assert requested["payload"]["workspace_id"] == workspace["id"]
+    assert requested["payload"]["target_kind"] == "windows_local"
+    started_event = next(event for event in events if event["type"] == "action.started")
+    assert started_event["payload"]["target_root"] == str(target_root.resolve())
+    finished_event = event = events[-1]
+    assert event["type"] == "action.succeeded"
+    assert finished_event["payload"]["workspace_id"] == workspace["id"]
+
+    audit_records = [
+        json.loads(line)
+        for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+    ]
+    commands = [
+        record for record in audit_records if record["action"] == "workspace.command"
+    ]
+    assert [record["phase"] for record in commands] == ["started", "finished"]
+    assert commands[0]["result"] == "ok"
+    assert commands[1]["result"] == "succeeded"
+    assert all("ARGV_MARKER" not in json.dumps(record) for record in commands)
+    assert all(record["workspace_id"] == workspace["id"] for record in commands)
+
+
+def test_deleted_workspace_blocks_execute_after_approval(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    project = register_project(client, root)
+    workspace = register_workspace(client, str(project["id"]), str(root))
+    run_id = create_workspace_run(client, str(workspace["id"]))
+    action = create_action(
+        client,
+        run_id,
+        str(project["id"]),
+        [sys.executable, "-c", "print(1)"],
+    )
+    approve(client, str(action["id"]))
+    assert client.delete(f"/api/workspaces/{workspace['id']}").status_code == 200
+
+    response = client.post(f"/api/actions/{action['id']}/execute")
+    assert response.status_code == 404
+    failed = wait_terminal(client, str(action["id"]))
+    assert failed["status"] == "failed"
+    assert failed["error_type"] == "workspace_not_found"
+
+
+def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _patch_wsl(monkeypatch)
+    _FakePopen.reset(stdout_data=b"WSL output\n")
+    app = create_app(settings, wsl_path="wsl.exe")
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        project = register_project(client, root)
+        workspace = register_workspace(
+            client,
+            str(project["id"]),
+            "/home/dev/project",
+            name="WSL 目标",
+            kind="wsl2",
+            distro="Ubuntu-26.04",
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-V"],
+            cwd="sub",
+        )
+        assert action["target_kind"] == "wsl2"
+        assert action["target_root"] == "/home/dev/project"
+        assert action["target_distro"] == "Ubuntu-26.04"
+        assert action["cwd"] == "/home/dev/project/sub"
+        assert action["resolved_executable"] == "/usr/bin/python3"
+        assert action["pid_scope"] == "wsl_bridge"
+
+        approve(client, str(action["id"]))
+        started = client.post(f"/api/actions/{action['id']}/execute")
+        assert started.status_code == 202, started.text
+        finished = wait_terminal(client, str(action["id"]))
+        assert finished["status"] == "succeeded"
+        assert finished["stdout_preview"] == "WSL output\n"
+
+        assert len(_FakePopen.instances) == 1
+        process = _FakePopen.instances[0]
+        assert process.argv == [
+            "wsl.exe",
+            "-d",
+            "Ubuntu-26.04",
+            "--cd",
+            "/home/dev/project/sub",
+            "--exec",
+            "/usr/bin/python3",
+            "-V",
+        ]
+        assert process.kwargs["cwd"] is None
+        assert process.kwargs["shell"] is False
+        environment = process.kwargs["env"]
+        assert isinstance(environment, dict)
+        assert environment["HARNESS_WORKSPACE_ID"] == workspace["id"]
+        assert "HARNESS_RUN_ID/u" in environment["WSLENV"]
+        assert calls[0] == [
+            "wsl.exe",
+            "Ubuntu-26.04",
+            "/home/dev/project/sub",
+            "python3",
+        ]
+        assert calls[1][3] == "/usr/bin/python3"
+
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        started_event = next(
+            event for event in events if event["type"] == "action.started"
+        )
+        assert started_event["payload"]["pid_scope"] == "wsl_bridge"
+        assert started_event["payload"]["target_kind"] == "wsl2"
+
+        audit_records = [
+            json.loads(line)
+            for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+        ]
+        commands = [
+            record
+            for record in audit_records
+            if record["action"] == "workspace.command"
+        ]
+        assert [record["phase"] for record in commands] == ["started", "finished"]
+        assert commands[0]["kind"] == "wsl2"
+
+        _FakePopen.reset(finish_immediately=False)
+        cancel_action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-c", "import time; time.sleep(60)"],
+        )
+        approve(client, str(cancel_action["id"]))
+        assert (
+            client.post(f"/api/actions/{cancel_action['id']}/execute").status_code
+            == 202
+        )
+        time.sleep(0.1)
+        response = client.post(
+            f"/api/actions/{cancel_action['id']}/cancel",
+            json={"note": "测试取消 WSL 桥接"},
+        )
+        assert response.status_code == 200
+        cancelled = wait_terminal(client, str(cancel_action["id"]))
+        assert cancelled["status"] == "cancelled"
+        assert cancelled["stop_result"] == "unknown"
+        assert "停止结果未知" in str(cancelled["error_detail"])
+        assert cancelled["pid_scope"] == "wsl_bridge"
+
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        assert events[-1]["type"] == "action.cancelled"
+        assert events[-1]["payload"]["stop_result"] == "unknown"
+        audit_records = [
+            json.loads(line)
+            for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+        ]
+        finished_commands = [
+            record
+            for record in audit_records
+            if record["action"] == "workspace.command"
+            and record["phase"] == "finished"
+        ]
+        assert finished_commands[-1]["result"] == "cancelled"
+        assert finished_commands[-1]["stop_result"] == "unknown"
+
+
+def test_wsl_workspace_rejects_bad_cwd_and_missing_wsl(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_wsl(monkeypatch)
+    app = create_app(settings, wsl_path="wsl.exe")
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        project = register_project(client, root)
+        workspace = register_workspace(
+            client,
+            str(project["id"]),
+            "/home/dev/project",
+            name="WSL 目标",
+            kind="wsl2",
+            distro="Ubuntu-26.04",
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        for cwd in ("..", "/etc", "\\home\\dev"):
+            response = client.post(
+                f"/api/runs/{run_id}/actions",
+                json={
+                    "project_id": project["id"],
+                    "argv": ["python3", "-V"],
+                    "cwd": cwd,
+                    "purpose": "非法工作目录",
+                },
+            )
+            assert response.status_code == 400, cwd
+
+    unavailable = create_app(settings, wsl_path="")
+    with authenticated(unavailable) as client:
+        runs = client.get("/api/runs").json()
+        run_id = next(
+            item["id"] for item in runs if item["workspace_id"]
+        )
+        response = client.post(
+            f"/api/runs/{run_id}/actions",
+            json={
+                "project_id": project["id"],
+                "argv": ["python3", "-V"],
+                "purpose": "WSL 不可用",
+            },
+        )
+        assert response.status_code == 409
+        assert "wsl.exe" in response.json()["detail"]
+
+
+def test_wsl_timeout_marks_stop_result_unknown(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_wsl(monkeypatch)
+    _FakePopen.reset(finish_immediately=False)
+    app = create_app(settings, wsl_path="wsl.exe")
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        project = register_project(client, root)
+        workspace = register_workspace(
+            client,
+            str(project["id"]),
+            "/home/dev/project",
+            name="WSL 目标",
+            kind="wsl2",
+            distro="Ubuntu-26.04",
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-c", "import time; time.sleep(60)"],
+            timeout_seconds=1,
+        )
+        approve(client, str(action["id"]))
+        assert client.post(f"/api/actions/{action['id']}/execute").status_code == 202
+        finished = wait_terminal(client, str(action["id"]))
+        assert finished["status"] == "timed_out"
+        assert finished["timed_out"] is True
+        assert finished["stop_result"] == "unknown"
+        assert "停止结果未知" in finished["error_detail"]

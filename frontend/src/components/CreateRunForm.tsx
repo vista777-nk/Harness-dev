@@ -1,16 +1,53 @@
 import { useState, type FormEvent } from "react";
 
-import type { RunCreateInput } from "../types";
+import type { Project, RunCreateInput, Workspace } from "../types";
 
 interface Props {
   busy: boolean;
+  projects: Project[];
+  workspaces: Workspace[];
   onCreate: (input: RunCreateInput) => Promise<boolean>;
 }
 
-export function CreateRunForm({ busy, onCreate }: Props) {
+const KIND_LABELS: Record<string, string> = {
+  windows_local: "Windows 本机",
+  wsl2: "WSL2",
+  ssh_remote: "SSH 远端",
+};
+
+export function CreateRunForm({
+  busy,
+  projects,
+  workspaces,
+  onCreate,
+}: Props) {
   const [title, setTitle] = useState("");
+  const [workspaceId, setWorkspaceId] = useState("");
   const [project, setProject] = useState("");
   const [model, setModel] = useState("");
+
+  const commandProjects = projects.filter((item) =>
+    item.allowed_tools.includes("run_command"),
+  );
+  const selectableWorkspaces = workspaces.filter((workspace) =>
+    commandProjects.some((item) => item.id === workspace.project_id),
+  );
+  const selectedWorkspace = selectableWorkspaces.find(
+    (workspace) => workspace.id === workspaceId,
+  );
+
+  function handleWorkspaceChange(value: string) {
+    setWorkspaceId(value);
+    if (!value) {
+      setProject("");
+      return;
+    }
+    const workspace = selectableWorkspaces.find((item) => item.id === value);
+    const owner = commandProjects.find(
+      (item) => item.id === workspace?.project_id,
+    );
+    setProject(owner?.name ?? "");
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -19,11 +56,13 @@ export function CreateRunForm({ busy, onCreate }: Props) {
 
     const created = await onCreate({
       title: trimmedTitle,
-      project: project.trim() || null,
+      project: selectedWorkspace ? null : project.trim() || null,
       model: model.trim() || null,
+      ...(workspaceId ? { workspace_id: workspaceId } : {}),
     });
     if (created) {
       setTitle("");
+      setWorkspaceId("");
       setProject("");
       setModel("");
     }
@@ -47,17 +86,39 @@ export function CreateRunForm({ busy, onCreate }: Props) {
           />
         </label>
         <label>
+          工作区（可选）
+          <select
+            name="workspace"
+            value={workspaceId}
+            onChange={(event) => handleWorkspaceChange(event.target.value)}
+            disabled={busy || selectableWorkspaces.length === 0}
+          >
+            <option value="">不绑定（沿用项目根）</option>
+            {selectableWorkspaces.map((workspace) => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name} · {KIND_LABELS[workspace.kind] ?? workspace.kind}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           项目
           <input
             name="project"
             value={project}
             onChange={(event) => setProject(event.target.value)}
             maxLength={500}
-            disabled={busy}
+            disabled={busy || Boolean(selectedWorkspace)}
             autoComplete="off"
             placeholder="例如：University studies/机器学习/实验作业2"
           />
         </label>
+        {selectedWorkspace ? (
+          <p className="hint">
+            项目由工作区“{selectedWorkspace.name}”继承；动作将使用该工作区的
+            目标根，而不是项目根。
+          </p>
+        ) : null}
         <label>
           模型
           <input
