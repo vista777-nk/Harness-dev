@@ -7,16 +7,18 @@
 的逐项安装细节尚待补充。后台只监听回环地址。未来目标包括 Windows 桌面应用、
 Ubuntu 持续维护，以及 Windows 本机 / WSL2 / 远程 SSH 三类工作区；TDR-016
 已评审，T-016B1 已实现工作区登记与 Windows/WSL2 只读探测，T-016B2 已实现
-`run_command` 工作区路由与 WSL2 显式执行（待用户审阅）；文件读写、进程树与
-SSH 仍未实现。
+`run_command` 工作区路由与 WSL2 显式执行（B1/B2 均已验收），T-016C 已实现
+SSH 只读探测与 SFTP 目录/文本读取（真实实验室主机待验收）；Windows/WSL2
+文件读写、SSH 命令执行与进程树仍未实现。
 
 当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器 +
 Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）+
 Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015B 用户已验收）+
 分支/提交/推送/PR（T-015C 实现完成，本机 UI 冒烟通过，真实远端写待逐次授权）+
 工作记忆与检索 v1（T-017 仅元数据，2026-12-04 用户验收）+
-Workspace v1 登记/探测与本机/WSL2 执行目标（T-016B1/B2，待用户审阅；
-文件/进程/SSH 未实现）**。
+Workspace v1 登记/探测、本机/WSL2 执行目标与 SSH 只读（T-016B1/B2/B3，
+B1/B2 已验收，B3 待真实主机；Windows/WSL2 文件读写、SSH 命令执行与进程
+未实现）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -35,8 +37,11 @@ T-017 已提供**仅元数据**的工作记忆与检索 v1（任务标题、白�
 经验晋升）、内容检索与保留策略仍未实现。T-016B1 新增工作区登记与只读探测：
 Windows 本机与 WSL2 可登记、探测、删除，任务可记录 `workspace_id` 并继承项目；
 T-016B2 已让 `run_command` 按工作区路由，WSL2 以显式 `wsl.exe --exec` 执行
-（无 shell，取消/超时报告“停止结果未知”）。**工作区文件读写、进程树、桌面与
-SSH 未实现**。仍未实现自动继续、自动执行、文件读写工具、三端工作区/远程
+（无 shell，取消/超时报告“停止结果未知”）。T-016C 新增 **SSH 只读工作区**：
+系统 OpenSSH/SFTP、严格主机密钥、显式 known_hosts、单次尝试，探测与逐次
+授权的目录列表/UTF-8 文本读取，路径经远端 `readlink -f` 解析后二次校验，
+目录 200 项、文件 256 KiB 上限。真实实验室主机尚待验收；**Windows/WSL2
+文件读写、SSH 命令执行（T-016D）、进程树与桌面未实现**。仍未实现自动继续、自动执行、文件读写工具、三端工作区/远程
 执行、沙箱/网络隔离、安装器、签名与自动更新；用户未逐项书面确认 Ubuntu
 安装/Secret Service 细节。
 
@@ -63,17 +68,23 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   续跑摘要（固定规则、0 模型调用、不出机）；按 `memory_cursor` 增量同步，
   FTS5 不可用时显式 `available=false`/503。T-016B1 起索引文档携带
   `workspace_id`（未绑定工作区时为空）。
-- 工作区 v1（T-016B1/B2，待用户审阅）：`home/workspaces.json` 严格注册表
-  （version 1、最多 50 个、原子写入），支持 `windows_local` 与 `wsl2`；
-  根路径按目标原生表示校验，WSL2 必须指定发行版。只读探测读取系统、架构、
-  发行版、Shell、Python、Git 与根路径存在性，审计
-  `workspace.added/removed/probe`；新建任务可绑定 `workspace_id` 并继承项目。
-  `run_command` 按工作区路由：空 `workspace_id` 保持项目根旧行为；
-  `windows_local` 在登记根执行；`wsl2` 用显式
-  `wsl.exe -d <发行版> --cd <POSIX 目录> --exec <绝对可执行文件>`，无 shell。
-  能力矩阵 `probe/run=true`，读取、写入、进程与桌面为 false；SSH 未实现。
+- 工作区 v1（T-016B1/B2 已验收；T-016C 已实现，真实主机待验收）：
+  `home/workspaces.json` 严格注册表（version 2、兼容读取 version 1、最多
+  50 个、原子写入），支持 `windows_local`、`wsl2` 与 `ssh_remote`；根路径按
+  目标原生表示校验，WSL2 必须指定发行版，SSH 根必须为远端 POSIX 绝对路径且
+  `known_hosts` 必须是本机已存在文件。只读探测读取系统、架构、发行版、Shell、
+  Python、Git 与根路径存在性，审计 `workspace.added/removed/probe`；新建任务
+  可绑定 `workspace_id` 并继承项目。`run_command` 按工作区路由：空
+  `workspace_id` 保持项目根旧行为；`windows_local` 在登记根执行；`wsl2` 用
+  显式 `wsl.exe -d <发行版> --cd <POSIX 目录> --exec <绝对可执行文件>`，无 shell。
+  SSH 用系统 OpenSSH/SFTP，强制 `BatchMode=yes`、
+  `PreferredAuthentications=publickey`、`StrictHostKeyChecking=yes`、显式
+  `UserKnownHostsFile`、`UpdateHostKeys=no`、单次尝试；目录列表与文件读取每次
+  必须显式授权，路径限制在根内并经远端 `readlink -f` 二次校验；目录最多 200
+  项，文件仅 UTF-8、最多 256 KiB。能力矩阵：Windows/WSL2 `probe/run=true`；
+  SSH 探测成功且 SFTP `cd` 通过时 `probe/read=true`；写入、进程与桌面为 false。
   取消/超时只终止直接子进程，WSL 下明确报告 `stop_result=unknown`；
-  `workspace.command` 审计不含 argv。
+  `workspace.command` 与 `workspace.transfer` 审计不含 argv、正文或密钥。
 - 长任务检查点与显式恢复：后台启动把残留“运行中”任务标为“已中断”并写事件；
   检查点存为 `run.checkpoint`；恢复只接受最新检查点、人工核实的外部状态与非空
   依据；可从 `?run=<id>` 或粘贴任务 ID 接回。恢复不探活外部进程、不自动重放或
@@ -127,7 +138,7 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   控制台。产物在 `dist/`。用户 2026-12-02 反馈原生测试通过；安装/卸载与
   Secret Service 细节未逐项书面确认。
 
-## 工作区（T-016B1 登记/探测，T-016B2 执行目标已实现）
+## 工作区（T-016B1 登记/探测，T-016B2 执行目标，T-016C SSH 只读）
 
 2026-12-02 用户拍板 Workspace v1 边界，2026-12-04 审阅并冻结设计，见
 [TDR-016](docs/decisions/TDR-016-workspace-model.md)：
@@ -140,13 +151,16 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
 - 工作区主配置为 Harness 本机目录下的 `workspaces.json`；仓库内
   `.harness/workspace.toml` 可选读取尚未实现。密钥永不入仓，只存 OS 凭证库
   或 ssh-agent。
-- SSH 首版计划用系统 OpenSSH + SFTP，严格主机密钥校验；远程工作区按数据
-  出机逐次授权并审计，不复用云模型策略。
+- SSH 使用系统 OpenSSH + SFTP，严格主机密钥校验；远程工作区按数据出机
+  逐次授权并审计，不复用云模型策略。不传私钥、不回退密码、不自动重试或重连。
 - 已实现：登记、列表、详情、删除、Windows/WSL2 只读探测、状态/能力矩阵、
   审计、`run.workspace_id` 与前端「工作区」面板；`run_command` 按工作区
   路由并在 `windows_local`/`wsl2` 执行（WSL2 显式 `wsl.exe --exec`、无
-  shell，cwd 限制在工作区根，预检/结束审计不含 argv）。
-- 未实现：工作区文件读写、进程树控制、桌面与 SSH（T-016C/D）；不得据此
+  shell，cwd 限制在工作区根，预检/结束审计不含 argv）；SSH 登记、探测与
+  逐次授权的 SFTP 目录/文本读取（根内限制、符号链接二次校验、大小/编码
+  限制、`workspace.transfer` 审计）。
+- 未验证/未实现：SSH 真实实验室主机、host key 与 agent 认证；Windows/WSL2
+  文件读写、SSH 命令执行（T-016D）与远端写、进程树控制、桌面；不得据此
   宣称三端工作区或远程执行完整可用。
 
 ## 快速开始
@@ -209,18 +223,16 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
-2026-12-04 已按 T-016B2 源码重建 `dist\Harness.exe`
-（21,665,669 字节，SHA-256
-`d6d88325c5de1967cf6a414eea051d1a4976611ea8968ad9d698e54fca7079c3`）。
-包内引用 `index-D2O55w0q.js` / `index-ChLpDGT1.css`，包含「工作区」与
-「检索」标签、动作目标展示，以及原有 Gitea 面板、全宽代码工作区与写操作表单；
-`/api/health` 返回 200/`status=ok`，未认证 `/api/workspaces` 等接口返回 401；
-bootstrap 后 workspaces API 可登记并探测 Windows 本机与真实 WSL2，
-工作区动作可在 WSL2 执行、取消并报告 `stop_result=unknown`，空
-`workspace_id` 的旧项目根路径回归通过。`--stop` 在本次包上复验通过，运行
-文件和端口均已清理；证据为 `build/win-verify-t016b2-exe.json`、
-`build/wsl-evidence-20261204/verify-t016b2-exe.log` 与应用内浏览器冒烟
-`build/ui-smoke-t016b2/`（仓库忽略）。
+2026-12-04 已按 T-016C 源码重建 `dist\Harness.exe`
+（21,679,200 字节，SHA-256
+`b60385a3fd357faa931d1fe513fb55d7f4332a49af8996bff68e768e219dc234`）。
+包内引用 `index-tAhzlAFs.js` / `index-Bp7S18zZ.css`，包含 SSH 工作区表单与
+文件浏览、原有「工作区」「检索」标签、Gitea 面板、全宽代码工作区与写操作表单；
+`/api/health` 返回 200/`status=ok`，未认证 `/api/workspaces` 与文件接口返回
+401；bootstrap 后 workspaces API 可登记并探测真实 WSL2，SSH 工作区对不可达
+目标返回 `ssh_unreachable` 且能力全 false，未授权文件请求 400、授权后连接失败
+502，`workspace.transfer` 审计无正文；`--stop` 复验通过，运行文件和端口均已
+清理。证据为 `build/win-verify-t016c-exe.json`（仓库忽略）。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
 
@@ -254,20 +266,20 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64`（24,058,408 字节，SHA-256
-`bada4a08c24b3d8fcb0dab0d1d46d47a31f0afc73d1105e9079c7221d04583ac`）与
-`harness-workbench_0.0.1_amd64.deb`（23,725,758 字节，SHA-256
-`fb7249556bfa9927a807347a2e77b211276cd6e4c48e97370469e0df6832c6fc`），
-均为 2026-12-04 按 T-016B2 源码重建，包含「工作区」与「检索」面板以及原有
-Gitea 面板、全宽代码工作区与写操作表单，构建产物被 Git 忽略。`.deb` 内
-`/opt/harness/Harness` 与 one-file 哈希一致，one-file 与解包二进制均通过
-health/静态资源/bootstrap/停止冒烟及工作区执行检查：根页面引用
-`index-D2O55w0q.js` / `index-ChLpDGT1.css`，未认证 `/api/workspaces` 返回
-401，bootstrap 后本机工作区可执行命令并写入文件、取消返回
-`direct_child_terminated`、旧项目根路径回归通过，`workspace.command` 审计
-不含 argv；`dist/Harness` 与 one-file 哈希一致。证据为
-`build/linux-evidence-t016b2/`、`build/linux-verify-t016b2-{onefile,deb}.log`
-与 `build/linux-build-t016b2.log`（仓库忽略）。用户已于 2026-12-02 在本机
+`Harness-linux-x86_64`（24,073,352 字节，SHA-256
+`b1eb8875385ae20b90a51651e663e2cf22d4c8a369cae45b23fd5fa9a23a966a`）与
+`harness-workbench_0.0.1_amd64.deb`（23,740,156 字节，SHA-256
+`10f3566504b041a102d7c911c67baff512d3170f19204c6431afe0d00225b81c`），
+均为 2026-12-04 按 T-016C 源码重建，包含 SSH 工作区与文件浏览、原有「工作区」
+「检索」面板、Gitea 面板、全宽代码工作区与写操作表单，构建产物被 Git 忽略。
+`.deb` 内 `/opt/harness/Harness` 与 one-file 哈希一致，one-file 与解包二进制
+均通过 health/静态资源/bootstrap/停止冒烟及 SSH 失败关闭检查：根页面引用
+`index-tAhzlAFs.js` / `index-Bp7S18zZ.css`，未认证 `/api/workspaces` 与文件
+接口返回 401，SSH 探测返回 `ssh_unreachable`、未授权文件请求 400、授权后
+连接失败 502，`workspace.transfer` 审计不含正文，`--stop` 释放端口；
+`dist/Harness` 与 one-file 哈希一致。证据为 `build/linux-verify-t016c.log`、
+`build/linux-verify-t016c-t016c.log`、`build/linux-verify-t016c-deb.log` 与
+`build/linux-build-t016c.log`（仓库忽略）。用户已于 2026-12-02 在本机
 双系统 Ubuntu 26.04 整体验收通过，但未逐项书面提供桌面菜单、系统浏览器、
 zenity、Secret Service、`apt install`/卸载与真实模型调用的结果；这些细节
 仍标“未单独复验”。
@@ -382,23 +394,25 @@ npm run test
 npm run build
 ```
 
-2026-12-04 当前回归（T-016B2 实现后基线）：Python **205 passed**；前端
-**62 passed / 13 文件**；Ruff 全绿；mypy strict 无问题（25 个源文件）；构建
-51 modules（JS 327,713 字节 / CSS 39,081 字节）。
+2026-12-04 当前回归（T-016C 实现后）：Python **213 passed**；前端
+**64 passed / 13 文件**；Ruff 全绿；mypy strict 无问题（25 个源文件）；构建
+51 modules（JS 332,791 字节 / CSS 40,155 字节）。`AGENTS.md` 基线暂为已批准
+的 **205 / 62**，待用户批准 T-016C 后更新。
 真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、
 真实 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
-单文件启动器、T-013 Ubuntu 构建/冒烟、T-014 回环布局、T-017 检索、T-016B1
-工作区探测与 T-016B2 工作区执行的证据见 [docs/STATUS.md](docs/STATUS.md) 与
-[docs/WORKBOARD.md](docs/WORKBOARD.md) 3.12–3.21。T-017 已由用户验收
-（2026-12-04）；T-014 视觉与交互、T-015C 代码工作区、T-016B1 工作区面板与
-T-016B2 执行目标尚待用户复核。`AGENTS.md` 基线仍为 **200 / 59（12 文件，
-mypy 25）**，待用户审阅 T-016B2 后批准同步为 **205 / 62（13 文件）**。
+单文件启动器、T-013 Ubuntu 构建/冒烟、T-014 回环布局、T-017 检索、T-016B1/B2
+工作区探测与执行、T-016C SSH 只读失败关闭的证据见
+[docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
+3.12–3.22。T-017 已由用户验收（2026-12-04）；T-014 视觉与交互、T-015C 代码
+工作区、T-016B1 工作区面板与 T-016B2 执行目标已由用户批准（2026-12-04）；
+T-016C 真实实验室主机等待用户提供连接信息后验收。
 T-015C 真实远端 push/PR 尚未执行，需用户逐次授权并在一次性功能分支上验收。
-TDR-016 已 `Accepted`；登记/探测与本机/WSL2 执行已实现，但工作区文件读写、
-进程树、桌面与 SSH 未实现，不得宣称三端工作区或远程执行完整可用。
-Windows/Linux 三份分发包已于 2026-12-04 按 T-016B2 源码重建，包含工作区
-登记/探测/执行目标、检索面板与原有 Gitea/代码工作区能力并通过包内冒烟；
-Windows 包显式复验真实 WSL2 执行与取消；仍未在原生 Ubuntu 桌面逐项复验。
+TDR-016 已 `Accepted`；登记/探测、本机/WSL2 执行与 SSH 只读已实现，但
+Windows/WSL2 文件读写、SSH 命令执行、进程树与桌面未实现，不得宣称三端
+工作区或远程执行完整可用。
+Windows/Linux 三份分发包已于 2026-12-04 按 T-016C 源码重建，包含 SSH 工作区、
+文件浏览、检索面板与原有 Gitea/代码工作区能力并通过包内冒烟；Windows 包
+显式复验真实 WSL2 探测与 SSH fail-closed；仍未在原生 Ubuntu 桌面逐项复验。
 
 ## 架构
 

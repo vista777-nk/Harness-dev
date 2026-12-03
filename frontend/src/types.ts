@@ -109,6 +109,13 @@ export interface ProjectCreateInput {
 
 export type WorkspaceKind = "windows_local" | "wsl2" | "ssh_remote";
 
+export interface SshTarget {
+  host: string;
+  port: number;
+  user: string;
+  known_hosts: string;
+}
+
 export interface Workspace {
   id: string;
   project_id: string;
@@ -116,6 +123,7 @@ export interface Workspace {
   kind: WorkspaceKind;
   root: string;
   distro: string;
+  ssh?: SshTarget | null;
   created_at: string;
   updated_at: string;
 }
@@ -126,6 +134,7 @@ export interface WorkspaceCreateInput {
   kind: WorkspaceKind;
   root: string;
   distro: string;
+  ssh?: SshTarget;
 }
 
 export interface WorkspaceCapabilities {
@@ -154,6 +163,35 @@ export interface WorkspaceProbe {
   error_type: string;
   error_detail: string;
   capabilities: WorkspaceCapabilities;
+}
+
+export interface WorkspaceFileRequest {
+  path: string;
+  authorize: boolean;
+}
+
+export interface WorkspaceFileEntry {
+  name: string;
+  path: string;
+  kind: "file" | "directory" | "symlink" | "other";
+  size?: number | null;
+}
+
+export interface WorkspaceDirectoryListing {
+  workspace_id: string;
+  path: string;
+  entries: WorkspaceFileEntry[];
+  truncated: boolean;
+  checked_at: string;
+}
+
+export interface WorkspaceFileContent {
+  workspace_id: string;
+  path: string;
+  size: number;
+  sha256: string;
+  content: string;
+  checked_at: string;
 }
 
 export interface ToolInfo {

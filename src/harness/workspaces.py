@@ -1,40 +1,55 @@
-"""Workspace registry and bounded target probes for Windows and WSL2.
+"""Workspace registry and bounded probes for Windows, WSL2 and SSH.
 
 The registry is a local JSON file. It never deletes target files and never
 stores SSH keys, passphrases or tokens. Probe failures are returned as data so
 the UI can show an explicit unreachable state instead of silently falling back
-to the local machine.
+to the local machine. SSH uses the system OpenSSH client only; every remote
+file operation needs a fresh explicit authorization.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
 import posixpath
+import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from pydantic import ValidationError
 
 from .audit import AuditLog
 from .config import utc_now
 from .models import (
+    SshTarget,
     Workspace,
     WorkspaceCapabilities,
     WorkspaceCreate,
+    WorkspaceDirectoryListing,
+    WorkspaceFileContent,
+    WorkspaceFileEntry,
+    WorkspaceFileRequest,
     WorkspaceProbe,
 )
 from .projects import ProjectRegistry, ProjectRegistryError
 
-REGISTRY_VERSION = 1
+REGISTRY_VERSION = 2
+_SUPPORTED_REGISTRY_VERSIONS = (1, REGISTRY_VERSION)
 MAX_WORKSPACES = 50
 _PROBE_LIMIT = 15
+_SFTP_LIMIT = 20
 _DETAIL_LIMIT = 500
+_FILE_LIMIT = 256 * 1024
+_LIST_LIMIT = 200
+_SSH_CONNECT_TIMEOUT = 8
 
 _WSL_PROBE_SCRIPT = """
 printf 'os=%s\\n' "$(uname -s 2>/dev/null)"
@@ -51,6 +66,35 @@ if command -v git >/dev/null 2>&1; then
     printf 'git=%s\\n' "$(git --version 2>&1)"
 fi
 """.strip()
+
+_SSH_PROBE_SCRIPT = """
+printf 'os=%s\\n' "$(uname -s 2>/dev/null)"
+printf 'arch=%s\\n' "$(uname -m 2>/dev/null)"
+printf 'shell=%s\\n' "${SHELL:-}"
+if [ -r /etc/os-release ]; then
+    . /etc/os-release
+    printf 'distro=%s\\n' "${PRETTY_NAME:-}"
+fi
+if command -v python3 >/dev/null 2>&1; then
+    printf 'python=%s\\n' "$(python3 --version 2>&1)"
+fi
+if command -v git >/dev/null 2>&1; then
+    printf 'git=%s\\n' "$(git --version 2>&1)"
+fi
+if [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ]; then
+    printf 'root_exists=1\\n'
+else
+    printf 'root_exists=0\\n'
+fi
+""".strip()
+
+_SSH_REALPATH_SCRIPT = 'readlink -f -- "$1"'
+_SFTP_LIST_RE = re.compile(r"^(?P<mode>[bcdlps-])[rwxStTs-]{9}[.+@]?\s")
+
+
+def _sh_quote(value: str) -> str:
+    """Quote one POSIX shell word; the only caller-provided text is a path."""
+    return "'" + value.replace("'", "'\\''") + "'"
 
 
 class WorkspaceError(RuntimeError):
@@ -118,16 +162,27 @@ def _run_command(
     *,
     timeout: float,
     cwd: Path | None = None,
+    stdin_text: str | None = None,
 ) -> _CommandResult:
     try:
-        completed = subprocess.run(
-            argv,
-            cwd=str(cwd) if cwd is not None else None,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-        )
+        if stdin_text is None:
+            completed = subprocess.run(
+                argv,
+                cwd=str(cwd) if cwd is not None else None,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
+        else:
+            completed = subprocess.run(
+                argv,
+                cwd=str(cwd) if cwd is not None else None,
+                input=stdin_text.encode("utf-8"),
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
     except subprocess.TimeoutExpired as exc:
         return _CommandResult(
             None,
@@ -177,7 +232,7 @@ class WorkspaceRegistry:
                 http_status=500,
                 error_type="workspace_registry_invalid",
             )
-        if raw.get("version") != REGISTRY_VERSION:
+        if raw.get("version") not in _SUPPORTED_REGISTRY_VERSIONS:
             raise WorkspaceError(
                 f"工作区登记版本不受支持：{raw.get('version')!r}",
                 http_status=500,
@@ -215,9 +270,27 @@ class WorkspaceRegistry:
                     http_status=500,
                     error_type="workspace_registry_invalid",
                 ) from exc
-            if workspace.kind not in ("windows_local", "wsl2"):
+            if workspace.kind not in ("windows_local", "wsl2", "ssh_remote"):
                 raise WorkspaceError(
                     f"工作区类型不受支持：{workspace.kind}",
+                    http_status=500,
+                    error_type="workspace_registry_invalid",
+                )
+            if (workspace.kind == "ssh_remote") != (workspace.ssh is not None):
+                raise WorkspaceError(
+                    f"工作区 {workspace.name} 的 SSH 字段与类型不一致",
+                    http_status=500,
+                    error_type="workspace_registry_invalid",
+                )
+            if workspace.kind == "ssh_remote" and workspace.distro:
+                raise WorkspaceError(
+                    f"SSH 工作区 {workspace.name} 不能带发行版",
+                    http_status=500,
+                    error_type="workspace_registry_invalid",
+                )
+            if workspace.kind == "wsl2" and not workspace.distro:
+                raise WorkspaceError(
+                    f"WSL2 工作区 {workspace.name} 缺少发行版",
                     http_status=500,
                     error_type="workspace_registry_invalid",
                 )
@@ -313,6 +386,54 @@ class WorkspaceRegistry:
             )
         return normalized
 
+    @staticmethod
+    def _canonical_ssh_root(value: str) -> str:
+        if "\\" in value:
+            raise WorkspaceError(
+                "SSH 工作区根必须使用远端 POSIX 路径。",
+                error_type="workspace_root_invalid",
+            )
+        if not posixpath.isabs(value):
+            raise WorkspaceError(
+                "SSH 工作区根必须是远端绝对路径。",
+                error_type="workspace_root_invalid",
+            )
+        if ".." in value.split("/"):
+            raise WorkspaceError(
+                "SSH 工作区根不得包含 .. 越界段。",
+                error_type="workspace_root_invalid",
+            )
+        normalized = posixpath.normpath(value)
+        _reject_root(normalized)
+        if normalized in ("", "."):
+            raise WorkspaceError(
+                "SSH 工作区根无效。",
+                error_type="workspace_root_invalid",
+            )
+        return normalized
+
+    @staticmethod
+    def _canonical_known_hosts(value: str) -> str:
+        candidate = Path(value).expanduser()
+        if not candidate.is_absolute():
+            raise WorkspaceError(
+                "known_hosts 必须是本机绝对路径。",
+                error_type="workspace_ssh_invalid",
+            )
+        try:
+            resolved = candidate.resolve(strict=True)
+        except OSError as exc:
+            raise WorkspaceError(
+                f"known_hosts 无法解析：{exc}",
+                error_type="workspace_ssh_invalid",
+            ) from exc
+        if not resolved.is_file():
+            raise WorkspaceError(
+                "known_hosts 必须是已存在的文件；未知主机不得自动接受。",
+                error_type="workspace_ssh_invalid",
+            )
+        return str(resolved)
+
     def list(self, project_id: str | None = None) -> list[Workspace]:
         with self._lock:
             workspaces = self._load()
@@ -338,11 +459,6 @@ class WorkspaceRegistry:
         return workspace
 
     def create(self, data: WorkspaceCreate) -> Workspace:
-        if data.kind == "ssh_remote":
-            raise WorkspaceError(
-                "SSH 工作区尚未实现；T-016C 再开放。",
-                error_type="workspace_kind_not_supported",
-            )
         try:
             project = self.projects.require(data.project_id)
         except ProjectRegistryError as exc:
@@ -352,7 +468,13 @@ class WorkspaceRegistry:
                 error_type="workspace_project_not_found",
             ) from exc
 
+        ssh: SshTarget | None = None
         if data.kind == "windows_local":
+            if data.ssh is not None:
+                raise WorkspaceError(
+                    "Windows 本机工作区不能填写 SSH 字段。",
+                    error_type="workspace_ssh_invalid",
+                )
             if data.distro:
                 raise WorkspaceError(
                     "Windows 本机工作区不能填写 WSL 发行版。",
@@ -360,7 +482,12 @@ class WorkspaceRegistry:
                 )
             root = self._canonical_local_root(data.root)
             distro = ""
-        else:
+        elif data.kind == "wsl2":
+            if data.ssh is not None:
+                raise WorkspaceError(
+                    "WSL2 工作区不能填写 SSH 字段。",
+                    error_type="workspace_ssh_invalid",
+                )
             if not data.distro:
                 raise WorkspaceError(
                     "WSL2 工作区必须填写发行版名。",
@@ -368,6 +495,21 @@ class WorkspaceRegistry:
                 )
             root = self._canonical_wsl_root(data.root)
             distro = data.distro
+        else:
+            if data.ssh is None:
+                raise WorkspaceError(
+                    "SSH 工作区必须填写 host、port、user 与 known_hosts。",
+                    error_type="workspace_ssh_required",
+                )
+            if data.distro:
+                raise WorkspaceError(
+                    "SSH 工作区不能填写 WSL 发行版。",
+                    error_type="workspace_distro_required",
+                )
+            root = self._canonical_ssh_root(data.root)
+            known_hosts = self._canonical_known_hosts(data.ssh.known_hosts)
+            ssh = data.ssh.model_copy(update={"known_hosts": known_hosts})
+            distro = ""
 
         with self._lock:
             workspaces = self._load()
@@ -395,6 +537,7 @@ class WorkspaceRegistry:
                 kind=data.kind,
                 root=root,
                 distro=distro,
+                ssh=ssh,
                 created_at=now,
                 updated_at=now,
             )
@@ -418,20 +561,199 @@ class WorkspaceRegistry:
             return target
 
 
+def _sftp_quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _ssh_error_code(result: _CommandResult, default: str) -> str:
+    text = f"{result.stderr}\n{result.stdout}".lower()
+    if "host key verification failed" in text or "remote host identification has changed" in text:
+        return "ssh_host_key_mismatch"
+    if "permission denied" in text or "too many authentication failures" in text:
+        return "ssh_auth_failed"
+    if any(
+        marker in text
+        for marker in (
+            "connection refused",
+            "connection timed out",
+            "no route to host",
+            "network is unreachable",
+            "could not resolve hostname",
+            "connection closed",
+        )
+    ):
+        return "ssh_unreachable"
+    return default
+
+
+def _parse_sftp_entries(stdout: str, base_path: str) -> list[WorkspaceFileEntry]:
+    entries: list[WorkspaceFileEntry] = []
+    for line in stdout.splitlines():
+        match = _SFTP_LIST_RE.match(line)
+        if match is None:
+            continue
+        parts = line.split(None, 8)
+        if len(parts) < 9:
+            continue
+        mode = parts[0]
+        name = parts[8]
+        if mode.startswith("l") and " -> " in name:
+            name = name.rsplit(" -> ", 1)[0]
+        if name in ("", ".", ".."):
+            continue
+        if any(ord(char) < 32 for char in name):
+            raise WorkspaceError(
+                "远端目录包含无法安全显示的文件名。",
+                error_type="workspace_filename_unsupported",
+            )
+        kind: Literal["file", "directory", "symlink", "other"] = "other"
+        if mode.startswith("d"):
+            kind = "directory"
+        elif mode.startswith("-"):
+            kind = "file"
+        elif mode.startswith("l"):
+            kind = "symlink"
+        size: int | None = None
+        if parts[4].isdigit():
+            size = int(parts[4])
+        entries.append(
+            WorkspaceFileEntry(
+                name=name,
+                path=posixpath.join(base_path, name),
+                kind=kind,
+                size=size,
+            )
+        )
+    return entries
+
+
+class SshTransport:
+    """System OpenSSH invocation with strict, explicit host key handling."""
+
+    def __init__(
+        self,
+        *,
+        ssh_path: str | None = None,
+        sftp_path: str | None = None,
+    ) -> None:
+        if ssh_path is None:
+            self.ssh_path = shutil.which("ssh.exe") or shutil.which("ssh")
+        else:
+            self.ssh_path = ssh_path or None
+        if sftp_path is None:
+            self.sftp_path = shutil.which("sftp.exe") or shutil.which("sftp")
+        else:
+            self.sftp_path = sftp_path or None
+
+    @staticmethod
+    def _options(target: SshTarget) -> list[str]:
+        return [
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "PreferredAuthentications=publickey",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            f"UserKnownHostsFile={target.known_hosts}",
+            "-o",
+            "UpdateHostKeys=no",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-o",
+            f"ConnectTimeout={_SSH_CONNECT_TIMEOUT}",
+            "-o",
+            "ConnectionAttempts=1",
+            "-o",
+            "ServerAliveInterval=15",
+            "-o",
+            "ServerAliveCountMax=1",
+        ]
+
+    def ssh(
+        self,
+        workspace: Workspace,
+        remote_command: str,
+        *,
+        timeout: float,
+    ) -> _CommandResult:
+        target = workspace.ssh
+        if target is None:
+            return _CommandResult(None, "", "", error="SSH 配置缺失")
+        if not self.ssh_path:
+            return _CommandResult(None, "", "", error="找不到系统 ssh 客户端")
+        argv = [
+            self.ssh_path,
+            "-T",
+            *self._options(target),
+            "-p",
+            str(target.port),
+            "-l",
+            target.user,
+            target.host,
+            remote_command,
+        ]
+        return _run_command(argv, timeout=timeout)
+
+    def sftp(
+        self,
+        workspace: Workspace,
+        commands: list[str],
+        *,
+        timeout: float,
+    ) -> _CommandResult:
+        target = workspace.ssh
+        if target is None:
+            return _CommandResult(None, "", "", error="SSH 配置缺失")
+        if not self.sftp_path:
+            return _CommandResult(None, "", "", error="找不到系统 sftp 客户端")
+        argv = [
+            self.sftp_path,
+            "-q",
+            "-b",
+            "-",
+            *self._options(target),
+            "-P",
+            str(target.port),
+            f"{target.user}@{target.host}",
+        ]
+        return _run_command(
+            argv,
+            timeout=timeout,
+            stdin_text="\n".join(commands) + "\n",
+        )
+
+    def realpath(self, workspace: Workspace, path: str) -> _CommandResult:
+        remote = (
+            f"/bin/sh -c {_sh_quote(_SSH_REALPATH_SCRIPT)} "
+            f"sh {_sh_quote(path)}"
+        )
+        return self.ssh(workspace, remote, timeout=_SFTP_LIMIT)
+
+
 class WorkspaceProbeService:
     """Run fixed, read-only probes; never accept user-supplied shell text."""
 
-    def __init__(self, *, wsl_path: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        wsl_path: str | None = None,
+        ssh_path: str | None = None,
+        sftp_path: str | None = None,
+    ) -> None:
         if wsl_path is None:
             self.wsl_path = shutil.which("wsl.exe") or shutil.which("wsl")
         else:
             self.wsl_path = wsl_path or None
+        self.transport = SshTransport(ssh_path=ssh_path, sftp_path=sftp_path)
 
     def probe(self, workspace: Workspace) -> WorkspaceProbe:
         if workspace.kind == "windows_local":
             return self._probe_local(workspace)
         if workspace.kind == "wsl2":
             return self._probe_wsl(workspace)
+        if workspace.kind == "ssh_remote":
+            return self._probe_ssh(workspace)
         return self._failed(
             workspace,
             "workspace_kind_not_supported",
@@ -581,6 +903,115 @@ class WorkspaceProbeService:
             ),
         )
 
+    def _probe_ssh(self, workspace: Workspace) -> WorkspaceProbe:
+        if workspace.ssh is None:
+            return self._failed(
+                workspace,
+                "workspace_ssh_required",
+                "SSH 工作区缺少连接配置。",
+            )
+        remote = (
+            f"/bin/sh -c {_sh_quote(_SSH_PROBE_SCRIPT)} "
+            f"sh {_sh_quote(workspace.root)}"
+        )
+        result = self.transport.ssh(
+            workspace,
+            remote,
+            timeout=_PROBE_LIMIT,
+        )
+        if result.timed_out:
+            return self._failed(
+                workspace,
+                "workspace_probe_timeout",
+                "SSH 探测超时；没有自动重试。",
+            )
+        if result.error:
+            error_type = (
+                "ssh_unavailable"
+                if "ssh 客户端" in result.error
+                else "ssh_probe_failed"
+            )
+            return self._failed(workspace, error_type, result.error)
+        if result.returncode != 0:
+            return self._failed(
+                workspace,
+                _ssh_error_code(result, "ssh_probe_failed"),
+                f"SSH 探测退出码 {result.returncode}。",
+                stdout=result.stdout,
+                stderr=result.stderr,
+            )
+
+        fields: dict[str, str] = {}
+        for line in result.stdout.splitlines():
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            if key in {"os", "arch", "distro", "shell", "python", "git", "root_exists"}:
+                fields[key] = _clean_text(value)
+        root_exists = fields.get("root_exists") == "1"
+        if not root_exists:
+            return WorkspaceProbe(
+                workspace_id=workspace.id,
+                project_id=workspace.project_id,
+                kind=workspace.kind,
+                reachable=True,
+                root_exists=False,
+                checked_at=utc_now(),
+                os=fields.get("os", ""),
+                arch=fields.get("arch", ""),
+                distro=fields.get("distro", ""),
+                shell=fields.get("shell", ""),
+                python=fields.get("python", ""),
+                git=fields.get("git", ""),
+                error_type="workspace_root_not_found",
+                error_detail="SSH 工作区根不存在或不可读。",
+                capabilities=WorkspaceCapabilities(
+                    probe=True,
+                    git=bool(fields.get("git")),
+                ),
+            )
+
+        sftp_result = self.transport.sftp(
+            workspace,
+            [f"cd {_sftp_quote(workspace.root)}", "pwd"],
+            timeout=_SFTP_LIMIT,
+        )
+        sftp_ok = (
+            not sftp_result.timed_out
+            and not sftp_result.error
+            and sftp_result.returncode == 0
+        )
+        detail = ""
+        error_type = ""
+        if not sftp_ok:
+            error_type = "sftp_unavailable"
+            detail = "SSH 可达，但 SFTP 只读通道不可用。"
+            if sftp_result.timed_out:
+                detail = "SSH 可达，但 SFTP 检查超时。"
+            elif sftp_result.error:
+                detail = f"SSH 可达，但 SFTP 不可用：{sftp_result.error}"
+        return WorkspaceProbe(
+            workspace_id=workspace.id,
+            project_id=workspace.project_id,
+            kind=workspace.kind,
+            reachable=True,
+            root_exists=True,
+            checked_at=utc_now(),
+            os=fields.get("os", ""),
+            arch=fields.get("arch", ""),
+            distro=fields.get("distro", ""),
+            shell=fields.get("shell", ""),
+            python=fields.get("python", ""),
+            git=fields.get("git", ""),
+            error_type=error_type,
+            error_detail=detail,
+            capabilities=WorkspaceCapabilities(
+                probe=True,
+                read=sftp_ok,
+                git=bool(fields.get("git")),
+            ),
+        )
+
 
 class WorkspaceService:
     """Registry + probe + audit; the HTTP layer maps errors to stable codes."""
@@ -638,6 +1069,354 @@ class WorkspaceService:
             result="ok" if result.reachable else "failed",
         )
         return result
+
+    @staticmethod
+    def _normalize_remote_path(root: str, value: str) -> str:
+        if "\\" in value:
+            raise WorkspaceError(
+                "远端路径必须使用 POSIX 语法。",
+                error_type="workspace_path_invalid",
+            )
+        candidate = (
+            posixpath.normpath(value)
+            if posixpath.isabs(value)
+            else posixpath.normpath(posixpath.join(root, value))
+        )
+        if candidate in ("", "."):
+            raise WorkspaceError(
+                "远端路径无效。",
+                error_type="workspace_path_invalid",
+            )
+        if candidate != root and not candidate.startswith(root + "/"):
+            raise WorkspaceError(
+                "远端路径超出工作区根。",
+                error_type="workspace_path_outside_root",
+            )
+        return candidate
+
+    @staticmethod
+    def _require_ssh_workspace(workspace: Workspace) -> SshTarget:
+        if workspace.kind != "ssh_remote" or workspace.ssh is None:
+            raise WorkspaceError(
+                "该工作区不支持 SSH 文件读取。",
+                error_type="workspace_read_not_supported",
+            )
+        return workspace.ssh
+
+    @staticmethod
+    def _ensure_resolved_in_root(root: str, resolved: str) -> str:
+        normalized = posixpath.normpath(resolved.strip())
+        if not posixpath.isabs(normalized):
+            raise WorkspaceError(
+                "远端路径解析结果不是绝对路径。",
+                http_status=502,
+                error_type="ssh_realpath_failed",
+            )
+        if normalized != root and not normalized.startswith(root + "/"):
+            raise WorkspaceError(
+                "解析符号链接后路径超出工作区根。",
+                error_type="workspace_path_outside_root",
+            )
+        return normalized
+
+    @staticmethod
+    def _raise_sftp_failure(result: _CommandResult, operation: str) -> None:
+        if result.timed_out:
+            raise WorkspaceError(
+                f"{operation}超时；没有自动重试。",
+                http_status=502,
+                error_type="workspace_transfer_timeout",
+            )
+        if result.error:
+            raise WorkspaceError(
+                f"{operation}无法启动：{result.error}",
+                http_status=502,
+                error_type="sftp_unavailable",
+            )
+        if result.returncode == 0:
+            return
+        text = f"{result.stderr}\n{result.stdout}".lower()
+        if "no such file" in text or "not found" in text:
+            raise WorkspaceError(
+                "远端路径不存在。",
+                http_status=404,
+                error_type="workspace_path_not_found",
+            )
+        if "permission denied" in text:
+            raise WorkspaceError(
+                "远端路径权限不足。",
+                http_status=403,
+                error_type="workspace_permission_denied",
+            )
+        raise WorkspaceError(
+            f"{operation}失败；退出码 {result.returncode}。",
+            http_status=502,
+            error_type=_ssh_error_code(result, "ssh_transfer_failed"),
+        )
+
+    def _resolve_ssh_path(self, workspace: Workspace, path: str) -> str:
+        result = self.probe_service.transport.realpath(workspace, path)
+        if result.timed_out:
+            raise WorkspaceError(
+                "远端路径解析超时；没有自动重试。",
+                http_status=502,
+                error_type="workspace_transfer_timeout",
+            )
+        if result.error:
+            raise WorkspaceError(
+                f"远端路径解析无法启动：{result.error}",
+                http_status=502,
+                error_type="ssh_unavailable",
+            )
+        if result.returncode != 0:
+            text = f"{result.stderr}\n{result.stdout}".lower()
+            if "permission denied" in text:
+                raise WorkspaceError(
+                    "远端路径权限不足。",
+                    http_status=403,
+                    error_type="workspace_permission_denied",
+                )
+            raise WorkspaceError(
+                "远端路径解析失败；目标可能缺少 readlink -f。",
+                http_status=502,
+                error_type="ssh_realpath_failed",
+            )
+        return self._ensure_resolved_in_root(workspace.root, result.stdout)
+
+    def _sftp_stat(
+        self,
+        workspace: Workspace,
+        resolved: str,
+    ) -> WorkspaceFileEntry:
+        directory_check = self.probe_service.transport.sftp(
+            workspace,
+            [f"cd {_sftp_quote(resolved)}"],
+            timeout=_SFTP_LIMIT,
+        )
+        if (
+            not directory_check.timed_out
+            and not directory_check.error
+            and directory_check.returncode == 0
+        ):
+            return WorkspaceFileEntry(
+                name=posixpath.basename(resolved),
+                path=resolved,
+                kind="directory",
+            )
+        base = posixpath.dirname(resolved)
+        name = posixpath.basename(resolved)
+        result = self.probe_service.transport.sftp(
+            workspace,
+            [
+                f"cd {_sftp_quote(base)}",
+                f"ls -l {_sftp_quote(name)}",
+            ],
+            timeout=_SFTP_LIMIT,
+        )
+        self._raise_sftp_failure(result, "远端状态读取")
+        entries = _parse_sftp_entries(result.stdout, base)
+        if len(entries) != 1:
+            raise WorkspaceError(
+                "远端状态读取结果不完整。",
+                http_status=502,
+                error_type="ssh_transfer_failed",
+            )
+        return entries[0]
+
+    def _audit_transfer(
+        self,
+        workspace: Workspace,
+        operation: str,
+        path: str,
+        *,
+        result: str,
+        error_type: str = "",
+        duration_ms: int = 0,
+        size: int = 0,
+        entries: int = 0,
+    ) -> None:
+        target = workspace.ssh
+        self.audit.append(
+            "workspace.transfer",
+            workspace_id=workspace.id,
+            project_id=workspace.project_id,
+            kind=workspace.kind,
+            host=target.host if target else "",
+            port=target.port if target else 0,
+            user=target.user if target else "",
+            root=workspace.root,
+            operation=operation,
+            path=path,
+            result=result,
+            error_type=error_type,
+            duration_ms=duration_ms,
+            bytes=size,
+            entries=entries,
+            authorization="explicit",
+        )
+
+    def list_files(
+        self,
+        workspace_id: str,
+        request: WorkspaceFileRequest,
+    ) -> WorkspaceDirectoryListing:
+        workspace = self.registry.require(workspace_id)
+        self._require_ssh_workspace(workspace)
+        if not request.authorize:
+            raise WorkspaceError(
+                "每次远端文件操作都需要独立授权。",
+                http_status=400,
+                error_type="workspace_authorization_required",
+            )
+        path = self._normalize_remote_path(workspace.root, request.path)
+        started = time.monotonic()
+        try:
+            resolved = self._resolve_ssh_path(workspace, path)
+            stat = self._sftp_stat(workspace, resolved)
+            if stat.kind != "directory":
+                raise WorkspaceError(
+                    "远端路径不是目录。",
+                    error_type="workspace_not_a_directory",
+                )
+            result = self.probe_service.transport.sftp(
+                workspace,
+                [f"ls -l {_sftp_quote(resolved)}"],
+                timeout=_SFTP_LIMIT,
+            )
+            self._raise_sftp_failure(result, "远端目录读取")
+            entries = _parse_sftp_entries(result.stdout, resolved)
+        except WorkspaceError as exc:
+            self._audit_transfer(
+                workspace,
+                "list",
+                path,
+                result="failed",
+                error_type=exc.error_type,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+            raise
+        entries.sort(
+            key=lambda entry: (
+                entry.kind != "directory",
+                entry.name.casefold(),
+            )
+        )
+        truncated = len(entries) > _LIST_LIMIT
+        visible = entries[:_LIST_LIMIT]
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self._audit_transfer(
+            workspace,
+            "list",
+            path,
+            result="ok",
+            duration_ms=duration_ms,
+            entries=len(visible),
+        )
+        return WorkspaceDirectoryListing(
+            workspace_id=workspace.id,
+            path=path,
+            entries=visible,
+            truncated=truncated,
+            checked_at=utc_now(),
+        )
+
+    def read_file(
+        self,
+        workspace_id: str,
+        request: WorkspaceFileRequest,
+    ) -> WorkspaceFileContent:
+        workspace = self.registry.require(workspace_id)
+        self._require_ssh_workspace(workspace)
+        if not request.authorize:
+            raise WorkspaceError(
+                "每次远端文件操作都需要独立授权。",
+                http_status=400,
+                error_type="workspace_authorization_required",
+            )
+        path = self._normalize_remote_path(workspace.root, request.path)
+        started = time.monotonic()
+        try:
+            resolved = self._resolve_ssh_path(workspace, path)
+            stat = self._sftp_stat(workspace, resolved)
+            if stat.kind != "file":
+                raise WorkspaceError(
+                    "远端路径不是普通文件。",
+                    error_type="workspace_not_a_file",
+                )
+            if stat.size is None:
+                raise WorkspaceError(
+                    "无法确认远端文件大小，已拒绝读取。",
+                    error_type="workspace_file_size_unknown",
+                )
+            if stat.size > _FILE_LIMIT:
+                raise WorkspaceError(
+                    f"远端文件超过 {_FILE_LIMIT} 字节上限。",
+                    error_type="workspace_file_too_large",
+                )
+            with tempfile.TemporaryDirectory(prefix="harness-sftp-") as tmp:
+                local_path = Path(tmp) / "content"
+                result = self.probe_service.transport.sftp(
+                    workspace,
+                    [
+                        f"get {_sftp_quote(resolved)} "
+                        f"{_sftp_quote(local_path.as_posix())}"
+                    ],
+                    timeout=_SFTP_LIMIT,
+                )
+                self._raise_sftp_failure(result, "远端文件读取")
+                if not local_path.is_file():
+                    raise WorkspaceError(
+                        "远端文件读取没有产生本地临时文件。",
+                        http_status=502,
+                        error_type="ssh_transfer_failed",
+                    )
+                data = local_path.read_bytes()
+            if len(data) > _FILE_LIMIT:
+                raise WorkspaceError(
+                    f"远端文件超过 {_FILE_LIMIT} 字节上限。",
+                    error_type="workspace_file_too_large",
+                )
+            if b"\x00" in data[:8000]:
+                raise WorkspaceError(
+                    "远端文件疑似二进制；首版只读取 UTF-8 文本。",
+                    error_type="workspace_file_binary",
+                )
+            try:
+                content = data.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise WorkspaceError(
+                    "远端文件不是有效 UTF-8 文本。",
+                    error_type="workspace_file_encoding_invalid",
+                ) from exc
+            if content.startswith("\ufeff"):
+                content = content[1:]
+        except WorkspaceError as exc:
+            self._audit_transfer(
+                workspace,
+                "read",
+                path,
+                result="failed",
+                error_type=exc.error_type,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+            raise
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self._audit_transfer(
+            workspace,
+            "read",
+            path,
+            result="ok",
+            duration_ms=duration_ms,
+            size=len(data),
+        )
+        return WorkspaceFileContent(
+            workspace_id=workspace.id,
+            path=path,
+            size=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            content=content,
+            checked_at=utc_now(),
+        )
 
     def resolve_run_project(
         self,

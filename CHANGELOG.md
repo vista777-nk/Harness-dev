@@ -26,10 +26,45 @@ All notable changes to Harness are documented in this file.
   `docs/HANDOFF-2026-12-02.md`。该文档同步本身没有代码或测试变化；分发包随后
   按当前源码再次重建并冒烟，见 T-015C 条目与 `WORKBOARD.md` 3.17。
 
+### Changed
+
+- T-016B2 经用户批准（2026-12-04，回复“批准 T-016B2，继续推进吧”）：
+  WORKBOARD/STATUS/TDR 实施记录状态改为 `Done`，`AGENTS.md` §6 测试基线经
+  批准同步为 **205 / 62（13 文件，mypy 25）**；实现与文档改动仍待用户提交。
+
 ### Added
 
+- 新增 T-016C SSH 只读工作区（2026-12-04 实现；真实实验室目标待验证）：注册表
+  升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容读取 version 1；
+  非 SSH 类型禁止携带 SSH 字段，SSH 类型必须提供且 `known_hosts` 必须是已存在
+  的本机文件。后端使用系统 OpenSSH/SFTP：`BatchMode=yes`、仅公钥/agent、
+  `StrictHostKeyChecking=yes`、显式 `UserKnownHostsFile`、`UpdateHostKeys=no`、
+  单次尝试与超时；不传 `-i`、不回退密码、不自动重试。新增固定只读 SSH 探测
+  （OS/架构/发行版/Shell/Python/Git/根存在性，SFTP `cd` 成功才开放 `read`）与
+  `POST /api/workspaces/{id}/files/list|read`，每次必须显式授权；路径限制在
+  工作区根内并用远端 `readlink -f` 二次校验符号链接，目录最多 200 项，文件仅
+  UTF-8、最多 256 KiB，拒绝二进制/未知大小；审计 `workspace.transfer` 不含
+  正文或密钥。前端新增 SSH 登记、探测与逐次确认的文件浏览。验证：Python
+  **213 passed**、前端 **64 passed / 13 文件**、`ruff check .` 全绿、mypy strict
+  **25 source files**；本机真实 OpenSSH 对关闭端口 fail closed（`ssh_unreachable`）。
+  三份分发包按 T-016C 重建并复验：`dist/Harness.exe` **21,679,200 字节**
+  SHA-256 `b60385a3fd357faa931d1fe513fb55d7f4332a49af8996bff68e768e219dc234`；
+  `Harness-linux-x86_64`（与 `dist/Harness` 同步）**24,073,352 字节** SHA-256
+  `b1eb8875385ae20b90a51651e663e2cf22d4c8a369cae45b23fd5fa9a23a966a`；
+  `.deb` **23,740,156 字节** SHA-256
+  `10f3566504b041a102d7c911c67baff512d3170f19204c6431afe0d00225b81c`。
+  Windows 包与 Linux one-file/解包 `.deb` 均验证新静态资源、未认证 401、
+  bootstrap、SSH 探测 `ssh_unreachable`、未授权文件请求 400、授权后连接失败
+  502、`workspace.transfer` 审计无正文与 `--stop`。headless Edge UI 冒烟：
+  SSH 登记成功、失败探测显示 `ssh_unreachable`、读取目录前出现授权确认且失败
+  后无列表，1440×960 无横向溢出；截图 `build/ui-smoke-t016c/ssh-panel-1440.png`、
+  日志 `smoke.log`。证据 `build/win-verify-t016c-exe.json`、
+  `build/linux-verify-t016c*.log`、`build/linux-build-t016c.log`、
+  `build/linux-deb-info-t016c.txt`（仓库忽略）。
+  **未验证**：真实实验室主机的认证、主机密钥、SFTP 列表/读取与断线；SSH
+  命令执行、远端写入、进程树与桌面仍未实现。
 - 新增 T-016B2 工作区执行目标（`run_command` 路由与 WSL2 显式执行，2026-12-04
-  实现，待用户审阅）：动作新增 `workspace_id`/目标快照字段；绑定工作区的
+  实现并经用户批准）：动作新增 `workspace_id`/目标快照字段；绑定工作区的
   `run_command` 按 `windows_local` 或 `wsl2` target 执行，空 `workspace_id`
   保持项目根旧行为，且工作区路径绝不回退到项目根。WSL2 通过显式
   `wsl.exe -d <发行版> --cd <POSIX 目录> --exec <绝对可执行文件>` 运行，不经

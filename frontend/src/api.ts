@@ -48,6 +48,9 @@ import type {
   ToolInfo,
   Workspace,
   WorkspaceCreateInput,
+  WorkspaceDirectoryListing,
+  WorkspaceFileContent,
+  WorkspaceFileRequest,
   WorkspaceProbe,
 } from "./types";
 
@@ -209,6 +212,18 @@ export const api = {
     request<WorkspaceProbe>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/probe`,
       { method: "POST" },
+    ),
+
+  listWorkspaceFiles: (workspaceId: string, input: WorkspaceFileRequest) =>
+    request<WorkspaceDirectoryListing>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/files/list`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  readWorkspaceFile: (workspaceId: string, input: WorkspaceFileRequest) =>
+    request<WorkspaceFileContent>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/files/read`,
+      { method: "POST", body: JSON.stringify(input) },
     ),
 
   listActions: (runId: string) =>

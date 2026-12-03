@@ -123,6 +123,9 @@ from .models import (
     ToolInfo,
     Workspace,
     WorkspaceCreate,
+    WorkspaceDirectoryListing,
+    WorkspaceFileContent,
+    WorkspaceFileRequest,
     WorkspaceProbe,
 )
 from .policy import CloudEgressGate
@@ -993,6 +996,34 @@ def create_app(
     def probe_workspace(workspace_id: str) -> WorkspaceProbe:
         try:
             return workspace_service.probe(workspace_id)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
+
+    @app.post(
+        "/api/workspaces/{workspace_id}/files/list",
+        response_model=WorkspaceDirectoryListing,
+        dependencies=[Depends(require_session)],
+    )
+    def list_workspace_files(
+        workspace_id: str,
+        data: WorkspaceFileRequest,
+    ) -> WorkspaceDirectoryListing:
+        try:
+            return workspace_service.list_files(workspace_id, data)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
+
+    @app.post(
+        "/api/workspaces/{workspace_id}/files/read",
+        response_model=WorkspaceFileContent,
+        dependencies=[Depends(require_session)],
+    )
+    def read_workspace_file(
+        workspace_id: str,
+        data: WorkspaceFileRequest,
+    ) -> WorkspaceFileContent:
+        try:
+            return workspace_service.read_file(workspace_id, data)
         except WorkspaceError as exc:
             raise _workspace_http_error(exc) from exc
 

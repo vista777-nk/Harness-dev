@@ -6,6 +6,8 @@ import type {
   Project,
   Workspace,
   WorkspaceCapabilities,
+  WorkspaceDirectoryListing,
+  WorkspaceFileContent,
   WorkspaceKind,
   WorkspaceProbe,
 } from "../types";
@@ -15,7 +17,14 @@ interface Props {
   onChanged?: () => void;
 }
 
-type SupportedKind = Extract<WorkspaceKind, "windows_local" | "wsl2">;
+type SupportedKind = WorkspaceKind;
+
+const FILE_KIND_LABELS: Record<string, string> = {
+  directory: "目录",
+  file: "文件",
+  symlink: "符号链接",
+  other: "其他",
+};
 
 const KIND_LABELS: Record<WorkspaceKind, string> = {
   windows_local: "Windows 本机",
@@ -62,6 +71,18 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
   const [kind, setKind] = useState<SupportedKind>("windows_local");
   const [root, setRoot] = useState("");
   const [distro, setDistro] = useState("");
+  const [sshHost, setSshHost] = useState("");
+  const [sshPort, setSshPort] = useState("22");
+  const [sshUser, setSshUser] = useState("");
+  const [knownHosts, setKnownHosts] = useState("");
+  const [browseId, setBrowseId] = useState<string | null>(null);
+  const [browsePath, setBrowsePath] = useState(".");
+  const [listing, setListing] = useState<WorkspaceDirectoryListing | null>(
+    null,
+  );
+  const [fileContent, setFileContent] =
+    useState<WorkspaceFileContent | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -101,11 +122,25 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
         kind,
         root: root.trim(),
         distro: kind === "wsl2" ? distro.trim() : "",
+        ...(kind === "ssh_remote"
+          ? {
+              ssh: {
+                host: sshHost.trim(),
+                port: Number(sshPort),
+                user: sshUser.trim(),
+                known_hosts: knownHosts.trim(),
+              },
+            }
+          : {}),
       });
       setWorkspaces((current) => [...current, created]);
       setName("");
       setRoot("");
       setDistro("");
+      setSshHost("");
+      setSshPort("22");
+      setSshUser("");
+      setKnownHosts("");
       onChanged?.();
     } catch (caught) {
       setError(messageOf(caught));
@@ -127,6 +162,70 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
     }
   }
 
+  function sshLabel(workspace: Workspace): string {
+    const target = workspace.ssh;
+    return target
+      ? `${target.user}@${target.host}:${target.port}`
+      : "SSH 配置缺失";
+  }
+
+  function formatSize(size?: number | null): string {
+    if (size === null || size === undefined) return "";
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`;
+    return `${(size / 1024 / 1024).toFixed(1)} MiB`;
+  }
+
+  async function handleList(workspace: Workspace, path: string) {
+    const confirmed = window.confirm(
+      `授权读取 SSH 目录？\n目标：${sshLabel(workspace)}\n根：${workspace.root}\n路径：${path}\n本次只请求远端目录列表；每次操作都要单独确认。`,
+    );
+    if (!confirmed) return;
+    setFileBusy(true);
+    setError(null);
+    try {
+      const result = await api.listWorkspaceFiles(workspace.id, {
+        path,
+        authorize: true,
+      });
+      setListing(result);
+      setBrowsePath(path);
+      setFileContent(null);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  async function handleRead(workspace: Workspace, path: string) {
+    const confirmed = window.confirm(
+      `授权读取 SSH 文件？\n目标：${sshLabel(workspace)}\n根：${workspace.root}\n文件：${path}\n首版只读取不超过 256 KiB 的 UTF-8 文本；每次操作都要单独确认。`,
+    );
+    if (!confirmed) return;
+    setFileBusy(true);
+    setError(null);
+    try {
+      const result = await api.readWorkspaceFile(workspace.id, {
+        path,
+        authorize: true,
+      });
+      setFileContent(result);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  function handleOpenBrowser(workspace: Workspace) {
+    setBrowseId(workspace.id);
+    setBrowsePath(".");
+    setListing(null);
+    setFileContent(null);
+    setError(null);
+  }
+
   async function handleDelete(workspace: Workspace) {
     const confirmed = window.confirm(
       `删除工作区“${workspace.name}”？只移除登记，不删除目标目录或其中文件。`,
@@ -144,6 +243,12 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
         delete next[workspace.id];
         return next;
       });
+      if (browseId === workspace.id) {
+        setBrowseId(null);
+        setListing(null);
+        setFileContent(null);
+        setBrowsePath(".");
+      }
       onChanged?.();
     } catch (caught) {
       setError(messageOf(caught));
@@ -167,9 +272,9 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
       </div>
 
       <p className="hint">
-        工作区是执行位置登记，与项目一对多。绑定工作区的任务会按目标根运行
-        显式命令；Windows 本机与 WSL2 已开放运行，文件读写、进程与桌面操作
-        尚未开放，SSH 工作区留到后续阶段。
+        工作区是执行位置登记，与项目一对多。Windows 本机与 WSL2 可运行显式
+        命令；SSH 工作区首版只做探测与 SFTP 只读，每次目录列表或文件读取都要
+        单独授权并审计。SSH 写入、命令执行、进程与桌面操作尚未开放。
       </p>
 
       {error ? (
@@ -200,6 +305,9 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
                 <div className="project-tools">
                   项目：{projectName(workspace.project_id)}
                   {workspace.distro ? ` · 发行版：${workspace.distro}` : ""}
+                  {workspace.kind === "ssh_remote"
+                    ? ` · ${sshLabel(workspace)}`
+                    : ""}
                 </div>
                 <div className="workspace-actions">
                   <button
@@ -211,6 +319,17 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
                   >
                     {probing === workspace.id ? "探测中…" : "探测"}
                   </button>
+                  {workspace.kind === "ssh_remote" ? (
+                    <button
+                      type="button"
+                      className="ghost compact"
+                      aria-label={`浏览 ${workspace.name}`}
+                      onClick={() => handleOpenBrowser(workspace)}
+                      disabled={busy || probing !== null}
+                    >
+                      浏览文件
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="danger compact"
@@ -280,6 +399,119 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
                     </p>
                   </div>
                 ) : null}
+                {workspace.kind === "ssh_remote" &&
+                browseId === workspace.id ? (
+                  <div className="workspace-files">
+                    <div className="workspace-files-head">
+                      <strong>SFTP 只读</strong>
+                      <span className="muted mono">
+                        {sshLabel(workspace)}:{workspace.root}
+                      </span>
+                    </div>
+                    <div className="workspace-files-path">
+                      <label>
+                        远端路径
+                        <input
+                          value={browsePath}
+                          onChange={(event) =>
+                            setBrowsePath(event.target.value)
+                          }
+                          disabled={fileBusy}
+                          autoComplete="off"
+                          placeholder="相对于根，例如 . 或 data/raw"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="ghost compact"
+                        onClick={() =>
+                          void handleList(
+                            workspace,
+                            browsePath.trim() || ".",
+                          )
+                        }
+                        disabled={fileBusy}
+                      >
+                        {fileBusy ? "读取中…" : "读取目录"}
+                      </button>
+                    </div>
+                    {listing ? (
+                      <div className="workspace-listing">
+                        <div className="workspace-listing-head">
+                          <span className="mono">{listing.path}</span>
+                          <button
+                            type="button"
+                            className="ghost compact"
+                            onClick={() =>
+                              void handleList(
+                                workspace,
+                                listing.path === workspace.root
+                                  ? workspace.root
+                                  : listing.path.replace(/\/[^/]*$/, "") || "/",
+                              )
+                            }
+                            disabled={
+                              fileBusy || listing.path === workspace.root
+                            }
+                          >
+                            上一级
+                          </button>
+                        </div>
+                        {listing.entries.length === 0 ? (
+                          <p className="muted">目录为空。</p>
+                        ) : (
+                          <ul className="workspace-file-list">
+                            {listing.entries.map((entry) => (
+                              <li key={entry.path}>
+                                <button
+                                  type="button"
+                                  className="linkish"
+                                  disabled={fileBusy || entry.kind === "other"}
+                                  onClick={() =>
+                                    entry.kind === "directory"
+                                      ? void handleList(
+                                          workspace,
+                                          entry.path,
+                                        )
+                                      : void handleRead(
+                                          workspace,
+                                          entry.path,
+                                        )
+                                  }
+                                >
+                                  {entry.name}
+                                </button>
+                                <span className="muted">
+                                  {FILE_KIND_LABELS[entry.kind] ?? entry.kind}
+                                  {formatSize(entry.size)
+                                    ? ` · ${formatSize(entry.size)}`
+                                    : ""}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {listing.truncated ? (
+                          <p className="muted">
+                            仅显示前 200 项；请缩小路径后再读取。
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {fileContent ? (
+                      <div className="workspace-file-preview">
+                        <div className="workspace-listing-head">
+                          <span className="mono">{fileContent.path}</span>
+                          <span className="muted">
+                            {formatSize(fileContent.size)} · sha256{" "}
+                            {fileContent.sha256.slice(0, 12)}…
+                          </span>
+                        </div>
+                        <pre>{fileContent.content}</pre>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -328,6 +560,7 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
           >
             <option value="windows_local">Windows 本机</option>
             <option value="wsl2">WSL2</option>
+            <option value="ssh_remote">SSH 远端</option>
           </select>
         </label>
         <label>
@@ -340,9 +573,11 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
             disabled={busy}
             autoComplete="off"
             placeholder={
-              kind === "wsl2"
+              kind === "ssh_remote"
                 ? "例如：/home/researcher/project"
-                : "例如：F:\\linux\\Documents\\实验"
+                : kind === "wsl2"
+                  ? "例如：/home/researcher/project"
+                  : "例如：F:\\linux\\Documents\\实验"
             }
           />
         </label>
@@ -360,6 +595,62 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
             />
           </label>
         ) : null}
+        {kind === "ssh_remote" ? (
+          <>
+            <label>
+              SSH host（可填 ~/.ssh/config 别名）
+              <input
+                value={sshHost}
+                onChange={(event) => setSshHost(event.target.value)}
+                required
+                maxLength={255}
+                disabled={busy}
+                autoComplete="off"
+                placeholder="例如：lab"
+              />
+            </label>
+            <label>
+              SSH 端口
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={sshPort}
+                onChange={(event) => setSshPort(event.target.value)}
+                required
+                disabled={busy}
+              />
+            </label>
+            <label>
+              SSH 用户
+              <input
+                value={sshUser}
+                onChange={(event) => setSshUser(event.target.value)}
+                required
+                maxLength={64}
+                disabled={busy}
+                autoComplete="off"
+                placeholder="例如：researcher"
+              />
+            </label>
+            <label>
+              known_hosts（本机绝对路径）
+              <input
+                value={knownHosts}
+                onChange={(event) => setKnownHosts(event.target.value)}
+                required
+                maxLength={1000}
+                disabled={busy}
+                autoComplete="off"
+                placeholder="例如：C:\\Users\\you\\.ssh\\known_hosts"
+              />
+            </label>
+            <p className="hint">
+              Harness 不保存私钥或口令；只使用 ssh-agent 或默认密钥，严格校验
+              主机密钥，未知主机或密钥变化会直接失败。
+            </p>
+          </>
+        ) : null}
         <button
           type="submit"
           className="ghost"
@@ -368,7 +659,14 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
             !projectId ||
             !name.trim() ||
             !root.trim() ||
-            (kind === "wsl2" && !distro.trim())
+            (kind === "wsl2" && !distro.trim()) ||
+            (kind === "ssh_remote" &&
+              (!sshHost.trim() ||
+                !sshUser.trim() ||
+                !knownHosts.trim() ||
+                !Number.isInteger(Number(sshPort)) ||
+                Number(sshPort) < 1 ||
+                Number(sshPort) > 65535))
           }
         >
           {busy ? "登记中…" : "登记工作区"}

@@ -115,7 +115,7 @@ Ubuntu、WSL2 与 SSH 能力在真实验证前一律标“未验证”。
 # 接手前检查
 git status --short --branch
 
-# 测试（2026-12-04 T-016B1 实现后基线：200 passed；前端 59 passed / 12 文件）
+# 测试（2026-12-04 T-016B2 实现后基线：205 passed；前端 62 passed / 13 文件）
 .\.venv\Scripts\python.exe -m pytest
 
 # Lint 与类型检查（strict）

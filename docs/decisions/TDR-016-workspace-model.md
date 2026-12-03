@@ -168,19 +168,25 @@ helper。实现约束：
 2026-12-04 冻结以下最小契约；T-016B 首先实现 `windows_local` 与 `wsl2`，
 SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `false`。
 
-**注册表文件 `home/workspaces.json`（版本 1，严格 JSON）**
+**注册表文件 `home/workspaces.json`（版本 2，严格 JSON；T-016C 起）**
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "workspaces": [
     {
       "id": "32 位小写十六进制",
       "project_id": "32 位小写十六进制",
       "name": "显示名",
-      "kind": "windows_local | wsl2",
+      "kind": "windows_local | wsl2 | ssh_remote",
       "root": "目标原生绝对路径",
-      "distro": "WSL 发行版名；windows_local 为空字符串",
+      "distro": "WSL 发行版名；其他类型为空字符串",
+      "ssh": {
+        "host": "主机名或 ~/.ssh/config 别名",
+        "port": 22,
+        "user": "远端用户名",
+        "known_hosts": "本机绝对路径"
+      },
       "created_at": "ISO-8601 UTC",
       "updated_at": "ISO-8601 UTC"
     }
@@ -188,14 +194,17 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
 }
 ```
 
-- 单文件最多 50 个工作区；未知字段、未知版本、重复 id、同一项目内重复名
-  一律显式失败，不静默修正。
+- `ssh` 仅 `ssh_remote` 必填；其他类型为 `null`/缺省。私钥、passphrase 与令牌
+  永远不写入注册表；`known_hosts` 是本机公开路径，不是密钥。
+- T-016C 仍接受 **version 1** 条目（无 `ssh` 字段）并在下次写入时升级为
+  version 2；未知版本、未知字段、字段与 kind 不一致一律显式失败。
+- 单文件最多 50 个工作区；重复 id、同一项目内重复名一律显式失败，不静默修正。
 - `windows_local` 的 `root` 必须是已存在目录的规范绝对路径，不能是文件系统根；
-  `wsl2` 的 `root` 必须是规范化 POSIX 绝对路径（拒绝 `..` 越界），创建时
-  不要求目录已存在，由探测报告 `root_exists`。
-- `wsl2` 必须提供发行版名；发行版必须由用户显式选择，不自动安装或启动。
-- SSH 专用字段（host、port、user、known_hosts、密钥引用）不在 v1 schema 中；
-  T-016C 以向后兼容方式新增。
+  `wsl2` 与 `ssh_remote` 的 `root` 必须是规范化 POSIX 绝对路径（拒绝 `..`
+  越界），创建时不要求目录已存在，由探测报告 `root_exists`。
+- `wsl2` 必须提供发行版名；`ssh_remote` 必须提供 host/port/user/known_hosts，
+  且创建时 `known_hosts` 必须是已存在的本机文件。发行版与 SSH 目标均由用户
+  显式选择，不自动安装或启动。
 - 删除工作区只删除注册表条目；**绝不删除目标机文件、仓库或用户目录**。
 - 仓库内 `.harness/workspace.toml` 覆盖机制不在 T-016B1 实现；主配置只认
   Harness 本机目录，避免提前固化优先级。
@@ -221,6 +230,30 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
 | `workspace_cwd_invalid` | 400 | cwd 越界或 WSL 内不存在/不可进入 |
 | `executable_not_found` | 400 | WSL 内找不到可执行文件或不可执行 |
 | `workspace_target_unavailable` | 409/500 | `wsl.exe` 缺失、目标检查超时或注册表未接入 |
+| `workspace_ssh_required` | 400 | `ssh_remote` 缺少 SSH 配置 |
+| `workspace_ssh_invalid` | 400 | SSH 字段非法或 `known_hosts` 不是已存在文件 |
+| `ssh_unavailable` | 502 | 本机找不到系统 OpenSSH 客户端 |
+| `ssh_unreachable` | 502 | 连接被拒绝、超时或主机不可达；不自动重试 |
+| `ssh_auth_failed` | 502 | 公钥/agent 认证失败；不回退密码 |
+| `ssh_host_key_mismatch` | 502 | 未知主机或主机密钥变化；fail closed |
+| `ssh_probe_failed` | 200（探测结果） | 其他 SSH 探测失败 |
+| `sftp_unavailable` | 200（探测结果） | SSH 可达但 SFTP 子系统不可用 |
+| `ssh_transfer_failed` | 502 | SFTP 命令失败或输出不完整 |
+| `ssh_realpath_failed` | 502 | 远端无法解析符号链接（如缺少 `readlink -f`） |
+| `workspace_authorization_required` | 400 | 文件传输未携带本次显式授权 |
+| `workspace_read_not_supported` | 400 | 非 SSH 工作区请求远程文件读取 |
+| `workspace_path_invalid` | 400 | 路径语法非法或包含反斜杠/控制字符 |
+| `workspace_path_outside_root` | 400 | 词法或符号链接解析后越出工作区根 |
+| `workspace_path_not_found` | 404 | 远端路径不存在 |
+| `workspace_permission_denied` | 403 | 远端路径权限不足 |
+| `workspace_not_a_directory` | 400 | 目录列表目标不是目录 |
+| `workspace_not_a_file` | 400 | 文件读取目标不是普通文件 |
+| `workspace_file_too_large` | 400 | 超过 256 KiB 文本读取上限 |
+| `workspace_file_size_unknown` | 400 | 无法确认文件大小，拒绝读取 |
+| `workspace_file_binary` | 400 | 疑似二进制，首版只读 UTF-8 |
+| `workspace_file_encoding_invalid` | 400 | 不是有效 UTF-8 |
+| `workspace_filename_unsupported` | 400 | 文件名含控制字符，无法安全展示 |
+| `workspace_transfer_timeout` | 502 | SSH/SFTP 传输超时；不自动重试 |
 
 探测失败不是服务器错误：API 返回 200 的 `WorkspaceProbe`，由
 `reachable=false`、`error_type` 与 `error_detail` 说明；创建/删除/注册表错误
@@ -341,3 +374,35 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
     `docs/STATUS.md`。
   - **仍未实现**：文件读写、进程树终止、桌面能力、SSH 工作区（T-016C/D）；
     不得据此宣称三端工作区或远程执行可用。
+- 2026-12-04：用户批准 T-016B2（回复“批准 T-016B2，继续推进吧”）；状态
+  `Done`，改动待用户提交；`AGENTS.md` §6 基线经批准同步为 205 / 62
+  （13 文件，mypy 25 源文件）。
+- 2026-12-04：T-016C SSH 只读实现（真实实验室目标待用户提供连接信息后验证）：
+  - 注册表升级到 version 2，新增 `ssh` 字段并兼容读取 version 1；SSH 创建时
+    校验 host/port/user、远端 POSIX 根与本机已存在的 `known_hosts`。
+  - 系统 OpenSSH：`ssh -T`、`BatchMode=yes`、`PreferredAuthentications=publickey`、
+    `StrictHostKeyChecking=yes`、显式 `UserKnownHostsFile`、`UpdateHostKeys=no`、
+    `ClearAllForwardings=yes`、连接/命令超时与单次尝试；不传 `-i`，不回退密码，
+    不自动重试或重连。
+  - 探测复用固定只读脚本，SFTP `cd <root>` 通过才把 `read` 标为真；认证失败、
+    未知主机/密钥变化、连接失败与 SFTP 不可用均为显式错误。
+  - `POST /api/workspaces/{id}/files/list|read`：每次必须 `authorize=true`；
+    路径按词法限制在根内，并用远端 `readlink -f` 解析符号链接后再次校验；
+    `list` 最多返回 200 项；`read` 仅 UTF-8 文本、最多 256 KiB，拒绝二进制/
+    未知大小；审计 `workspace.transfer` 记录操作、路径、结果、耗时与字节数，
+    不含文件正文、密钥或完整环境变量。
+  - 前端工作区面板开放 SSH 登记（host/port/user/known_hosts）、探测与显式
+    确认的目录/文件读取；SSH `run/write/process/desktop` 仍为 `false`。
+  - 测试：Python 213 passed、前端 64 passed / 13 文件；ruff 与 mypy 通过；
+    本机真实 OpenSSH 对关闭端口的探测返回 `ssh_unreachable`（fail closed）。
+  - 分发包复验（2026-12-04）：`dist/Harness.exe` SHA-256 `b60385a3…`、
+    `Harness-linux-x86_64` SHA-256 `b1eb8875…`、`.deb` SHA-256 `10f35665…`；
+    Windows 包与 Linux one-file/解包 `.deb` 均验证新静态资源、未认证 401、
+    bootstrap、SSH 探测 `ssh_unreachable`、未授权 400、授权后 502、审计无正文
+    与 `--stop`；摘要 `build/win-verify-t016c-exe.json`，日志
+    `build/linux-verify-t016c-*.log`。headless Edge UI 冒烟验证 SSH 登记、
+    失败探测、读取前授权确认与错误显示，1440×960 无横向溢出
+    （`build/ui-smoke-t016c/`，仓库忽略）。
+  - **未验证**：真实实验室主机的连接、主机密钥、SFTP 列表/读取、认证失败与
+    断线；在取得当天证据前，不得宣称 SSH 远程文件能力可用。T-016D 命令执行、
+    远端取消/残留与远程写入均未实现。

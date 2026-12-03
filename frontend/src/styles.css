@@ -1335,6 +1335,85 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.workspace-files {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.workspace-files-head,
+.workspace-listing-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.workspace-files-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.workspace-files-path label {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.workspace-file-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 10.5px;
+}
+
+.workspace-file-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.linkish:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.workspace-file-preview {
+  margin-top: 8px;
+}
+
+.workspace-file-preview pre {
+  max-height: 260px;
+  margin: 6px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-hover);
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .workspace-caps {
   margin: 6px 0 0;
   color: var(--muted);

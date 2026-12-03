@@ -149,6 +149,35 @@ class Project(BaseModel):
 WorkspaceKind = Literal["windows_local", "wsl2", "ssh_remote"]
 
 
+class SshTarget(BaseModel):
+    """Explicit SSH endpoint; keys stay in ssh-agent, never in this model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: str = Field(
+        min_length=1,
+        max_length=255,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._:%-]*$",
+    )
+    port: int = Field(default=22, ge=1, le=65535)
+    user: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_][A-Za-z0-9._-]*$",
+    )
+    known_hosts: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("known_hosts")
+    @classmethod
+    def _clean_known_hosts(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("known_hosts must not be blank")
+        if "\x00" in value or any(ord(char) < 32 for char in value):
+            raise ValueError("known_hosts must not contain control characters")
+        return value
+
+
 class WorkspaceCreate(BaseModel):
     """Register one execution target inside an existing project."""
 
@@ -159,6 +188,7 @@ class WorkspaceCreate(BaseModel):
     kind: WorkspaceKind
     root: str = Field(min_length=1, max_length=1000)
     distro: str = Field(default="", max_length=100)
+    ssh: SshTarget | None = None
 
     @field_validator("name", "root", "distro")
     @classmethod
@@ -187,6 +217,7 @@ class Workspace(BaseModel):
     kind: WorkspaceKind
     root: str
     distro: str = ""
+    ssh: SshTarget | None = None
     created_at: str
     updated_at: str
 
@@ -221,6 +252,48 @@ class WorkspaceProbe(BaseModel):
     error_type: str = ""
     error_detail: str = ""
     capabilities: WorkspaceCapabilities = Field(default_factory=WorkspaceCapabilities)
+
+
+class WorkspaceFileRequest(BaseModel):
+    """One explicitly authorized remote list/read operation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(default=".", min_length=1, max_length=4000)
+    authorize: bool = False
+
+    @field_validator("path")
+    @classmethod
+    def _clean_path(cls, value: str) -> str:
+        if "\x00" in value or any(ord(char) < 32 for char in value):
+            raise ValueError("path must not contain control characters")
+        if not value.strip():
+            raise ValueError("path must not be blank")
+        return value
+
+
+class WorkspaceFileEntry(BaseModel):
+    name: str
+    path: str
+    kind: Literal["file", "directory", "symlink", "other"]
+    size: int | None = None
+
+
+class WorkspaceDirectoryListing(BaseModel):
+    workspace_id: str
+    path: str
+    entries: list[WorkspaceFileEntry]
+    truncated: bool = False
+    checked_at: str
+
+
+class WorkspaceFileContent(BaseModel):
+    workspace_id: str
+    path: str
+    size: int
+    sha256: str
+    content: str
+    checked_at: str
 
 
 class ToolInfo(BaseModel):
