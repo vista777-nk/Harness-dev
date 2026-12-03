@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import mimetypes
 import os
 import threading
@@ -13,10 +14,19 @@ import webbrowser
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -69,6 +79,12 @@ from .gitea_workspace import (
     GitWriteContext,
 )
 from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
+from .memory import (
+    MemoryIndex,
+    MemoryIndexError,
+    MemoryUnavailableError,
+    build_resume_summary,
+)
 from .models import (
     ActionApproval,
     ActionCancel,
@@ -87,6 +103,9 @@ from .models import (
     EgressDecisionView,
     Event,
     EventIn,
+    MemorySearchResult,
+    MemoryStatus,
+    MemoryTimeline,
     ModelChatRequest,
     ModelProbeRequest,
     ModelProbeResult,
@@ -96,6 +115,7 @@ from .models import (
     Project,
     ProjectCreate,
     ResumeRequest,
+    ResumeSummary,
     Run,
     RunCreate,
     RunStatusUpdate,
@@ -203,6 +223,7 @@ def create_app(
         action_runtime,
         model_gateway,
     )
+    memory = MemoryIndex(settings.memory_db_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -212,6 +233,12 @@ def create_app(
         app.state.recovered_run_ids = recover_interrupted_runs(store, event_log)
         app.state.recovered_action_ids = action_runtime.recover()
         app.state.recovered_agent_ids = agent_runtime.recover()
+        try:
+            await asyncio.to_thread(memory.sync, store, event_log)
+        except (MemoryIndexError, EventLogError) as exc:
+            # The index is derived; keep the workbench usable and surface the
+            # failure through /api/memory/status instead of hiding it.
+            logging.getLogger(__name__).warning("memory index sync failed: %s", exc)
         if settings.open_browser:
             url = f"{settings.base_url}/bootstrap?token={quote(settings.token)}"
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
@@ -236,6 +263,7 @@ def create_app(
     app.state.action_runtime = action_runtime
     app.state.agent_store = agent_store
     app.state.agent_runtime = agent_runtime
+    app.state.memory = memory
     app.state.recovered_run_ids = []
     app.state.recovered_action_ids = []
     app.state.recovered_agent_ids = []
@@ -524,6 +552,78 @@ def create_app(
         if meta is None or data_path is None:
             raise HTTPException(status_code=404, detail="artifact not found")
         return FileResponse(data_path, media_type=meta.media_type, filename=meta.name)
+
+    def _memory_http_error(exc: Exception) -> HTTPException:
+        if isinstance(exc, MemoryUnavailableError):
+            return HTTPException(status_code=503, detail=str(exc))
+        return HTTPException(status_code=500, detail=str(exc))
+
+    @app.get("/api/memory/status", dependencies=[Depends(require_session)])
+    def memory_status() -> MemoryStatus:
+        return memory.status()
+
+    @app.get("/api/memory/search", dependencies=[Depends(require_session)])
+    def memory_search(
+        q: str = Query(min_length=1, max_length=200),
+        project: str | None = Query(default=None, max_length=500),
+        run_id: str | None = Query(default=None, max_length=32),
+        kind: Literal["run", "event", "artifact"] | None = None,
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> MemorySearchResult:
+        try:
+            sync_status = memory.sync(store, event_log)
+            hits = memory.search(
+                q,
+                project=project,
+                run_id=run_id,
+                kind=kind,
+                limit=limit,
+            )
+        except (MemoryIndexError, EventLogError) as exc:
+            raise _memory_http_error(exc) from exc
+        return MemorySearchResult(
+            query=q.strip(),
+            total=len(hits),
+            hits=hits,
+            indexed_at=sync_status.last_sync_at,
+        )
+
+    @app.get("/api/memory/timeline", dependencies=[Depends(require_session)])
+    def memory_timeline(
+        project: str | None = Query(default=None, max_length=500),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> MemoryTimeline:
+        try:
+            memory.sync(store, event_log)
+            return memory.timeline(project=project, limit=limit)
+        except (MemoryIndexError, EventLogError) as exc:
+            raise _memory_http_error(exc) from exc
+
+    @app.post("/api/memory/rebuild", dependencies=[Depends(require_session)])
+    def memory_rebuild() -> MemoryStatus:
+        try:
+            return memory.rebuild(store, event_log)
+        except (MemoryIndexError, EventLogError) as exc:
+            raise _memory_http_error(exc) from exc
+
+    @app.get(
+        "/api/runs/{run_id}/resume-summary",
+        dependencies=[Depends(require_session)],
+    )
+    def get_resume_summary(run_id: str) -> ResumeSummary:
+        run = store.get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        try:
+            events = event_log.read(run_id)
+            checkpoints = [
+                checkpoint_from_event(event)
+                for event in events
+                if event.type == "run.checkpoint"
+            ]
+        except (EventLogError, RecoveryError) as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return build_resume_summary(run, events, checkpoints)
 
     @app.get("/api/credentials", dependencies=[Depends(require_session)])
     def list_credentials() -> list[Credential]:

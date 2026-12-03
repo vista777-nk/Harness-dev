@@ -584,3 +584,125 @@ class AgentLoopView(AgentLoop):
     """Loop state plus the most recent action, if it still exists."""
 
     last_action: ActionView | None = None
+
+
+MemoryDocKind = Literal["run", "event", "artifact"]
+
+
+class MemoryHit(BaseModel):
+    """One local search hit; built from metadata only, never artifact bytes."""
+
+    doc_id: str
+    kind: MemoryDocKind
+    run_id: str
+    project: str
+    title: str
+    snippet: str
+    status: str
+    model: str
+    created_at: str
+    updated_at: str
+    workspace_id: str = ""
+    rank: float | None = None
+
+
+class MemorySearchResult(BaseModel):
+    query: str
+    total: int
+    hits: list[MemoryHit]
+    indexed_at: str
+
+
+class MemoryStatus(BaseModel):
+    """Derived index state; the event log and run store stay authoritative."""
+
+    available: bool
+    detail: str
+    tokenizer: str
+    docs: int
+    runs_indexed: int
+    events_indexed: int
+    artifacts_indexed: int
+    last_sync_at: str
+    sync_error: str
+    runs_truncated: bool
+    workspace_id: str = ""
+
+
+class MemoryTimelineEntry(BaseModel):
+    run_id: str
+    title: str
+    project: str
+    status: str
+    model: str
+    event_count: int
+    created_at: str
+    updated_at: str
+    workspace_id: str = ""
+
+
+class MemoryTimeline(BaseModel):
+    project: str
+    entries: list[MemoryTimelineEntry]
+    indexed_at: str
+
+
+class ResumeSummaryCheckpoint(BaseModel):
+    id: str
+    seq: int
+    label: str
+    external_state: str
+    created_at: str
+
+
+class ResumeSummaryEvent(BaseModel):
+    seq: int
+    ts: str
+    type: str
+    summary: str
+
+
+class ResumeSummaryArtifact(BaseModel):
+    sha256: str
+    name: str
+    media_type: str
+    size: int
+    seq: int
+
+
+class ResumeSummaryAction(BaseModel):
+    action_id: str
+    tool: str
+    status: str
+    purpose: str
+    exit_code: int | None = None
+
+
+class ResumeSummaryModelCall(BaseModel):
+    provider: str
+    model: str
+    status: Literal["requested", "responded", "failed"]
+    ts: str
+
+
+class ResumeSummary(BaseModel):
+    """A deterministic handoff summary; no model is called to build it."""
+
+    run_id: str
+    title: str
+    project: str
+    model: str
+    status: RunStatus
+    created_at: str
+    updated_at: str
+    event_count: int
+    checkpoints: list[ResumeSummaryCheckpoint]
+    latest_events: list[ResumeSummaryEvent]
+    artifacts: list[ResumeSummaryArtifact]
+    actions: list[ResumeSummaryAction]
+    recent_model_calls: list[ResumeSummaryModelCall]
+    next_steps: list[str]
+    generated_at: str
+    source: Literal["deterministic_rules"] = "deterministic_rules"
+    model_calls_made: Literal[0] = 0
+    workspace_id: str = ""

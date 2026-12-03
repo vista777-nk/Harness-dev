@@ -69,6 +69,11 @@ class Settings:
         return self.data_dir / "harness.db"
 
     @property
+    def memory_db_path(self) -> Path:
+        """Derived FTS index; safe to delete and rebuild from run logs."""
+        return self.data_dir / "memory.db"
+
+    @property
     def audit_path(self) -> Path:
         return self.data_dir / "audit.jsonl"
 

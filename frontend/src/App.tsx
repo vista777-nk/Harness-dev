@@ -5,6 +5,7 @@ import { CreateRunForm } from "./components/CreateRunForm";
 import { CodeWorkspace } from "./components/CodeWorkspace";
 import { CredentialPanel } from "./components/CredentialPanel";
 import { GiteaPanel } from "./components/GiteaPanel";
+import { MemoryPanel } from "./components/MemoryPanel";
 import { ModelPanel } from "./components/ModelPanel";
 import { PolicyPanel } from "./components/PolicyPanel";
 import { ProjectPanel } from "./components/ProjectPanel";
@@ -60,6 +61,7 @@ const CONTROL_TABS = [
   { id: "policy", label: "策略" },
   { id: "model", label: "模型" },
   { id: "gitea", label: "Gitea" },
+  { id: "memory", label: "检索" },
 ] as const;
 
 type ControlTab = (typeof CONTROL_TABS)[number]["id"];
@@ -1035,6 +1037,9 @@ export default function App() {
                 onClone={cloneGiteaRepo}
                 onOpenWorkspace={setCodeWorkspaceId}
               />
+            ) : null}
+            {controlTab === "memory" ? (
+              <MemoryPanel onOpenRun={setSelectedId} />
             ) : null}
           </div>
         </aside>

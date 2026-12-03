@@ -2,7 +2,7 @@
 
 > 这是唯一的任务状态通道。能力事实见 [STATUS.md](STATUS.md)，协作规则见
 > [AGENTS.md](../AGENTS.md) 与 [COLLABORATION.md](COLLABORATION.md)。
-> 最近更新：2026-12-02（Qoder）。
+> 最近更新：2026-12-04（Qoder）。
 
 ## 1. 使用规则
 
@@ -31,6 +31,7 @@
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
 | T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A/B 与详情超时修复用户已验收；T-015C 分支/提交/推送/PR 已实现并通过真实回环 Gitea 的本机 UI 冒烟，真实远端 push/PR 待用户逐次授权验收；TDR-015 `Accepted`） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；写上下文、功能分支、逐文件提交、受保护分支拒绝、确认后 push 与 PR 创建、审计；`pytest` **176 passed**、`ruff`、`mypy`、前端 **51 passed** 与构建通过；三份分发包已重建并冒烟；真实 Gitea 克隆/读取/本机提交由用户与代理验收 | 见第 3.14–3.17 节 |
 | T-016 | P1 | Workspace v1：项目/工作区一对多与 Windows/WSL2/SSH 三端目标边界 | workspace | Qoder | Review（2026-12-02 用户批准立项并拍板 4 项边界；TDR-016 已起草，待评审） | 只评审设计，不实现；确认项目-工作区关系、配置/密钥边界、SSH OpenSSH+SFTP、远程逐次授权与审计 | `docs/decisions/TDR-016-workspace-model.md` |
+| T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Review（2026-12-04 实现与 API/UI 冒烟完成，待用户验收） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节 |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -923,6 +924,82 @@
   UI、授权与审计事件；§5 未决项待用户评审。不得据此宣称三端工作区可用。
 - 状态：`Review`；评审通过后 TDR 转 `Accepted`，实现排期见 5.1。
 
+### 3.19 T-017 工作记忆与检索 v1（2026-12-04，实现与本机 API/UI 冒烟完成，待用户验收）
+
+- 范围拍板：用户 2026-12-04 选择 v1 只索引元数据并预留扩展（`workspace_id`）；
+  不做文件内容、向量、云嵌入或模型摘要。无新增 TDR；边界记录在本节与 5.1。
+- 后端：新增 `src/harness/memory.py`（派生 FTS5 索引）与 `Memory*` /
+  `ResumeSummary*` 模型；`Settings.memory_db_path` 指向 `data/memory.db`。
+  - 索引：`memory_docs` 存 run/event/artifact 文档，`memory_fts` 使用
+    `tokenize='trigram'` 外部内容表与触发器；启动或计数不一致时自动
+    `rebuild`。`memory_cursor` 按 run 增量同步，`memory_meta` 记录同步状态。
+  - 隐私：只索引任务标题、白名单事件摘要（run.*、artifact.added、action.*、
+    agent.*、model.* 的固定字段）与产物名；提示词、备注、检查点说明、argv、
+    stdout/stderr、metadata、错误详情与产物正文不进入索引；未知事件只保留
+    类型名。
+  - API：`GET /api/memory/status`、`GET /api/memory/search`（≥3 字符 FTS5
+    短语 + `bm25`，1–2 字符 LIKE 回退；`project`/`run_id`/`kind`/`limit`
+    过滤）、`GET /api/memory/timeline`、`POST /api/memory/rebuild`、
+    `GET /api/runs/{run_id}/resume-summary`（固定规则，最近事件/检查点/产物/
+    动作/模型调用与下一步建议；`source=deterministic_rules`、
+    `model_calls_made=0`，不读密钥、不调用模型）。全部要求 Harness 会话；
+    FTS5 不可用时 status 返回 `available=false`，search/rebuild 返回 503。
+  - 启动时在 lifespan 尝试一次同步；失败只记 warning，不阻塞启动，错误通过
+    status 的 `sync_error` 展示。
+- 前端：`MemoryPanel`（右栏「检索」标签）：索引状态、关键词与项目检索、
+  结果类别徽章、点击结果打开对应任务、按项目时间线、打开任务与续跑摘要、
+  确认后重建；明确提示只索引元数据、不出机。时间线先加载（服务端同步）再读
+  status，避免首屏计数落后一次加载。
+- 测试（2026-12-04）：Python **189 passed**（T-017 新增 13 项：会话、状态与
+  不可用、检索与过滤、两字回退、自由文本不入索引、幂等同步/重建、时间线、
+  确定性续跑摘要与 404、空任务摘要）；前端 **55 passed / 11 文件**（新增记忆
+  面板 4 项）；`ruff check .` **All checks passed**；mypy strict **24 source
+  files**；`npm run build` **50 modules**（JS 317.93 kB / gzip 95.28；CSS
+  38.27 kB / gzip 7.25；`index-CisUYsi8.js` / `index-Br1_L76q.css`）。
+- 真实回环 API（临时 home `build/ui-smoke-t017/home`、端口 4285）：创建 2 个
+  任务（实验作业2 · 基线复跑 / 论文图表整理）、检查点、`action.requested`、
+  产物并流转中断；同步后 `docs=10`（任务 2 · 事件 7 · 产物 1），
+  `tokenizer=trigram`、`sync_error` 空；“实验作业”命中 3 条（产物/事件/
+  任务）、“校验”2 条、“论文”1 条；时间线按更新时间倒序；中断任务续跑摘要
+  含“状态为已中断”“没有可用检查点”“本摘要由固定规则生成，未调用模型”。
+  记录 `build/ui-smoke-t017/api-check.log`（仓库忽略）。
+- UI 冒烟（headless Edge CDP，应用内浏览器本次 viewport 0×0，沿用 T-014/
+  T-015C 方式）：检索标签显示“已索引 10 项（任务 2 · 事件 7 · 产物 1）”；
+  检索“实验作业”显示结果 3 条；点击产物命中打开对应任务详情；对中断任务
+  生成续跑摘要，三段规则建议与“未调用模型”均显示；`window.confirm` 后重建
+  索引成功、无 inline error；1440 视口 `scrollWidth=innerWidth=1406`，390 视口
+  均为 390，无横向溢出；控制台仅 favicon 404（应用未提供 favicon，属既有
+  行为）。截图 `build/ui-smoke-t017/shots/memory-panel-1440.png`、
+  `memory-panel-390.png`，日志 `build/ui-smoke-t017/smoke.log`（仓库忽略）。
+  后台经 `POST /api/shutdown` 优雅停止（health 000）；因本次为直接
+  `python -m harness` 启动，`runtime.json` 按既有语义保留。
+- 分发包（2026-12-04，按 T-017 源码重建）：Windows 用
+  `packaging/windows/build.ps1`，Linux 在 WSL 源目录
+  `/home/chisato/harness-build-src` 执行 `packaging/linux/build.sh`。
+  `dist/Harness.exe` **21,640,651 字节** SHA-256
+  `ef5868fc95ce62736fc20e1873dd078ecef13af326f5d578d04cb6311da9e582`；
+  `Harness-linux-x86_64` **23,855,240 字节** SHA-256
+  `9ae3528b14245b6be4ee4e3f52a112995ffc547789f39951f9f2489cf2e5662b`；
+  `.deb` **23,515,708 字节** SHA-256
+  `e1a023b1246ea4ff7f927e0f2c8b9550bbb20bea592d2f4cbeb85dce26aaa802`。
+  Windows 包（端口 4278、临时 home）复验 health/根页面/`index-CisUYsi8.js`/
+  `index-Br1_L76q.css` 200、JS 含 `工作记忆与检索`/`memoryQuery`/
+  `memory/timeline`/`resume-summary`、未认证 memory 401、bootstrap 后
+  `available=true`/trigram、创建任务后检索命中、续跑摘要
+  `deterministic_rules`，`--stop` 清理 runtime 与端口；日志
+  `build/win-package-check-t017.log`。Linux one-file 通过
+  `packaging/linux/verify.sh`（`health=200 root=200 js=200 css=200
+  runs=401 bootstrap=303 port=39501`，停止释放）与同一套 memory 检查
+  （端口 50877）；日志 `build/linux-verify-t017.log`、
+  `linux-package-check-t017.log`。`.deb` 解包后二进制 SHA-256 与 one-file
+  一致，并通过同一 memory 检查（端口 47111）；日志
+  `build/linux-deb-check-t017.log`。`dist/Harness` 已同步为同一 one-file
+  哈希。构建日志 `build/win-build-t017.log`、`linux-build-t017.log`。
+- 未验证：内容/向量检索、保留与经验晋升策略、跨 workspace 检索（`workspace_id`
+  当前恒为空）、Ubuntu 原生、用户视觉/交互验收；`AGENTS.md` §6 基线仍为
+  **176 / 51**，待用户批准后更新为 **189 / 55**。
+- 状态：`Review`；用户验收前不更新 `AGENTS.md` 基线、不宣称“分层记忆”已完成。
+
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
@@ -1009,6 +1086,11 @@ T-007”的旧顺序，理由如下：
 数据出机逐次授权并审计。详见
 [TDR-016](decisions/TDR-016-workspace-model.md)。
 
+2026-12-04 用户拍板 T-017 v1 只做元数据检索（本机 FTS5、无向量/云嵌入）并
+预留 `workspace_id`；同日实现完成并通过本机 API/UI 冒烟，状态 `Review`，
+见 3.19。用户验收后进入 T-016B 评审/实现；内容检索、向量化与保留策略留待
+T-017 v2 再决策。
+
 建议顺序：
 
 | 顺序 | 候选 | 价值 | 主要风险 / 依赖 |
@@ -1025,8 +1107,8 @@ T-007”的旧顺序，理由如下：
 
 待用户决定：
 
-1. T-017 只检索元数据，还是允许检索项目文件内容？是否接受本地 FTS5（无向量、
-   无云嵌入）作为 v1？
+1. T-017 v2 是否扩展项目文件内容检索与向量化、如何设定保留与经验晋升策略？
+   v1 已按“只检索元数据 + 本机 FTS5”拍板实现（2026-12-04），内容与云嵌入未做。
 2. T-018 是否允许模型写入文件；若允许，审批粒度是“每个文件”还是“每个 diff”？
 3. T-019 是否投入做进程树/资源边界，还是继续明确标注“非沙箱、当前用户权限”？
 4. TDR-016 §5 的未决项：配置 schema、SSH 私钥/agent 行为、WSL 文件读取实现、

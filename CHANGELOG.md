@@ -21,6 +21,44 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-017 工作记忆与检索 v1（仅元数据；实现与本机 API/UI 冒烟完成，待用户
+  验收）：用户 2026-12-04 拍板 v1 只索引元数据并预留 `workspace_id`。后端新增
+  可删除重建的派生 SQLite FTS5 索引 `data/memory.db`（`tokenize='trigram'`），
+  只索引任务标题、白名单事件摘要与产物名；提示词、备注、argv、stdout/stderr、
+  metadata 与产物正文不进入索引。事件日志与 run 索引仍是事实源，同步按
+  `memory_cursor` 增量执行；FTS5 不可用时状态显式报 `available=false`，搜索与
+  重建返回 503。新增 `GET /api/memory/status`、`GET /api/memory/search`
+  （≥3 字符用 FTS5 短语，1–2 字符用 LIKE 回退；支持项目、任务与类别过滤）、
+  `GET /api/memory/timeline`、`POST /api/memory/rebuild` 与
+  `GET /api/runs/{run_id}/resume-summary`（固定规则，`source=deterministic_rules`、
+  `model_calls_made=0`，不调用模型、不出机）。前端右栏新增「检索」标签：索引
+  状态、关键词/项目检索、项目时间线、打开任务、续跑摘要与确认后重建。验证：
+  Python **189 passed**（T-017 新增 13 项）、前端 **55 passed / 11 文件**
+  （记忆面板 4 项）；`ruff check .` 全绿；mypy strict **24 source files**；
+  `npm run build` **50 modules**（JS 317.93 kB / gzip 95.28；CSS 38.27 kB /
+  gzip 7.25；`index-CisUYsi8.js` / `index-Br1_L76q.css`）。真实回环验证：临时
+  home、端口 4285，2 个任务 / 7 个事件 / 1 个产物索引为 10 个文档；检索“实验
+  作业”命中 3 条、“校验”2 条、“论文”1 条；时间线按更新时间倒序；中断任务
+  续跑摘要按规则生成。UI 冒烟用 headless Edge CDP（应用内浏览器本次 viewport
+  0×0，沿用 T-014/T-015C 证据方式）：检索标签显示“已索引 10 项”，检索命中
+  3 条，点击结果打开对应任务，续跑摘要含“状态为已中断”与“未调用模型”，
+  确认后重建无错误；1440/390 视口无横向溢出；控制台仅 favicon 404。截图与
+  日志在 `build/ui-smoke-t017/`（仓库忽略），后台经 `/api/shutdown` 停止。
+  分发包按 T-017 源码重建：`dist/Harness.exe` **21,640,651 字节** SHA-256
+  `ef5868fc95ce62736fc20e1873dd078ecef13af326f5d578d04cb6311da9e582`；
+  `Harness-linux-x86_64` **23,855,240 字节** SHA-256
+  `9ae3528b14245b6be4ee4e3f52a112995ffc547789f39951f9f2489cf2e5662b`；
+  `.deb` **23,515,708 字节** SHA-256
+  `e1a023b1246ea4ff7f927e0f2c8b9550bbb20bea592d2f4cbeb85dce26aaa802`。
+  Windows 包实测 health/根页面/新静态资源 200，未认证 `/api/memory/status`
+  401，bootstrap 后 `available=true`/trigram，创建任务后检索命中与续跑摘要
+  `deterministic_rules`，`--stop` 清理 runtime 与端口；Linux one-file 通过
+  `verify.sh` 与同一套 memory 检查；`.deb` 解包二进制哈希与 one-file 一致并
+  通过同一检查；`dist/Harness` 同步更新为同一哈希。日志
+  `build/win-package-check-t017.log`、`linux-verify-t017.log`、
+  `linux-package-check-t017.log`、`linux-deb-check-t017.log`（仓库忽略）。
+  未验证：内容/向量检索、保留与经验晋升策略、Ubuntu 原生、用户验收；
+  `AGENTS.md` §6 基线仍为 176/51，待用户批准后更新为 189/55。
 - 新增 T-015C Gitea 分支、提交、推送与 PR（实现与本机 UI 冒烟完成，真实远端
   push/PR 待用户逐次授权验收）：代码工作区新增写操作上下文（默认/受保护分支、
   本地/远端分支、用户 Git 身份、ahead/behind）、从显式本地基线创建功能分支、

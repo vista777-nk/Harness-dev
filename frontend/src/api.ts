@@ -29,6 +29,10 @@ import type {
   GitWorkspaceStatus,
   GitWriteContext,
   Health,
+  MemoryDocKind,
+  MemorySearchResult,
+  MemoryStatus,
+  MemoryTimeline,
   ModelChatInput,
   ModelChatResult,
   ModelProbeInput,
@@ -37,6 +41,7 @@ import type {
   Project,
   ProjectCreateInput,
   ResumeInput,
+  ResumeSummary,
   Run,
   RunCreateInput,
   RunStatus,
@@ -248,6 +253,43 @@ export const api = {
     ),
 
   getPolicies: () => request<PolicySummary>("/api/policies"),
+
+  memoryStatus: () => request<MemoryStatus>("/api/memory/status"),
+
+  searchMemory: (params: {
+    q: string;
+    project?: string;
+    run_id?: string;
+    kind?: MemoryDocKind;
+    limit?: number;
+  }) => {
+    const search = new URLSearchParams({ q: params.q });
+    if (params.project) search.set("project", params.project);
+    if (params.run_id) search.set("run_id", params.run_id);
+    if (params.kind) search.set("kind", params.kind);
+    if (params.limit) search.set("limit", String(params.limit));
+    return request<MemorySearchResult>(
+      `/api/memory/search?${search.toString()}`,
+    );
+  },
+
+  memoryTimeline: (project?: string, limit?: number) => {
+    const search = new URLSearchParams();
+    if (project) search.set("project", project);
+    if (limit) search.set("limit", String(limit));
+    const suffix = search.toString();
+    return request<MemoryTimeline>(
+      `/api/memory/timeline${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+
+  rebuildMemory: () =>
+    request<MemoryStatus>("/api/memory/rebuild", { method: "POST" }),
+
+  resumeSummary: (runId: string) =>
+    request<ResumeSummary>(
+      `/api/runs/${encodeURIComponent(runId)}/resume-summary`,
+    ),
 
   checkEgress: async (input: EgressCheckInput): Promise<EgressDecision> => {
     try {

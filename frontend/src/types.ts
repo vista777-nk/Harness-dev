@@ -567,3 +567,118 @@ export interface GitWorkspaceOperation {
   output_truncated: boolean;
   workspace: GitWorkspaceStatus;
 }
+
+export type MemoryDocKind = "run" | "event" | "artifact";
+
+export interface MemoryHit {
+  doc_id: string;
+  kind: MemoryDocKind;
+  run_id: string;
+  project: string;
+  title: string;
+  snippet: string;
+  status: string;
+  model: string;
+  created_at: string;
+  updated_at: string;
+  workspace_id: string;
+  rank: number | null;
+}
+
+export interface MemorySearchResult {
+  query: string;
+  total: number;
+  hits: MemoryHit[];
+  indexed_at: string;
+}
+
+export interface MemoryStatus {
+  available: boolean;
+  detail: string;
+  tokenizer: string;
+  docs: number;
+  runs_indexed: number;
+  events_indexed: number;
+  artifacts_indexed: number;
+  last_sync_at: string;
+  sync_error: string;
+  runs_truncated: boolean;
+  workspace_id: string;
+}
+
+export interface MemoryTimelineEntry {
+  run_id: string;
+  title: string;
+  project: string;
+  status: string;
+  model: string;
+  event_count: number;
+  created_at: string;
+  updated_at: string;
+  workspace_id: string;
+}
+
+export interface MemoryTimeline {
+  project: string;
+  entries: MemoryTimelineEntry[];
+  indexed_at: string;
+}
+
+export interface ResumeSummaryCheckpoint {
+  id: string;
+  seq: number;
+  label: string;
+  external_state: string;
+  created_at: string;
+}
+
+export interface ResumeSummaryEvent {
+  seq: number;
+  ts: string;
+  type: string;
+  summary: string;
+}
+
+export interface ResumeSummaryArtifact {
+  sha256: string;
+  name: string;
+  media_type: string;
+  size: number;
+  seq: number;
+}
+
+export interface ResumeSummaryAction {
+  action_id: string;
+  tool: string;
+  status: string;
+  purpose: string;
+  exit_code: number | null;
+}
+
+export interface ResumeSummaryModelCall {
+  provider: string;
+  model: string;
+  status: "requested" | "responded" | "failed";
+  ts: string;
+}
+
+export interface ResumeSummary {
+  run_id: string;
+  title: string;
+  project: string;
+  model: string;
+  status: RunStatus;
+  created_at: string;
+  updated_at: string;
+  event_count: number;
+  checkpoints: ResumeSummaryCheckpoint[];
+  latest_events: ResumeSummaryEvent[];
+  artifacts: ResumeSummaryArtifact[];
+  actions: ResumeSummaryAction[];
+  recent_model_calls: ResumeSummaryModelCall[];
+  next_steps: string[];
+  generated_at: string;
+  source: "deterministic_rules";
+  model_calls_made: 0;
+  workspace_id: string;
+}
