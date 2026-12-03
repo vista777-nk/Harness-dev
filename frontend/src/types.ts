@@ -12,6 +12,7 @@ export interface Run {
   title: string;
   project: string | null;
   model: string | null;
+  workspace_id: string;
   metadata: Record<string, unknown>;
   status: RunStatus;
   created_at: string;
@@ -38,6 +39,7 @@ export interface RunCreateInput {
   title: string;
   project: string | null;
   model: string | null;
+  workspace_id?: string;
 }
 
 export type ExternalState =
@@ -103,6 +105,55 @@ export interface ProjectCreateInput {
   name: string;
   root: string;
   allowed_tools: ActionTool[];
+}
+
+export type WorkspaceKind = "windows_local" | "wsl2" | "ssh_remote";
+
+export interface Workspace {
+  id: string;
+  project_id: string;
+  name: string;
+  kind: WorkspaceKind;
+  root: string;
+  distro: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkspaceCreateInput {
+  project_id: string;
+  name: string;
+  kind: WorkspaceKind;
+  root: string;
+  distro: string;
+}
+
+export interface WorkspaceCapabilities {
+  probe: boolean;
+  run: boolean;
+  read: boolean;
+  write: boolean;
+  git: boolean;
+  process: boolean;
+  desktop: boolean;
+}
+
+export interface WorkspaceProbe {
+  workspace_id: string;
+  project_id: string;
+  kind: WorkspaceKind;
+  reachable: boolean;
+  root_exists: boolean;
+  checked_at: string;
+  os: string;
+  arch: string;
+  distro: string;
+  shell: string;
+  python: string;
+  git: string;
+  error_type: string;
+  error_detail: string;
+  capabilities: WorkspaceCapabilities;
 }
 
 export interface ToolInfo {

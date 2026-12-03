@@ -98,9 +98,13 @@ Ubuntu、WSL2 与 SSH 能力在真实验证前一律标“未验证”。
 2. 新增或更新对应测试；纯文档任务除外。
 3. `CHANGELOG.md` 的 `Unreleased` 有记录。
 4. 全量非 live 回归通过：`pytest`、`ruff check .`、`mypy`。
-5. 涉及能力或边界变化时，更新 `docs/STATUS.md`。
-6. 在 WORKBOARD 写入结果与证据路径（命令、输出摘要、产物目录）。
-7. 若用户授权提交，提交信息含 `Agent: qoder`（或实际 agent 标识）trailer。
+5. **代码、前端、打包配置或随包资源发生变化时，必须重建并复验三份分发包**
+   （Windows `dist\Harness.exe`、Linux one-file、`.deb`），至少覆盖 health、
+   根页面/静态资源、未认证 401、bootstrap 与 `--stop`，并在 STATUS/WORKBOARD
+   记录哈希与日志路径。纯文档改动可豁免；用户不需要逐次提醒。
+6. 涉及能力或边界变化时，更新 `docs/STATUS.md`。
+7. 在 WORKBOARD 写入结果与证据路径（命令、输出摘要、产物目录）。
+8. 若用户授权提交，提交信息含 `Agent: qoder`（或实际 agent 标识）trailer。
 
 真实模型、浏览器、硬件或外部软件的能力必须附当天证据；没有当天运行就写“未验证”。
 禁止通过跳过、删除或放宽测试来“通过”。
@@ -111,7 +115,7 @@ Ubuntu、WSL2 与 SSH 能力在真实验证前一律标“未验证”。
 # 接手前检查
 git status --short --branch
 
-# 测试（2026-12-04 用户验收 T-017 后基线：189 passed；前端 55 passed / 11 文件）
+# 测试（2026-12-04 T-016B1 实现后基线：200 passed；前端 59 passed / 12 文件）
 .\.venv\Scripts\python.exe -m pytest
 
 # Lint 与类型检查（strict）
@@ -123,7 +127,17 @@ git status --short --branch
 
 # 无浏览器启动（冒烟 / CI）
 .\.venv\Scripts\python.exe -m harness --no-browser
+
+# 分发包（代码/前端/打包配置/随包资源变更后必须执行）
+.\packaging\windows\build.ps1
+# Linux 在 WSL Ubuntu 26.04 或原生 Ubuntu 仓库根目录执行：
+bash packaging/linux/build.sh
+bash packaging/linux/verify.sh ./dist/Harness
 ```
+
+Linux 构建必须在 Linux 上执行，不支持从 Windows 交叉编译；`.deb` 解包后的
+二进制也要做 health/`--stop` 冒烟。三份产物的哈希与日志写入
+`STATUS.md` / `WORKBOARD.md` 后才算交付完成。
 
 Ubuntu 26.04 已由用户在本机双系统完成整体验收（2026-12-02 反馈“Ubuntu测试
 非常良好”）；代理侧证据仍来自 WSL Ubuntu 26.04.1 的构建、无头验收与 UI 停止

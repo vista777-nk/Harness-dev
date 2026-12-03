@@ -86,6 +86,10 @@ class Settings:
         return self.home / "projects.json"
 
     @property
+    def workspaces_path(self) -> Path:
+        return self.home / "workspaces.json"
+
+    @property
     def runtime_path(self) -> Path:
         return self.home / "runtime.json"
 

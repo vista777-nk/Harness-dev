@@ -620,6 +620,7 @@ class MemoryIndex:
             event_count=len(events),
             created_at=run.created_at,
             updated_at=updated_at,
+            workspace_id=run.workspace_id,
         )
 
     def _upsert_event_doc(
@@ -642,6 +643,7 @@ class MemoryIndex:
             event_count=0,
             created_at=event.ts,
             updated_at=event.ts,
+            workspace_id=run.workspace_id,
         )
         if event.type != "artifact.added":
             return
@@ -673,6 +675,7 @@ class MemoryIndex:
             event_count=0,
             created_at=event.ts,
             updated_at=event.ts,
+            workspace_id=run.workspace_id,
         )
 
     @staticmethod

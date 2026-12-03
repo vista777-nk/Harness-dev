@@ -30,7 +30,8 @@
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
 | T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A/B 与详情超时修复用户已验收；T-015C 分支/提交/推送/PR 已实现并通过真实回环 Gitea 的本机 UI 冒烟，真实远端 push/PR 待用户逐次授权验收；TDR-015 `Accepted`） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；写上下文、功能分支、逐文件提交、受保护分支拒绝、确认后 push 与 PR 创建、审计；`pytest` **176 passed**、`ruff`、`mypy`、前端 **51 passed** 与构建通过；三份分发包已重建并冒烟；真实 Gitea 克隆/读取/本机提交由用户与代理验收 | 见第 3.14–3.17 节 |
-| T-016 | P1 | Workspace v1：项目/工作区一对多与 Windows/WSL2/SSH 三端目标边界 | workspace | Qoder | Review（2026-12-02 用户批准立项并拍板 4 项边界；TDR-016 已起草，待评审） | 只评审设计，不实现；确认项目-工作区关系、配置/密钥边界、SSH OpenSSH+SFTP、远程逐次授权与审计 | `docs/decisions/TDR-016-workspace-model.md` |
+| T-016 | P1 | Workspace v1：项目/工作区一对多与 Windows/WSL2/SSH 三端目标边界 | workspace | Qoder | In Progress（2026-12-04 用户审阅后指示继续；T-016A 设计冻结，T-016B 分阶段实现） | 设计已冻结；实现按 T-016B1/B2/C/D 分阶段，未实现能力在矩阵中显式为 false | `docs/decisions/TDR-016-workspace-model.md` |
+| T-016B1 | P1 | Workspace v1 第一阶段：登记/探测/状态/UI 与 `run.workspace_id` | workspace | Qoder | Review（2026-12-04 实现、测试、真实探测、UI 冒烟与三份分包复验完成；待用户审阅/提交） | 注册表 schema、local/WSL2 探测、审计、API 与面板；`run_command` target 路由留到 T-016B2 | 见第 3.20 节 |
 | T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Done（2026-12-04 用户验收：反馈“没什么问题”；基线已更新为 189/55） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节；[TDR-017](decisions/TDR-017-memory-retrieval.md) |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
@@ -911,18 +912,20 @@
 - 状态：`In Progress`；TDR-015 `Accepted`，但真实远端写未验收前不宣称端到端
   完成。测试基线已按用户批准更新为 **176 / 51**。
 
-### 3.18 T-016 Workspace v1 设计（2026-12-02，TDR 已起草待评审）
+### 3.18 T-016 Workspace v1 设计（2026-12-02 起草；2026-12-04 T-016A 冻结）
 
 - 范围：只写设计，不实现工作区、远程执行或文件工具；不改运行代码。
 - 用户已拍板：项目与工作区一对多；工作区主配置放 Harness 本机目录、仓库文件
   可选且密钥永不入仓；SSH 首版使用系统 OpenSSH + SFTP；远程工作区按数据出机
   逐次授权并审计。
-- 设计记录：`docs/decisions/TDR-016-workspace-model.md`，状态 `Proposed`；
-  包含 Project/Workspace/Run 关系、三类 target、能力矩阵、环境快照、WSL2/
-  SSH 边界、远程授权、UI 与分阶段验收。
-- 未实现/未验证：Windows 本机以外的工作区、远程 SSH、WSL2 执行、文件工具、
-  UI、授权与审计事件；§5 未决项待用户评审。不得据此宣称三端工作区可用。
-- 状态：`Review`；评审通过后 TDR 转 `Accepted`，实现排期见 5.1。
+- 设计记录：`docs/decisions/TDR-016-workspace-model.md`，2026-12-04 用户审阅
+  后指示继续，状态转 `Accepted`；§2.10 冻结 v1 注册表 schema、错误码、能力
+  矩阵与审计字段。
+- T-016B 拆分为 B1（登记/探测/状态/UI 与 `run.workspace_id`）、B2（现有
+  `run_command` 接入 target 抽象、WSL2 只读/执行）；SSH 留到 T-016C/D。
+- 未实现/未验证：工作区 target 执行、远程 SSH、WSL2 文件读取、文件工具、
+  远程授权与真实目标验收。不得据此宣称三端工作区可用。
+- 状态：`In Progress`；T-016A 完成，T-016B1 见 3.20。
 
 ### 3.19 T-017 工作记忆与检索 v1（2026-12-04，实现、本机 API/UI 冒烟与用户验收完成）
 
@@ -1003,6 +1006,67 @@
   仍不得把元数据检索称为完整“分层记忆”（偏好/项目事实/经验晋升未实现）。
 - 状态：`Done`（2026-12-04 用户验收）。
 
+### 3.20 T-016B1 工作区登记与只读探测（2026-12-04 实现，待用户审阅）
+
+- 范围：登记、列表、详情、删除、只读探测、状态/能力矩阵、前端「工作区」
+  面板与 `run.workspace_id`；不做 `run_command` target 路由、WSL2 执行、
+  文件读写、进程、桌面或 SSH。
+- 后端：新增 `src/harness/workspaces.py`。
+  - 注册表 `home/workspaces.json` version 1，严格 JSON：未知字段拒绝、最多
+    50 个、未知 kind / 重复 id / 同项目重名 / 缺失项目拒绝；写入使用临时文件
+    + `os.replace` 原子替换。本机根路径 `resolve(strict=True)` 且不能是盘符
+    根；WSL2 根必须 POSIX 绝对路径、拒绝 `\`、`..` 和 `/`，且必须指定发行版。
+  - 探测：Windows 本机读取系统/架构/Python/Git 与根路径存在性；WSL2 通过
+    `wsl.exe -d <distro> --exec /bin/sh -c <固定脚本>` 读取 `uname`、`$SHELL`、
+    `/etc/os-release`、`python3`、`git` 与根路径。必须用 `--exec`：使用 `--`
+    时 WSL 会走默认 bash 并丢弃位置参数（真实探测时发现并修复）。
+  - 审计：`workspace.added/removed/probe`，只含 id/project/kind/name/root/
+    reachable/root_exists/error_type/duration/result，无密钥。
+  - API：`GET/POST /api/workspaces`、`GET/DELETE /api/workspaces/{id}`、
+    `POST /api/workspaces/{id}/probe`，全部要求 Harness 会话；稳定错误码见
+    TDR-016 §2.10。新建任务可带 `workspace_id`，项目由工作区继承，不一致
+    返回 409 `workspace_project_mismatch`。
+  - `runs.workspace_id` 持久化；旧库通过 `PRAGMA table_info` + `ALTER TABLE`
+    迁移并建索引；事件、产物与记忆索引文档携带同一标识。
+- 前端：右栏增至 8 标签并新增 `WorkspacePanel`：项目选择、名称、类型、
+  根路径、WSL 发行版、登记、列表、探测与确认删除；探测结果展示可达性、
+  系统/发行版/Shell/Python/Git/根路径与能力文案“运行、读取、写入、进程、
+  桌面未开放”。
+- 测试（2026-12-04）：Python **200 passed**（新增 `tests/test_workspaces.py`
+  11 项：401、CRUD/过滤/删除保留目录、审计、校验矩阵、WSL2 注册、损坏
+  注册表、WSL 不可用/成功/失败/超时/根缺失、run 项目继承与记忆
+  `workspace_id`、旧表迁移）；前端 **59 passed / 12 文件**（新增工作区面板
+  4 项）；`ruff check .` 全绿；mypy strict **25 source files**；`npm run
+  build` **51 modules**（JS 324.60 kB / CSS 39.08 kB；`index-B4X3fKfJ.js` /
+  `index-ChLpDGT1.css`）。
+- 真实探测（临时 home `build/wsl-evidence-20261204`）：WSL2
+  Ubuntu 26.04.1 LTS、x86_64、Python 3.14.4、Git 2.53.0、`/bin/bash`、根
+  `/home/chisato` 存在；Windows 本机 Windows AMD64、Python 3.13.18、Git
+  2.50.1.windows.1。run `50cd6129c4224135ac50b4918bc1a0fe` 绑定工作区
+  `e61af61ad863477699a76a8cc1bc18ce` 并继承项目“研究/实验作业2”；证据
+  `build/wsl-evidence-20261204/api-evidence.json`。
+- UI 冒烟（headless Edge CDP；应用内浏览器本次 viewport 0×0）：8 标签、
+  两个工作区、WSL 探测“可达”与完整环境字段、能力文案；1440×960
+  `scrollWidth=innerWidth=1440`，无横向溢出。日志
+  `build/ui-smoke-t016b1/smoke.log`、截图 `workspace-panel-1440.png`。
+- 分发包（按 T-016B1 源码重建）：Windows `dist/Harness.exe` SHA-256
+  `4b524c332654eb55e6997b2e8abf3772caecd7cfe8e74638fba219cc2b005f0d`；
+  Linux one-file（与 `dist/Harness` 同步）SHA-256
+  `8c19af9c200125003c20cac75cfa087eb4c02ae3f7825f33a3b9d662694e6b17`；
+  `.deb` SHA-256 `de5c560e5d89fb25f195c2525e47e5c4824f6172dee3db026474ccac64820417`。
+  Windows 包（端口 4279、home `package-verify-win-t016b1-1796334459`）
+  实测 health、根页面/静态资源、未认证 401、bootstrap、workspaces API、
+  本地与真实 WSL 探测、run 绑定与 `--stop` 端口释放；Linux one-file
+  （端口 4287）与 `.deb` 解包二进制（端口 4288）通过同一冒烟，`.deb`
+  解包哈希与 one-file 一致。日志 `build/win-verify-t016b1.{log,json}`、
+  `build/linux-build-t016b1.log`、`linux-package-check-t016b1.log`、
+  `linux-deb-info-t016b1.log`、`linux-deb-check-t016b1.log`。
+- 未验证/未实现：`run_command` target 路由与 WSL2 执行（T-016B2）、
+  工作区文件读写、进程/桌面、SSH（T-016C/D）、原生 Ubuntu 桌面与安装/卸载；
+  应用内浏览器本次未取得截图。工作区能力矩阵保持 `probe=true`，
+  `run/read/write/process/desktop=false`。
+- 状态：`Review`（2026-12-04 实现与证据完成；未提交、未推送，待用户审阅）。
+
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
@@ -1031,8 +1095,9 @@ Done 状态与基线更新已提交为 `982ced8`。
 2026-12-02 用户拍板 **Workspace v1** 四项边界：项目与工作区为一对多；工作区
 主配置放 Harness 本机目录、仓库文件可选且密钥永不入仓；SSH 首版使用系统
 OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
-（`docs/decisions/TDR-016-workspace-model.md`）已起草，状态 `Proposed`，等待
-用户评审后转 `Accepted`；工作区代码尚未实现。
+（`docs/decisions/TDR-016-workspace-model.md`）已于 2026-12-04 由用户审阅后
+转 `Accepted`；T-016B1 登记/只读探测已实现并待审阅（3.20），运行与 SSH
+仍未实现。
 
 2026-12-04 用户验收 T-017 元数据检索 v1（反馈“没什么问题”），状态 `Done`；
 `AGENTS.md` §6 基线更新为 **189 / 55（11 文件，mypy 24）**。完整分层记忆
@@ -1097,18 +1162,20 @@ T-007”的旧顺序，理由如下：
 2026-12-04 用户拍板 T-017 v1 只做元数据检索（本机 FTS5、无向量/云嵌入）并
 预留 `workspace_id`；同日实现完成、通过本机 API/UI 冒烟并由用户验收，状态
 `Done`，见 3.19；决策补记为
-[TDR-017](decisions/TDR-017-memory-retrieval.md)。下一步先做 T-016A 评审
-TDR-016，通过后再实现 T-016B；
-内容检索、向量化与保留策略留待 T-017 v2 再决策。
+[TDR-017](decisions/TDR-017-memory-retrieval.md)。T-016A 已冻结 TDR-016；
+T-016B1（登记/探测/状态/UI 与 `run.workspace_id`）已于 2026-12-04 实现并
+完成本地/真实 WSL2/UI/三份分包证据，状态 `Review`，见 3.20。下一步 B2：
+`run_command` target 路由与 WSL2 只读/执行；内容检索、向量化与保留策略
+留待 T-017 v2 再决策。
 
 建议顺序：
 
 | 顺序 | 候选 | 价值 | 主要风险 / 依赖 |
 |---|---|---|---|
 | P0 | 收口 T-015C 真实 push/PR；T-014 视觉复核；确认三份已重建分发包 | 关闭当前未验收循环 | 远端写必须用户逐次确认；一次性功能分支 |
-| P0.5 | T-016A 评审 TDR-016；冻结工作区 schema、错误码与审计字段 | 避免记忆/执行返工 | 只设计，不实现；用户评审 |
+| P0.5 | T-016A 评审 TDR-016；冻结工作区 schema、错误码与审计字段（**已完成，2026-12-04 用户审阅后转 `Accepted`**） | 避免记忆/执行返工 | 只设计，不实现；用户评审 |
 | P1 | T-017 工作记忆与检索 v1：SQLite FTS5 索引 run 标题/事件摘要/产物名、项目时间线、确定性“续跑摘要”；可选模型摘要必须走出机策略与显式操作（**已完成，2026-12-04 用户验收；仅元数据**） | 直接服务“找到昨天并继续” | 先只索引元数据；内容检索、向量化与保留策略需用户决定；记录预留 `workspace_id` |
-| P1.5 | T-016B Workspace v1：登记/探测/状态/UI，本地与 WSL2 先跑通；SSH 只读；现有 `run_command` 改走 target 抽象 | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
+| P1.5 | T-016B Workspace v1：B1 登记/探测/状态/UI 已实现待审阅（2026-12-04）；B2 把现有 `run_command` 改走 target 抽象并接 WSL2 只读/执行；SSH 只读后续 | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
 | P2 | T-018 文件工具 v0：先 `list`/`read`（根目录限制、大小上限、显式审批），再评估 `write`（默认新修订、不覆盖、diff 预览、逐次确认） | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
 | P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组终止进程树，资源与输出边界，明确标注“非沙箱” | 降低失控进程与残留风险 | Windows 实现与测试成本；网络隔离另立 TDR |
 | P4 | T-020 有限自治（可选）：只读步骤自动继续、按项目授权、预算与停止条件 | 减少重复点击 | 必须在 T-019 后；新 TDR 定义权限/审计/停止 |
@@ -1121,8 +1188,9 @@ TDR-016，通过后再实现 T-016B；
    v1 已按“只检索元数据 + 本机 FTS5”拍板实现（2026-12-04），内容与云嵌入未做。
 2. T-018 是否允许模型写入文件；若允许，审批粒度是“每个文件”还是“每个 diff”？
 3. T-019 是否投入做进程树/资源边界，还是继续明确标注“非沙箱、当前用户权限”？
-4. TDR-016 §5 的未决项：配置 schema、SSH 私钥/agent 行为、WSL 文件读取实现、
-   远程授权粒度、默认绑定规则、是否提供远端 helper。
+4. TDR-016 §5 的未决项（注册表 schema 已于 2026-12-04 冻结）：仓库内可选
+   配置的优先级、SSH 私钥/agent 行为、WSL 文件读取与执行实现、远程授权粒度、
+   工作区是否可绑定多个项目、是否提供远端 helper。
 5. 正式名称、许可证与发布时机；是否在 P1–P3 完成前保持 `0.0.1` 与未签名产物。
 
 交接快照：`docs/HANDOFF-2026-12-02.md` 已标注为历史快照（2026-12-04 后被

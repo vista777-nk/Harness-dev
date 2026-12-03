@@ -46,6 +46,9 @@ import type {
   RunCreateInput,
   RunStatus,
   ToolInfo,
+  Workspace,
+  WorkspaceCreateInput,
+  WorkspaceProbe,
 } from "./types";
 
 export class ApiError extends Error {
@@ -175,6 +178,33 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+
+  listWorkspaces: (projectId?: string) => {
+    const search = new URLSearchParams();
+    if (projectId) search.set("project_id", projectId);
+    const suffix = search.toString();
+    return request<Workspace[]>(
+      `/api/workspaces${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+
+  createWorkspace: (input: WorkspaceCreateInput) =>
+    request<Workspace>("/api/workspaces", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  deleteWorkspace: (workspaceId: string) =>
+    request<Workspace>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: "DELETE" },
+    ),
+
+  probeWorkspace: (workspaceId: string) =>
+    request<WorkspaceProbe>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/probe`,
+      { method: "POST" },
+    ),
 
   listActions: (runId: string) =>
     request<ActionView[]>(`/api/runs/${encodeURIComponent(runId)}/actions`),

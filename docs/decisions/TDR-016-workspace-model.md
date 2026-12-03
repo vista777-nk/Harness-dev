@@ -1,8 +1,8 @@
 # TDR-016 工作区模型与三端执行目标
 
-- 状态：Proposed（2026-12-02 用户批准立项并拍板 4 项边界；整体设计待评审后转
-  `Accepted`）
-- 日期：2026-12-02
+- 状态：Accepted（2026-12-02 用户批准立项并拍板 4 项边界；2026-12-04 用户
+  审阅相关文档并指示继续，T-016A 设计冻结；T-016B 分阶段实现）
+- 日期：2026-12-02（2026-12-04 冻结 v1 schema）
 - 决策人：用户（产品负责人）；实现：Qoder
 - 关联：任务 T-016；依赖 TDR-003（凭证存储）、TDR-004（数据出机策略）、
   TDR-010（本机动作运行时）、TDR-015（Gitea 本机工作区）
@@ -157,6 +157,89 @@ helper。实现约束：
 发行版或远端软件、远端桌面控制、完整沙箱/网络隔离、插件市场、云同步、
 自动重连后继续、自动重试、自动合并或自我批准。
 
+### 2.10 v1 冻结 schema、错误码与审计字段（T-016A）
+
+2026-12-04 冻结以下最小契约；T-016B 首先实现 `windows_local` 与 `wsl2`，
+SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `false`。
+
+**注册表文件 `home/workspaces.json`（版本 1，严格 JSON）**
+
+```json
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "id": "32 位小写十六进制",
+      "project_id": "32 位小写十六进制",
+      "name": "显示名",
+      "kind": "windows_local | wsl2",
+      "root": "目标原生绝对路径",
+      "distro": "WSL 发行版名；windows_local 为空字符串",
+      "created_at": "ISO-8601 UTC",
+      "updated_at": "ISO-8601 UTC"
+    }
+  ]
+}
+```
+
+- 单文件最多 50 个工作区；未知字段、未知版本、重复 id、同一项目内重复名
+  一律显式失败，不静默修正。
+- `windows_local` 的 `root` 必须是已存在目录的规范绝对路径，不能是文件系统根；
+  `wsl2` 的 `root` 必须是规范化 POSIX 绝对路径（拒绝 `..` 越界），创建时
+  不要求目录已存在，由探测报告 `root_exists`。
+- `wsl2` 必须提供发行版名；发行版必须由用户显式选择，不自动安装或启动。
+- SSH 专用字段（host、port、user、known_hosts、密钥引用）不在 v1 schema 中；
+  T-016C 以向后兼容方式新增。
+- 删除工作区只删除注册表条目；**绝不删除目标机文件、仓库或用户目录**。
+- 仓库内 `.harness/workspace.toml` 覆盖机制不在 T-016B1 实现；主配置只认
+  Harness 本机目录，避免提前固化优先级。
+
+**稳定错误码（API detail 与审计 `error_type`）**
+
+| 错误码 | HTTP | 含义 |
+|---|---|---|
+| `workspace_not_found` | 404 | 工作区 id 不存在 |
+| `workspace_project_not_found` | 404 | 绑定项目不存在 |
+| `workspace_name_exists` | 409 | 同一项目内工作区名重复 |
+| `workspace_project_mismatch` | 409 | 任务的 project 与工作区所属项目冲突 |
+| `workspace_limit_reached` | 409 | 工作区数量达到上限 50 |
+| `workspace_kind_not_supported` | 400 | v1 未支持的 kind（含 SSH） |
+| `workspace_root_invalid` | 400 | 根路径格式/规范不符合 kind |
+| `workspace_distro_required` | 400 | WSL2 缺少发行版或本地工作区误填 |
+| `workspace_registry_invalid` | 500 | 注册表损坏或版本/字段不受支持 |
+| `wsl_unavailable` | 200（探测结果） | 当前主机找不到 `wsl.exe` |
+| `wsl_probe_failed` | 200（探测结果） | WSL 命令失败或发行版不可用 |
+| `workspace_root_not_found` | 200（探测结果） | 目标根不存在或不可读 |
+| `workspace_probe_timeout` | 200（探测结果） | 探测超时；不自动重试 |
+
+探测失败不是服务器错误：API 返回 200 的 `WorkspaceProbe`，由
+`reachable=false`、`error_type` 与 `error_detail` 说明；创建/删除/注册表错误
+使用上表 HTTP 状态。
+
+**能力矩阵 v1（T-016B1）**
+
+| 能力 | windows_local | wsl2 |
+|---|---|---|
+| `probe` | true | true |
+| `run` | false（T-016B2 接入） | false（T-016B2 接入） |
+| `read` | false | false |
+| `write` | false | false |
+| `git` | 按探测 | 按探测 |
+| `process` | false | false |
+| `desktop` | false | false |
+
+`run=false` 表示“尚未通过工作区 target 执行”，不是假装已支持；现有项目级
+`run_command` 行为保持不变，直到 T-016B2 显式切换。
+
+**审计字段（`data/audit.jsonl`）**
+
+- `workspace.added`、`workspace.removed`：`workspace_id`、`project_id`、`kind`、
+  `root`、`name`、结果。
+- `workspace.probe`：`workspace_id`、`project_id`、`kind`、`reachable`、
+  `root_exists`、`error_type`、`duration_ms`、结果。
+- 不记录密钥、完整环境变量、SSH 私钥、passphrase、令牌或文件正文；错误详情
+  只保留受控短文本。
+
 ## 3. 分阶段实施
 
 1. **T-016A 设计冻结**：本 TDR 评审；确定配置 schema、错误码与审计字段。
@@ -187,15 +270,36 @@ helper。实现约束：
 
 ## 5. 未决事项
 
-- 工作区主配置的最终文件名与 schema；仓库内可选配置的优先级细节。
+- 工作区主配置文件名 `workspaces.json` 与 schema 已在 §2.10 冻结；仓库内可选
+  `.harness/workspace.toml` 的读取与优先级仍未实现。
 - SSH 私钥/passphrase 的具体保存方式与 ssh-agent 跨 Windows/WSL 的行为。
-- WSL 文件读取的实现细节（`wsl.exe` 桥接 vs 其他方式）与性能边界。
+- WSL 文件读取与命令执行的实现细节（`wsl.exe --exec` 桥接的输入注入、退出码、
+  编码与性能边界）；T-016B1 只实现固定探测脚本。
 - 远程命令/文件传输的授权粒度是否需要“单次会话授权 + 每次操作确认”的组合。
-- 工作区与项目的默认绑定规则、工作区是否可被多个项目复用，以及删除工作区时的
-  引用处理。
+- 工作区是否允许一个工作区绑定多个项目；v1 按一个工作区归属一个项目实现，
+  如放宽需新决策。删除工作区目前只删除注册表，任务中的 `workspace_id`
+  仍保留为历史引用。
 - 是否为远端提供可选的版本化 helper；首版明确不提供。
 
 ## 6. 实施记录
 
-尚未实现。2026-12-02 只完成本决策草案与用户四项边界确认；不得据此宣称
-Windows/WSL2/SSH 三端工作区已可用。
+- 2026-12-02：完成决策草案与用户四项边界确认。
+- 2026-12-04：T-016A 评审通过，§2.10 冻结注册表 schema、错误码、能力矩阵与
+  审计字段。
+- 2026-12-04：T-016B1 实现并通过本机验收证据：
+  - 后端 `workspaces.py`：严格读取/原子写入 `home/workspaces.json`（version 1，
+    未知字段拒绝，最多 50 个），本机与 WSL2 根路径校验，Windows 本机与 WSL2
+    只读探测（系统、架构、发行版、Shell、Python、Git、根路径存在性），稳定
+    错误码与耗时；审计 `workspace.added/removed/probe`，不含密钥。
+  - API：`GET/POST /api/workspaces`、`GET/DELETE /api/workspaces/{id}`、
+    `POST /api/workspaces/{id}/probe`；新建任务可携带 `workspace_id`，项目由
+    工作区继承，不一致时 409。
+  - `runs.workspace_id` 持久化（旧库自动迁移），事件、产物与记忆索引携带
+    同一标识；前端新增「工作区」面板（登记、列表、探测、删除）。
+  - 真实 WSL2 证据：Ubuntu 26.04.1 LTS、x86_64、Python 3.14.4、Git 2.53.0、
+    根路径 `/home/chisato` 存在；Windows 本机探测通过。证据
+    `build/wsl-evidence-20261204/api-evidence.json`。
+  - 能力矩阵保持 `probe=true`、`run/read/write/process/desktop=false`，
+    Git 能力按探测结果返回。**未实现**：`run_command` 的 target 路由与 WSL2
+    执行（T-016B2）、文件读写、进程与桌面能力、SSH 工作区（T-016C/D）；
+    不得据此宣称三端工作区或远程执行可用。

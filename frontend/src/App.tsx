@@ -12,6 +12,7 @@ import { ProjectPanel } from "./components/ProjectPanel";
 import { RunDetail } from "./components/RunDetail";
 import { RunList } from "./components/RunList";
 import { TopBar } from "./components/TopBar";
+import { WorkspacePanel } from "./components/WorkspacePanel";
 import { mergeEvent } from "./lib/events";
 import type {
   ActionCreateInput,
@@ -57,6 +58,7 @@ const RUN_STATUSES: RunStatus[] = [
 const CONTROL_TABS = [
   { id: "task", label: "新建" },
   { id: "project", label: "项目" },
+  { id: "workspace", label: "工作区" },
   { id: "credentials", label: "凭证" },
   { id: "policy", label: "策略" },
   { id: "model", label: "模型" },
@@ -991,6 +993,9 @@ export default function App() {
                 onCreate={createProject}
                 onRefresh={() => void loadProjects()}
               />
+            ) : null}
+            {controlTab === "workspace" ? (
+              <WorkspacePanel projects={projects} />
             ) : null}
             {controlTab === "credentials" ? (
               <CredentialPanel

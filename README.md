@@ -5,15 +5,16 @@
 目标：隔天换一个模型，仍能找到昨天用的工程、数据、参数、工具版本和验证结果，
 并从合适的位置继续。Windows 11 与 Ubuntu 26.04 均由用户完成整体验收；Ubuntu
 的逐项安装细节尚待补充。后台只监听回环地址。未来目标包括 Windows 桌面应用、
-Ubuntu 持续维护，以及 Windows 本机 / WSL2 / 远程 SSH 三类工作区；工作区方向
-见 TDR-016，目前只是设计，尚未实现。
+Ubuntu 持续维护，以及 Windows 本机 / WSL2 / 远程 SSH 三类工作区；TDR-016
+已评审，T-016B1 已实现工作区登记与 Windows/WSL2 只读探测；运行、文件读写、
+进程与 SSH 仍未实现。
 
 当前阶段：**M0.2 + M1 前置 + 本机动作 v0 + Agent 循环 v0 + Windows 单文件启动器 +
 Ubuntu 26.04 分发构建 + UI 设计刷新（T-014 实现完成，待用户视觉复核）+
 Gitea 只读集成（T-015A 用户已验收）+ 克隆与本机工作区（T-015B 用户已验收）+
 分支/提交/推送/PR（T-015C 实现完成，本机 UI 冒烟通过，真实远端写待逐次授权）+
 工作记忆与检索 v1（T-017 仅元数据，2026-12-04 用户验收）+
-Workspace v1 设计（TDR-016 已起草，待评审；尚未实现）**。
+Workspace v1 第一阶段（T-016B1 登记/只读探测，待用户审阅；运行/文件/SSH 未实现）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -29,9 +30,11 @@ Ubuntu 26.04 分发构建：WSL 26.04.1 产出 one-file `Harness` 与
 2026-12-02 在本机双系统 Ubuntu 测试后反馈“Ubuntu测试非常良好”，整体验收通过。
 T-017 已提供**仅元数据**的工作记忆与检索 v1（任务标题、白名单事件摘要与产物名，
 本机 FTS5、无向量/云嵌入，2026-12-04 用户验收）；完整分层记忆（偏好、项目事实、
-经验晋升）、内容检索与保留策略仍未实现。尚未实现自动继续、自动执行、文件读写
-工具、三端工作区/远程执行、沙箱/网络隔离、安装器、签名与自动更新；用户未逐项
-书面确认 Ubuntu 安装/Secret Service 细节。
+经验晋升）、内容检索与保留策略仍未实现。T-016B1 新增工作区登记与只读探测：
+Windows 本机与 WSL2 可登记、探测、删除，任务可记录 `workspace_id` 并继承项目；
+**工作区运行、文件读写、进程、桌面与 SSH 未实现**。仍未实现自动继续、自动执行、
+文件读写工具、三端工作区/远程执行、沙箱/网络隔离、安装器、签名与自动更新；
+用户未逐项书面确认 Ubuntu 安装/Secret Service 细节。
 
 T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型分析、修复复跑与
 续跑摘要记录，并由用户验收（记录提交 `378d120`）。该验收的外部命令由验收驱动
@@ -54,13 +57,20 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   与产物名；提示词、备注、argv、stdout/stderr、metadata 与产物正文不入索引。
   提供索引状态、关键词检索（1–2 字符 LIKE 回退）、项目时间线、重建与确定性
   续跑摘要（固定规则、0 模型调用、不出机）；按 `memory_cursor` 增量同步，
-  FTS5 不可用时显式 `available=false`/503。`workspace_id` 已预留但恒为空。
+  FTS5 不可用时显式 `available=false`/503。T-016B1 起索引文档携带
+  `workspace_id`（未绑定工作区时为空）。
+- 工作区 v1 第一阶段（T-016B1，待用户审阅）：`home/workspaces.json` 严格
+  注册表（version 1、最多 50 个、原子写入），支持 `windows_local` 与 `wsl2`；
+  根路径按目标原生表示校验，WSL2 必须指定发行版。只读探测读取系统、架构、
+  发行版、Shell、Python、Git 与根路径存在性，审计
+  `workspace.added/removed/probe`；新建任务可绑定 `workspace_id` 并继承项目。
+  **能力矩阵只开放探测**：运行、读取、写入、进程与桌面为 false，SSH 未实现。
 - 长任务检查点与显式恢复：后台启动把残留“运行中”任务标为“已中断”并写事件；
   检查点存为 `run.checkpoint`；恢复只接受最新检查点、人工核实的外部状态与非空
   依据；可从 `?run=<id>` 或粘贴任务 ID 接回。恢复不探活外部进程、不自动重放或
   重试，也不校验产物。
 - React 19 + TypeScript 5.9 + Vite 7 Web UI：宽屏三栏工作台（任务导航 / 任务
-  详情 / 运行控制），右栏七标签（含「检索」），系统/手动明暗主题，检查点与
+  详情 / 运行控制），右栏八标签（含「工作区」与「检索」），系统/手动明暗主题，检查点与
   执行区可折叠；
   任务登记、状态更新、事件时间线、人工备注与 SSE 实时追加；窄屏右栏转抽屉、
   更窄时单列；构建产物随包分发，运行时不依赖 Node。
@@ -105,22 +115,25 @@ T-005 验收 A 已用真实实验作业2 完成同一 run 的失败、换模型�
   控制台。产物在 `dist/`。用户 2026-12-02 反馈原生测试通过；安装/卸载与
   Secret Service 细节未逐项书面确认。
 
-## 工作区方向（未实现）
+## 工作区（T-016B1 登记与只读探测已实现）
 
-2026-12-02 用户拍板 Workspace v1 边界，设计见
+2026-12-02 用户拍板 Workspace v1 边界，2026-12-04 审阅并冻结设计，见
 [TDR-016](docs/decisions/TDR-016-workspace-model.md)：
 
 - 项目与研究结果、run、策略、记忆绑定；工作区代表执行位置；**项目与工作区
-  一对多**，每个 run 记录 `workspace_id` 和启动时的环境快照。
+  一对多**，每个 run 记录 `workspace_id`。T-016B1 已持久化该字段，但启动时
+  的环境快照尚未实现。
 - 目标覆盖 Windows 本机、WSL2 与远程 SSH；后台仍是本地回环控制面，远程只
   主动出站，不开放入站服务，也不部署远端后台。
-- 工作区主配置放 Harness 本机目录，仓库内 `.harness/workspace.toml` 可选；
-  密钥永不入仓，只存 OS 凭证库或 ssh-agent。
-- SSH 首版用系统 OpenSSH + SFTP，严格主机密钥校验；远程工作区按数据出机
-  逐次授权并审计，不复用云模型策略。
-- 实施顺序：T-017 元数据记忆检索已完成并验收（预留工作区维度）；T-016
-  Workspace v1 评审后实现本机/WSL2/SSH 边界，再扩展只读文件、执行与写入；
-  工作区、远程执行与文件工具目前均未实现。
+- 工作区主配置为 Harness 本机目录下的 `workspaces.json`；仓库内
+  `.harness/workspace.toml` 可选读取尚未实现。密钥永不入仓，只存 OS 凭证库
+  或 ssh-agent。
+- SSH 首版计划用系统 OpenSSH + SFTP，严格主机密钥校验；远程工作区按数据
+  出机逐次授权并审计，不复用云模型策略。
+- 已实现：登记、列表、详情、删除、Windows/WSL2 只读探测、状态/能力矩阵、
+  审计、`run.workspace_id` 与前端「工作区」面板。
+- 未实现：`run_command` target 路由与 WSL2 执行（T-016B2）、工作区文件读写、
+  进程、桌面与 SSH（T-016C/D）。不得据此宣称三端工作区或远程执行可用。
 
 ## 快速开始
 
@@ -182,17 +195,17 @@ python -m venv .venv
 工作台顶栏的“停止后台”按钮会二次确认，停止后显示“Harness 已停止”页；`--stop`
 可在无浏览器或页面失联时使用。两者都经会话令牌请求后台优雅退出，清理
 `runtime.json` 并释放端口。构建产物与测试 home 均被 Git 忽略。
-2026-12-04 已按 T-017 源码重建 `dist\Harness.exe`
-（21,640,651 字节，SHA-256
-`ef5868fc95ce62736fc20e1873dd078ecef13af326f5d578d04cb6311da9e582`）。
-包内引用 `index-CisUYsi8.js` / `index-Br1_L76q.css`，包含「检索」标签、
-`memoryQuery`、`memory/timeline` 与 `resume-summary`，以及原有 Gitea 面板、
-全宽代码工作区与写操作表单；`/api/health` 返回 200/`status=ok`，未认证
-`/api/memory/status` 与 `/api/gitea/status` 均返回 401，bootstrap 后
-`available=true`/trigram，未保存 Gitea 令牌时为 `configured=false`；创建任务后
-检索命中、续跑摘要为 `deterministic_rules`。`--stop` 在本次包上复验通过，
-运行文件和端口均已清理；冒烟 home 与日志为
-`build/package-verify-win-t017-1796331560`、`build/win-package-check-t017.log`
+2026-12-04 已按 T-016B1 源码重建 `dist\Harness.exe`
+（21,655,206 字节，SHA-256
+`4b524c332654eb55e6997b2e8abf3772caecd7cfe8e74638fba219cc2b005f0d`）。
+包内引用 `index-B4X3fKfJ.js` / `index-ChLpDGT1.css`，包含「工作区」与
+「检索」标签，以及原有 Gitea 面板、全宽代码工作区与写操作表单；
+`/api/health` 返回 200/`status=ok`，未认证 `/api/workspaces`、
+`/api/memory/status` 与 `/api/gitea/status` 均返回 401；bootstrap 后
+workspaces API 可登记并探测 Windows 本机与真实 WSL2，创建任务可绑定
+`workspace_id` 并继承项目。`--stop` 在本次包上复验通过，运行文件和端口
+均已清理；冒烟 home 与日志为
+`build/package-verify-win-t016b1-1796334459`、`build/win-verify-t016b1.log`
 （仓库忽略）。
 
 ### Ubuntu 26.04 分发包（T-013，用户整体验收通过）
@@ -227,22 +240,22 @@ harness --stop
 拒绝保存，不回退明文。提示使用 `zenity --info`，无 zenity 时回退控制台。
 
 WSL 26.04.1 已构建并验证 one-file 与 `.deb` 解包后的二进制；当前 `dist/` 中有
-`Harness-linux-x86_64`（23,855,240 字节，SHA-256
-`9ae3528b14245b6be4ee4e3f52a112995ffc547789f39951f9f2489cf2e5662b`）与
-`harness-workbench_0.0.1_amd64.deb`（23,515,708 字节，SHA-256
-`e1a023b1246ea4ff7f927e0f2c8b9550bbb20bea592d2f4cbeb85dce26aaa802`），
-均为 2026-12-04 按 T-017 源码重建，包含检索面板以及原有 Gitea 面板、全宽
-代码工作区与写操作表单，构建产物被 Git 忽略。`.deb` 内 `/opt/harness/Harness`
-与 one-file 哈希一致，one-file 已通过 health/静态资源/bootstrap/停止冒烟及
-memory API 检查：根页面引用 `index-CisUYsi8.js` / `index-Br1_L76q.css`，JS 含
-`memoryQuery` 与 `resume-summary`，未认证 `/api/memory/status` 返回 401，
-bootstrap 后 `available=true`/trigram，创建任务后检索命中、续跑摘要为
-`deterministic_rules`；`dist/Harness` 与 one-file 哈希一致。证据日志为
-`build/linux-build-t017.log`、`build/linux-verify-t017.log`、
-`build/linux-package-check-t017.log`、`build/linux-deb-check-t017.log`
-（仓库忽略）。用户已于 2026-12-02 在本机双系统 Ubuntu 26.04 整体验收
-通过，但未逐项书面提供桌面菜单、系统浏览器、zenity、Secret Service、
-`apt install`/卸载与真实模型调用的结果；这些细节仍标“未单独复验”。
+`Harness-linux-x86_64`（23,871,192 字节，SHA-256
+`8c19af9c200125003c20cac75cfa087eb4c02ae3f7825f33a3b9d662694e6b17`）与
+`harness-workbench_0.0.1_amd64.deb`（23,531,524 字节，SHA-256
+`de5c560e5d89fb25f195c2525e47e5c4824f6172dee3db026474ccac64820417`），
+均为 2026-12-04 按 T-016B1 源码重建，包含「工作区」与「检索」面板以及原有
+Gitea 面板、全宽代码工作区与写操作表单，构建产物被 Git 忽略。`.deb` 内
+`/opt/harness/Harness` 与 one-file 哈希一致，one-file 与解包二进制均通过
+health/静态资源/bootstrap/停止冒烟及 workspaces API 检查：根页面引用
+`index-B4X3fKfJ.js` / `index-ChLpDGT1.css`，未认证 `/api/workspaces` 返回
+401，bootstrap 后可登记并探测 Windows/WSL2 工作区；`dist/Harness` 与
+one-file 哈希一致。证据日志为 `build/linux-build-t016b1.log`、
+`build/linux-package-check-t016b1.log`、`build/linux-deb-info-t016b1.log`、
+`build/linux-deb-check-t016b1.log`（仓库忽略）。用户已于 2026-12-02 在本机
+双系统 Ubuntu 26.04 整体验收通过，但未逐项书面提供桌面菜单、系统浏览器、
+zenity、Secret Service、`apt install`/卸载与真实模型调用的结果；这些细节
+仍标“未单独复验”。
 
 ## 模型凭证
 
@@ -352,21 +365,22 @@ npm run test
 npm run build
 ```
 
-2026-12-04 当前回归（T-017 用户验收后基线）：Python **189 passed**；前端
-**55 passed / 11 文件**；Ruff 全绿；mypy strict 无问题（24 个源文件）；构建
-50 modules（JS 317.93 kB / gzip 95.28；CSS 38.27 kB / gzip 7.25）。
+2026-12-04 当前回归（T-016B1 实现后基线）：Python **200 passed**；前端
+**59 passed / 12 文件**；Ruff 全绿；mypy strict 无问题（25 个源文件）；构建
+51 modules（JS 324.60 kB / CSS 39.08 kB）。
 真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、
 真实 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
-单文件启动器、T-013 Ubuntu 构建/冒烟、T-014 回环布局与 T-017 检索证据见
-[docs/STATUS.md](docs/STATUS.md) 与 [docs/WORKBOARD.md](docs/WORKBOARD.md)
-3.12–3.19。T-017 已由用户验收（2026-12-04）；T-014 视觉与交互、T-015C 代码
-工作区尚待用户复核。`AGENTS.md` 基线已按用户 2026-12-04 验收更新为
-**189 / 55（11 文件，mypy 24）**。T-015C 真实远端 push/PR 尚未执行，需用户
-逐次授权并在一次性功能分支上验收。TDR-016 仍为 `Proposed`，评审通过前不得
-宣称三端工作区或远程执行可用。
-Windows/Linux 三份分发包已于 2026-12-04 按 T-017 源码重建，包含检索面板与
-原有 Gitea/代码工作区能力并通过包内冒烟；Windows 包显式复验 `/api/health`；
-仍未在原生 Ubuntu 桌面逐项复验。
+单文件启动器、T-013 Ubuntu 构建/冒烟、T-014 回环布局、T-017 检索与 T-016B1
+工作区探测证据见 [docs/STATUS.md](docs/STATUS.md) 与
+[docs/WORKBOARD.md](docs/WORKBOARD.md) 3.12–3.20。T-017 已由用户验收
+（2026-12-04）；T-014 视觉与交互、T-015C 代码工作区、T-016B1 工作区面板尚待
+用户复核。`AGENTS.md` 基线为 **200 / 59（12 文件，mypy 25）**。T-015C 真实
+远端 push/PR 尚未执行，需用户逐次授权并在一次性功能分支上验收。TDR-016 已
+`Accepted`，但只有登记与只读探测实现；`run_command` target 路由、文件读写、
+进程、桌面与 SSH 未实现，不得宣称三端工作区或远程执行可用。
+Windows/Linux 三份分发包已于 2026-12-04 按 T-016B1 源码重建，包含工作区面板、
+检索面板与原有 Gitea/代码工作区能力并通过包内冒烟；Windows 包显式复验
+`/api/health` 与真实 WSL2 探测；仍未在原生 Ubuntu 桌面逐项复验。
 
 ## 架构
 

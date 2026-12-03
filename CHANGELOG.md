@@ -28,6 +28,34 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-016B1 工作区 v1 第一阶段（登记与只读探测，2026-12-04）：后端
+  `src/harness/workspaces.py` 提供严格 `home/workspaces.json`（version 1、
+  未知字段拒绝、最多 50 个、原子写入）、`windows_local` / `wsl2` 根路径校验、
+  Windows 本机与 WSL2 只读探测（系统、架构、发行版、Shell、Python、Git、
+  根路径存在性）与稳定错误码；审计 `workspace.added/removed/probe`，不含
+  密钥。新增 `GET/POST /api/workspaces`、`GET/DELETE /api/workspaces/{id}`、
+  `POST /api/workspaces/{id}/probe`；新建任务可携带 `workspace_id`，项目由
+  工作区继承（不一致 409），`runs.workspace_id` 持久化并进入事件、产物与
+  记忆索引（旧库自动迁移）。前端右栏增至 8 标签并新增「工作区」面板。
+  WSL2 探测必须使用 `wsl.exe --exec`，否则默认 bash 会丢弃位置参数；该问题
+  由真实 WSL Ubuntu 26.04.1 探测发现并修复。验证：Python **200 passed**、
+  前端 **59 passed / 12 文件**、`ruff check .` 全绿、mypy strict **25 source
+  files**、`npm run build` **51 modules**；真实 WSL2 返回 Ubuntu 26.04.1 LTS、
+  x86_64、Python 3.14.4、Git 2.53.0、根 `/home/chisato` 存在，Windows 本机
+  探测通过；headless Edge UI 冒烟显示 8 标签、探测“可达”与能力矩阵，
+  1440×960 无横向溢出。三份分发包按 T-016B1 重建：`dist/Harness.exe`
+  SHA-256 `4b524c332654eb55e6997b2e8abf3772caecd7cfe8e74638fba219cc2b005f0d`；
+  `Harness-linux-x86_64`（与 `dist/Harness` 同步）SHA-256
+  `8c19af9c200125003c20cac75cfa087eb4c02ae3f7825f33a3b9d662694e6b17`；
+  `.deb` SHA-256
+  `de5c560e5d89fb25f195c2525e47e5c4824f6172dee3db026474ccac64820417`。
+  Windows 包覆盖 health、根页面/静态资源、未认证 401、bootstrap、
+  workspaces API、本地与真实 WSL 探测、run 绑定与 `--stop`；Linux one-file
+  与 `.deb` 解包二进制通过同一冒烟，解包哈希与 one-file 一致。证据在
+  `build/wsl-evidence-20261204/`、`build/ui-smoke-t016b1/`、
+  `build/win-verify-t016b1.{log,json}`、`build/linux-*-t016b1.log`（仓库忽略）。
+  **未实现**：`run_command` target 路由与 WSL2 执行（T-016B2）、工作区文件
+  读写、进程/桌面与 SSH（T-016C/D）；不得宣称三端工作区可用。
 - 新增 T-017 工作记忆与检索 v1（仅元数据；2026-12-04 实现、本机冒烟与用户验收
   完成）：用户 2026-12-04 拍板 v1 只索引元数据并预留 `workspace_id`。后端新增
   可删除重建的派生 SQLite FTS5 索引 `data/memory.db`（`tokenize='trigram'`），

@@ -10,6 +10,7 @@ const RUN: Run = {
   title: "长任务",
   project: "demo",
   model: null,
+  workspace_id: "",
   metadata: {},
   status: "interrupted",
   created_at: "2026-11-29T00:00:00.000+00:00",

@@ -422,7 +422,7 @@ h3 {
 .control-tabs {
   display: grid;
   flex: 0 0 auto;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 2px;
   margin-bottom: 12px;
   padding: 3px;
@@ -1279,6 +1279,68 @@ h3 {
 
 .project-tools {
   margin-top: 1px;
+}
+
+.workspace-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.workspace-kind {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.workspace-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.workspace-probe {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.workspace-probe-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.workspace-probe-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 7px 0 0;
+  font-size: 10.5px;
+}
+
+.workspace-probe-grid dt {
+  color: var(--faint);
+}
+
+.workspace-probe-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-caps {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .project-form {

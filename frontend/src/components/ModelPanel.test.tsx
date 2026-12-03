@@ -15,6 +15,7 @@ const RUN: Run = {
   title: "T-003 模型调用",
   project: "University studies/机器学习/实验作业2",
   model: "deepseek-chat",
+  workspace_id: "",
   metadata: {},
   status: "created",
   created_at: "2026-11-29T00:00:00.000+00:00",

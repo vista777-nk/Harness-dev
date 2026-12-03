@@ -18,6 +18,7 @@ const RUN: Run = {
   title: "实验作业2 · 基线复跑",
   project: "University studies/机器学习/实验作业2",
   model: "deepseek-chat",
+  workspace_id: "",
   metadata: { ui: "react" },
   status: "created",
   created_at: "2026-11-29T00:00:00.000+00:00",

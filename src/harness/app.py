@@ -41,6 +41,7 @@ from .actions import (
 )
 from .agent import AgentError, AgentRuntime, AgentStore
 from .artifacts import ArtifactError, ArtifactStore
+from .audit import AuditLog
 from .config import SESSION_COOKIE, Settings
 from .credentials import (
     CredentialBackend,
@@ -120,6 +121,9 @@ from .models import (
     RunCreate,
     RunStatusUpdate,
     ToolInfo,
+    Workspace,
+    WorkspaceCreate,
+    WorkspaceProbe,
 )
 from .policy import CloudEgressGate
 from .projects import ProjectRegistry, ProjectRegistryError
@@ -130,6 +134,12 @@ from .recovery import (
     recover_interrupted_runs,
 )
 from .store import RunStore
+from .workspaces import (
+    WorkspaceError,
+    WorkspaceProbeService,
+    WorkspaceRegistry,
+    WorkspaceService,
+)
 
 # Windows resolves some extensions through the registry and may report
 # text/plain for .js. ES modules are rejected unless the MIME type is a
@@ -156,6 +166,10 @@ def _credential_http_error(exc: CredentialError) -> HTTPException:
 
 
 def _project_http_error(exc: ProjectRegistryError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail=exc.message)
+
+
+def _workspace_http_error(exc: WorkspaceError) -> HTTPException:
     return HTTPException(status_code=exc.http_status, detail=exc.message)
 
 
@@ -199,6 +213,12 @@ def create_app(
         ModelAdapter(transport=model_transport),
     )
     project_registry = ProjectRegistry(settings.projects_path)
+    workspace_registry = WorkspaceRegistry(settings.workspaces_path, project_registry)
+    workspace_service = WorkspaceService(
+        workspace_registry,
+        WorkspaceProbeService(),
+        AuditLog(settings.audit_path),
+    )
     git_workspaces = GitWorkspaceService(
         project_registry,
         credentials,
@@ -258,6 +278,7 @@ def create_app(
     app.state.gitea = gitea_service
     app.state.model_gateway = model_gateway
     app.state.projects = project_registry
+    app.state.workspaces = workspace_service
     app.state.git_workspaces = git_workspaces
     app.state.action_store = action_store
     app.state.action_runtime = action_runtime
@@ -349,6 +370,15 @@ def create_app(
         dependencies=[Depends(require_session)],
     )
     def create_run(data: RunCreate) -> Run:
+        if data.workspace_id:
+            try:
+                _, project_name = workspace_service.resolve_run_project(
+                    data.workspace_id,
+                    data.project,
+                )
+            except WorkspaceError as exc:
+                raise _workspace_http_error(exc) from exc
+            data = data.model_copy(update={"project": project_name})
         run = store.create_run(data)
         event_log.append(run.id, EventIn(type="run.created", payload=run.model_dump()))
         return run
@@ -904,6 +934,62 @@ def create_app(
             return project_registry.create(data)
         except ProjectRegistryError as exc:
             raise _project_http_error(exc) from exc
+
+    @app.get(
+        "/api/workspaces",
+        response_model=list[Workspace],
+        dependencies=[Depends(require_session)],
+    )
+    def list_workspaces(project_id: str = "") -> list[Workspace]:
+        try:
+            return workspace_registry.list(project_id or None)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
+
+    @app.post(
+        "/api/workspaces",
+        response_model=Workspace,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def create_workspace(data: WorkspaceCreate) -> Workspace:
+        try:
+            return workspace_service.create(data)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
+
+    @app.get(
+        "/api/workspaces/{workspace_id}",
+        response_model=Workspace,
+        dependencies=[Depends(require_session)],
+    )
+    def get_workspace(workspace_id: str) -> Workspace:
+        try:
+            return workspace_registry.require(workspace_id)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
+
+    @app.delete(
+        "/api/workspaces/{workspace_id}",
+        response_model=Workspace,
+        dependencies=[Depends(require_session)],
+    )
+    def delete_workspace(workspace_id: str) -> Workspace:
+        try:
+            return workspace_service.delete(workspace_id)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
+
+    @app.post(
+        "/api/workspaces/{workspace_id}/probe",
+        response_model=WorkspaceProbe,
+        dependencies=[Depends(require_session)],
+    )
+    def probe_workspace(workspace_id: str) -> WorkspaceProbe:
+        try:
+            return workspace_service.probe(workspace_id)
+        except WorkspaceError as exc:
+            raise _workspace_http_error(exc) from exc
 
     @app.get(
         "/api/runs/{run_id}/actions",

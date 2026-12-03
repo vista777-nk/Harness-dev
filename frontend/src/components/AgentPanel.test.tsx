@@ -10,6 +10,7 @@ const RUN: Run = {
   title: "T-011 Agent 循环",
   project: "demo",
   model: "deepseek-chat",
+  workspace_id: "",
   metadata: {},
   status: "running",
   created_at: "2026-11-29T00:00:00.000+00:00",

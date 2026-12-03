@@ -46,6 +46,7 @@ class RunStore:
                     title TEXT NOT NULL,
                     project TEXT,
                     model TEXT,
+                    workspace_id TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
@@ -53,10 +54,21 @@ class RunStore:
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(runs)").fetchall()
+            }
+            if "workspace_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE runs ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''"
+                )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_runs_created_at ON runs(created_at DESC)"
             )
             connection.execute("CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status)")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_runs_workspace ON runs(workspace_id)"
+            )
 
     def create_run(self, data: RunCreate) -> Run:
         run_id = uuid.uuid4().hex
@@ -65,15 +77,17 @@ class RunStore:
             connection.execute(
                 """
                 INSERT INTO runs (
-                    id, title, project, model, status, created_at, updated_at, metadata
+                    id, title, project, model, workspace_id, status,
+                    created_at, updated_at, metadata
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id,
                     data.title,
                     data.project,
                     data.model,
+                    data.workspace_id,
                     "created",
                     now,
                     now,

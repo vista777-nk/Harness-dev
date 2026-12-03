@@ -44,6 +44,7 @@ class RunCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     project: str | None = Field(default=None, max_length=500)
     model: str | None = Field(default=None, max_length=200)
+    workspace_id: str = Field(default="", pattern=r"^(?:[a-f0-9]{32})?$")
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -143,6 +144,83 @@ class Project(BaseModel):
     allowed_tools: list[ActionTool]
     created_at: str
     updated_at: str
+
+
+WorkspaceKind = Literal["windows_local", "wsl2", "ssh_remote"]
+
+
+class WorkspaceCreate(BaseModel):
+    """Register one execution target inside an existing project."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    name: str = Field(min_length=1, max_length=100)
+    kind: WorkspaceKind
+    root: str = Field(min_length=1, max_length=1000)
+    distro: str = Field(default="", max_length=100)
+
+    @field_validator("name", "root", "distro")
+    @classmethod
+    def _clean_workspace_text(cls, value: str) -> str:
+        value = value.strip()
+        if "\x00" in value or any(ord(char) < 32 for char in value):
+            raise ValueError("workspace fields must not contain control characters")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def _require_name(cls, value: str) -> str:
+        if not value:
+            raise ValueError("workspace name must not be blank")
+        return value
+
+
+class Workspace(BaseModel):
+    """A registered execution target; paths use the target's native syntax."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    name: str
+    kind: WorkspaceKind
+    root: str
+    distro: str = ""
+    created_at: str
+    updated_at: str
+
+
+class WorkspaceCapabilities(BaseModel):
+    """Explicit capability matrix; false means unsupported, not untested."""
+
+    probe: bool = False
+    run: bool = False
+    read: bool = False
+    write: bool = False
+    git: bool = False
+    process: bool = False
+    desktop: bool = False
+
+
+class WorkspaceProbe(BaseModel):
+    """A bounded, read-only probe result. Failures are data, not exceptions."""
+
+    workspace_id: str
+    project_id: str
+    kind: WorkspaceKind
+    reachable: bool
+    root_exists: bool
+    checked_at: str
+    os: str = ""
+    arch: str = ""
+    distro: str = ""
+    shell: str = ""
+    python: str = ""
+    git: str = ""
+    error_type: str = ""
+    error_detail: str = ""
+    capabilities: WorkspaceCapabilities = Field(default_factory=WorkspaceCapabilities)
 
 
 class ToolInfo(BaseModel):
