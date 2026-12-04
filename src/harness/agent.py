@@ -475,6 +475,50 @@ class AgentRuntime:
             self._end_grant(loop, "interrupted", "backend_restart")
         return recovered
 
+    def interrupt_loop(
+        self,
+        loop_id: str,
+        *,
+        error_type: str,
+        detail: str,
+    ) -> AgentLoop | None:
+        """Interrupt one active loop and cancel its pending action.
+
+        Used by delegation recovery: a child loop must not stay continuable
+        after its delegation was marked interrupted.
+        """
+        loop = self.store.get(loop_id)
+        if loop is None:
+            return None
+        with self._lock(loop.run_id):
+            current = self.store.get(loop_id)
+            if current is None or current.status not in AGENT_ACTIVE_STATUSES:
+                return current
+            if current.status == "waiting_action":
+                self._cancel_grant_action(current, detail)
+            now = utc_now()
+            current = current.model_copy(
+                update={
+                    "status": "interrupted",
+                    "updated_at": now,
+                    "error_type": error_type,
+                    "error_detail": detail[:500],
+                }
+            )
+            self.store.save(current)
+            self.events.append(
+                current.run_id,
+                EventIn(
+                    type="agent.interrupted",
+                    payload={
+                        "loop_id": current.id,
+                        "step": current.steps,
+                        "error_type": error_type,
+                    },
+                ),
+            )
+            return self._end_grant(current, "interrupted", error_type)
+
     def start_watchdog(self) -> None:
         if self._watchdog_thread is not None and self._watchdog_thread.is_alive():
             return

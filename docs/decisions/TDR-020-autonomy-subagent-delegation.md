@@ -1,8 +1,9 @@
 # TDR-020 有限自治与子代理委派（含工作流台账）
 
 - 状态：**Accepted**（2026-12-04 用户批准；D1 已实现并通过真实模型验收，
-  T-020 标 `Done`、测试基线切 244 / 75；D2–D5（T-021）与 §6.2 三项仍未实现/
-  未决，不得据此宣称子代理或 agent team 已实现）
+  T-020 标 `Done`、测试基线切 244 / 75；**D2 已实现并完成代理侧验证，待用户
+  验收**；D3–D5 与 §6.2 三项仍未实现/未决，不得据此宣称并行子代理、树级预算
+  或 agent team 已实现）
 - 日期：2026-12-04
 - 决策人：用户（产品负责人）；起草：Qoder
 - 关联：任务 **T-020 有限自治**（统一授权范围/预算/停止）与 **T-021 子代理与
@@ -329,3 +330,28 @@ STATUS/WORKBOARD 记录当天真实证据。**D1 之前必须先验收 T-019**�
   OpenAI 适配器与供应商错误路径未覆盖。
 - 与 §6.2 的关系：撤回时正在运行的 `run_command` 保持原语义，未按第 2 条
   倾向扩张；未决项仍未决，不得据实施记录视为已拍板。
+### 7.2 D2（2026-12-04，实现与代理侧验证完成，待用户验收）
+
+- 状态：已实现并通过单测、Ruff/mypy 与全量非 live 回归（**277 passed /
+  1 skipped**）；三份分发包与验证记录见 `docs/STATUS.md` 第 2 节与
+  `docs/WORKBOARD.md` 3.29。**未用真实模型发起委派**，D2 验收仍待用户。
+- 入口：用户显式 API `POST /api/runs/{parent_run_id}/delegations`；查询
+  `GET /api/runs/{parent_run_id}/delegations`、`GET /api/delegations/{id}`。
+  不新增模型工具，不扩大现有的 `run_command`/`list_files`/`read_file` 白名单。
+- 身份：子代理是一等 run，继承父任务的 `project` 与 `workspace_id`，metadata
+  携带 `parent_run_id`、`delegation_id`、`delegation_role=subagent`、
+  `delegation_member_seq=1`；可用现有 run API 与 `?run=` 按 ID 接回。
+- 串行：同一父任务同时最多 1 个活动委派、每委派恒 1 成员；深度 1，子代理再
+  委派 422；父任务须 `running` 且项目已登记。
+- 事件：`delegation.started`、`delegation.member_started`、
+  `delegation.member_ended`、`delegation.ended`；后台重启写
+  `delegation.member_ended(outcome=interrupted)` 与显式
+  `delegation.interrupted(reason=backend_restart)`，子循环置 `interrupted`
+  并取消待批准动作，不重放。父子事件均携带预留字段 `task_id`/`owner`/
+  `depends_on`/`ready`，v1 恒空。
+- 台账：SQLite `delegations` 索引记录预算（12 步 / 900 秒，**D3 才执行**）、
+  成员 loop/grant、tokens、`usage_unknown`、duration、失败位置；记忆索引
+  `memory_docs` 同步预留同名字段。
+- 限制：无 UI 入口（D4）；无并行、树级预算执行或会话树终止（D3）；子 run 的
+  `run.status` 不随委派自动完成；未做真实模型委派；重启后父/子 run 按 T-006
+  语义标 `interrupted`。

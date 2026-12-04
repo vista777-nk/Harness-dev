@@ -6,6 +6,21 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- T-021 D2 单子代理与委派台账（2026-12-04）：新增 `src/harness/delegation.py`
+  （SQLite `delegations` 索引与 `DelegationRuntime`）。用户可通过认证接口
+  `POST /api/runs/{parent_run_id}/delegations` 发起**串行单子代理**委派；子代理
+  是一等 run，继承父任务项目/工作区，metadata 携带 `parent_run_id`、
+  `delegation_id` 与成员序号，可用现有 run API 按 ID 接回。父任务同时最多
+  1 个活动委派；深度 1，子代理再委派返回 422。父任务 JSONL 写
+  `delegation.started`/`member_started`/`member_ended`/`ended` 四类事件；
+  后台重启对残留活动委派写 `member_ended(outcome=interrupted)` 与显式
+  `delegation.interrupted(reason=backend_restart)`，子循环置 `interrupted` 并
+  取消待批准动作，不重放。台账与记忆索引预留 `task_id`/`owner`/`depends_on`/
+  `ready`，v1 恒空；预算记录 12 步 / 900 秒但 D3 才执行；事件与审计不含提示词、
+  模型回复、argv 或密钥。新增 7 项 Python 测试；全量回归 **277 passed /
+  1 skipped**、mypy **29 源文件**、Ruff 通过。**限制**：无 UI 入口（D4）、无
+  并行/树级预算执行/会话树终止（D3）、未用真实模型发起委派。分发包哈希见
+  STATUS §2。
 - T-022B 策略可视化编辑（2026-12-04）：新增认证接口
   `POST /api/policies/preview` 与 `POST /api/policies`。前端策略面板可新建或
   编辑项目策略（模式、允许模型、数据类别、授权人/日期、备注），生成规范化
@@ -41,6 +56,11 @@ All notable changes to Harness are documented in this file.
 
 ### Changed
 
+- T-022/T-014 验收收口（2026-12-04，纯文档）：用户完成 T-022 与 T-014 的
+  视觉/交互复核并指示继续；T-022、T-014 标 `Done`，TDR-014 转 `Accepted`，
+  `AGENTS.md` 升 **0.8** 并把测试基线切到 **270 passed / 1 skipped、前端
+  83 passed / 15 文件、mypy 28 源文件**；同步 WORKBOARD、STATUS 与 README。
+  T-021 D2 随后实现，当前实际为 277 passed / 29 源文件，待 D2 验收后切换基线。
 - T-020 D1 验收收口（2026-12-04，纯文档）：用户验收后 T-020 标 `Done`、
   TDR-020 转 `Accepted`，`AGENTS.md` 升 **0.7** 并把测试基线切到
   **244 passed / 1 skipped、前端 75 passed / 14 文件、mypy 26 源文件**；

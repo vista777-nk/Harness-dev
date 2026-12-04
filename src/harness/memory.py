@@ -9,6 +9,7 @@ keeps ``workspace_id`` reserved for the Workspace v1 schema.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -247,6 +248,26 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _parse_depends_on(value: object) -> list[str]:
+    if not isinstance(value, str) or not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [item for item in parsed if isinstance(item, str)]
+
+
+def _parse_ready(value: object) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, int):
+        return bool(value)
+    return None
+
+
 def _like_snippet(body: str, query: str) -> str:
     if not body:
         return ""
@@ -459,10 +480,30 @@ class MemoryIndex:
                     event_count INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    workspace_id TEXT NOT NULL DEFAULT ''
+                    workspace_id TEXT NOT NULL DEFAULT '',
+                    task_id TEXT NOT NULL DEFAULT '',
+                    owner TEXT NOT NULL DEFAULT '',
+                    depends_on TEXT NOT NULL DEFAULT '[]',
+                    ready INTEGER
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(memory_docs)"
+                ).fetchall()
+            }
+            for name, ddl in (
+                ("task_id", "TEXT NOT NULL DEFAULT ''"),
+                ("owner", "TEXT NOT NULL DEFAULT ''"),
+                ("depends_on", "TEXT NOT NULL DEFAULT '[]'"),
+                ("ready", "INTEGER"),
+            ):
+                if name not in columns:
+                    connection.execute(
+                        f"ALTER TABLE memory_docs ADD COLUMN {name} {ddl}"
+                    )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_memory_docs_kind "
                 "ON memory_docs(kind, updated_at DESC)"
@@ -694,14 +735,19 @@ class MemoryIndex:
         created_at: str,
         updated_at: str,
         workspace_id: str = "",
+        task_id: str = "",
+        owner: str = "",
+        depends_on: list[str] | None = None,
+        ready: bool | None = None,
     ) -> None:
         connection.execute(
             """
             INSERT INTO memory_docs (
                 id, kind, run_id, project, title, body, status, model,
-                event_count, created_at, updated_at, workspace_id
+                event_count, created_at, updated_at, workspace_id,
+                task_id, owner, depends_on, ready
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 kind = excluded.kind,
                 run_id = excluded.run_id,
@@ -713,7 +759,11 @@ class MemoryIndex:
                 event_count = excluded.event_count,
                 created_at = excluded.created_at,
                 updated_at = excluded.updated_at,
-                workspace_id = excluded.workspace_id
+                workspace_id = excluded.workspace_id,
+                task_id = excluded.task_id,
+                owner = excluded.owner,
+                depends_on = excluded.depends_on,
+                ready = excluded.ready
             """,
             (
                 doc_id,
@@ -728,6 +778,10 @@ class MemoryIndex:
                 created_at,
                 updated_at,
                 workspace_id,
+                task_id,
+                owner,
+                json.dumps(depends_on or [], ensure_ascii=False),
+                None if ready is None else int(ready),
             ),
         )
 
@@ -808,6 +862,10 @@ class MemoryIndex:
                     created_at=row["created_at"],
                     updated_at=row["updated_at"],
                     workspace_id=row["workspace_id"],
+                    task_id=row["task_id"],
+                    owner=row["owner"],
+                    depends_on=_parse_depends_on(row["depends_on"]),
+                    ready=_parse_ready(row["ready"]),
                     rank=float(rank) if isinstance(rank, (int, float)) else None,
                 )
             )
@@ -848,6 +906,10 @@ class MemoryIndex:
                 created_at=row["created_at"],
                 updated_at=row["updated_at"],
                 workspace_id=row["workspace_id"],
+                task_id=row["task_id"],
+                owner=row["owner"],
+                depends_on=_parse_depends_on(row["depends_on"]),
+                ready=_parse_ready(row["ready"]),
             )
             for row in rows
         ]

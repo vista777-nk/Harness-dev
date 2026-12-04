@@ -28,7 +28,7 @@
 | T-007 | P2 | Bifrost stdio MCP 桥接 | adapter | 待认领 | Deferred（本机动作协议 v0 已稳定；待用户选择优先级） | 六个工具可调用；保留独立解释器与进程 | — |
 | T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
-| T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | In Progress（2026-12-02 实现完成，待用户视觉复核） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
+| T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | Done（2026-12-04 用户完成视觉与交互复核；三栏、标签、主题与窄屏行为通过） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
 | T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A/B 与详情超时修复用户已验收；T-015C 分支/提交/推送/PR 已实现并通过真实回环 Gitea 的本机 UI 冒烟，真实远端 push/PR 待用户逐次授权验收；TDR-015 `Accepted`） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；写上下文、功能分支、逐文件提交、受保护分支拒绝、确认后 push 与 PR 创建、审计；`pytest` **176 passed**、`ruff`、`mypy`、前端 **51 passed** 与构建通过；三份分发包已重建并冒烟；真实 Gitea 克隆/读取/本机提交由用户与代理验收 | 见第 3.14–3.17 节 |
 | T-016 | P1 | Workspace v1：项目/工作区一对多与 Windows/WSL2/SSH 三端目标边界 | workspace | Qoder | In Progress（2026-12-04 用户审阅后指示继续；T-016A 设计冻结，T-016B 分阶段实现） | 设计已冻结；实现按 T-016B1/B2/C/D 分阶段，未实现能力在矩阵中显式为 false | `docs/decisions/TDR-016-workspace-model.md` |
 | T-016B1 | P1 | Workspace v1 第一阶段：登记/探测/状态/UI 与 `run.workspace_id` | workspace | Qoder | Done（2026-12-04 用户审阅后指示继续；已提交并推送 `55925a8`） | 注册表 schema、local/WSL2 探测、审计、API 与面板；`run_command` target 路由留到 T-016B2 | 见第 3.20 节 |
@@ -38,9 +38,9 @@
 | T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Done（2026-12-04 用户验收：反馈“没什么问题”；基线已更新为 189/55） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节；[TDR-017](decisions/TDR-017-memory-retrieval.md) |
 | T-018 | P1 | 只读文件工具 v0：`list_files`/`read_file` 模型工具与三端范围 | agent | Qoder | Done（2026-12-04 用户验收：反馈“没问题，继续吧”；基线 231/67） | 模型可提议、逐次审批；列目录 200 项上限并排除固定目录；读文件仅 UTF-8/256 KiB；敏感名/排除目录/根外路径拒绝；本机与真实 WSL2 文件动作、审计不含正文；`pytest` **231 passed**、前端 **67 passed / 13 文件**、Ruff/mypy 通过；三份分包重建并冒烟 | 见第 3.24 节；[TDR-016](decisions/TDR-016-workspace-model.md) |
 | T-019 | P1 | 执行边界加固：进程树终止（Windows Job Object / POSIX 进程组 / WSL2 进程组） | runtime | Qoder | Done（2026-12-04 实现、真实 Windows/WSL2/POSIX 验证、三份分包与 UI 冒烟；同日用户验收） | 超时/取消/后台关闭终止整棵进程树；本地 Windows 与 POSIX、WSL2 给出可验证的 `process_tree_terminated`，失败或 SSH 远端仍显式 `unknown`；不宣称沙箱 | 见第 3.25 节；[TDR-019](decisions/TDR-019-execution-boundaries.md) |
-| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | Done（2026-12-04 用户验收；D1 只读自动+撤回、墙钟/步数硬闸、命令人工审批均通过真实模型验收；D2–D5 转 T-021，未开始） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
-| T-021 | P1 | 有限自治 D2–D5：子代理一等 run、树级预算、任务板与协作预留 | agent | Qoder | Not Started（2026-12-04 用户指示在 T-022 后按序推进） | 按 TDR-020 §5 D2–D5；子代理 run、授权绑定、树级 12 步/900 秒硬闸与 token 软闸、`delegation.interrupted`、只读自动可见事件 | [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) |
-| T-022 | P1 | 本机易用性 v1：原生目录选择与策略可视化编辑 | ui | Qoder | In Progress（2026-12-04 用户拍板 A/B/C；T-022A/T-022B 已实现并完成代理侧验证，待用户复核与 T-014 视觉复核） | 原生目录对话框回填项目/Windows 工作区根并自动命名；策略表单生成 TOML、差异预览、原子写入、备份、冲突检查与审计；不新增远程入口与数据出机 | 见第 3.28 节；[TDR-021](decisions/TDR-021-local-usability.md) |
+| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | Done（2026-12-04 用户验收；D1 只读自动+撤回、墙钟/步数硬闸、命令人工审批均通过真实模型验收；D2–D5 转 T-021；D2 已实现待验收） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
+| T-021 | P1 | 有限自治 D2–D5：子代理一等 run、树级预算、任务板与协作预留 | agent | Qoder | In Progress（2026-12-04 开始 D2；D2 已实现，三份分包重建/冒烟与代理侧验证完成，待用户验收；D3–D5 未开始） | 按 TDR-020 §5 D2–D5；子代理 run、授权绑定、树级 12 步/900 秒硬闸与 token 软闸、`delegation.interrupted`、只读自动可见事件 | [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)；D2 见第 3.29 节 |
+| T-022 | P1 | 本机易用性 v1：原生目录选择与策略可视化编辑 | ui | Qoder | Done（2026-12-04 用户复核通过；目录选择与策略保存已随 T-014 一并复核） | 原生目录对话框回填项目/Windows 工作区根并自动命名；策略表单生成 TOML、差异预览、原子写入、备份、冲突检查与审计；不新增远程入口与数据出机 | 见第 3.28 节；[TDR-021](decisions/TDR-021-local-usability.md) |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -574,7 +574,7 @@
   本条只记录用户整体验收，不把 WSL 证据升级为原生逐项证据。
 - 状态：`Done`（2026-12-02 用户验收）。
 
-### 3.13 T-014 UI 设计刷新（2026-12-02，实现完成，待用户视觉复核）
+### 3.13 T-014 UI 设计刷新（2026-12-02 实现；2026-12-04 用户视觉与交互复核通过）
 
 - 范围：仅调整 Web UI 的信息架构与视觉系统，不改变任务、事件、凭证、策略、
   动作与 Agent 循环的 API 和语义；不引入 DSH 的 Cordis 插件容器、动态模块表、
@@ -654,7 +654,10 @@
   三个产物均未签名。Windows 本次未重复验证 MessageBox 图形弹窗，T-008 的
   用户验收结论不变。
 - 回归不受影响：Python **142 passed**、前端 **31 passed**、Ruff 与 mypy 全绿。
-  T-014 仍在等待用户视觉复核；分发包已与当前 `src/harness/web` 对齐。
+  分发包已与当前 `src/harness/web` 对齐。
+- **用户复核（2026-12-04）**：用户完成 T-022 与 T-014 视觉/交互复核并指示继续；
+  T-014 标 `Done`，TDR-014 转 `Accepted`。复核未逐项书面说明，代理未复验
+  人工点击路径。
 - 后续：T-015A 完成后已按同一源码再次重建三份产物，见 3.14；本节的旧哈希只作
   T-014 当时证据，不再代表当前 `dist/`。
 
@@ -1539,12 +1542,12 @@
 - 未验证/限制：真实模型验收只覆盖本机 Windows 工作区与 `deepseek-chat`，未覆盖
   WSL2/SSH 目标的自治运行、OpenAI 适配器与断网/供应商错误路径；台账的供应商
   真实 usage 与失败事件仅单测覆盖；撤回时正在运行的 `run_command` 按 TDR-020
-  §6.2 仍未定义，只取消待批准/已批准与只读动作；D2–D5（子代理、并行、树级预算、
-  UI 与任务板）未开始；桌面与远端进程树仍不在范围。
+  §6.2 仍未定义，只取消待批准/已批准与只读动作；D3–D5（并行、树级预算、
+  UI 与任务板）未开始，D2 已实现待验收（见 3.29）；桌面与远端进程树仍不在范围。
 - 状态：`Done`（2026-12-04 用户验收：D1 标 Done、TDR-020 转 `Accepted`、
-  测试基线切 244 / 75；D2–D5 转 T-021，未开始）。
+  测试基线切 244 / 75；D2–D5 转 T-021；D2 已实现待验收（3.29）、D3–D5 未开始）。
 
-### 3.28 T-022 本机易用性 v1（2026-12-04 用户拍板 A/B/C；T-022A/T-022B 已实现，待复核）
+### 3.28 T-022 本机易用性 v1（2026-12-04 实现；用户复核通过）
 
 - 用户决策（2026-12-04）：**A. 先做路径选择；B. 策略保存允许直接写
   `policies.toml`；C. 新开 T-022/TDR-021；可以重建分发包，然后按序推进
@@ -1553,8 +1556,9 @@
   T-022B 策略可视化编辑（表单生成 TOML、差异预览、原子写入、备份、指纹冲突
   检查、审计）。WSL2/SSH 根与远端目录浏览不在范围；策略 UI 不得绕过确认或
   自动放宽 `local_only`。
-- 状态：**T-022A/T-022B 均已实现并完成代理侧验证**（2026-12-04）；待用户
-  复核；T-022 整体完成后补 T-014 视觉复核。
+- 状态：**T-022A/T-022B 均已实现并完成代理侧验证**（2026-12-04）；
+  **2026-12-04 用户完成 T-022 与 T-014 视觉/交互复核并指示继续，T-022 标
+  `Done`**；复核未逐项书面说明，代理未复验人工点击路径。
 - T-022A 实现：认证 `POST /api/system/pick-directory`（`src/harness/picker.py`）：
   后台启动短命子进程显示系统目录对话框，结果经临时 JSON 回传并校验为存在的
   绝对目录；开发态 `python -m harness --pick-directory`，打包态
@@ -1614,9 +1618,63 @@
   控制台 0 error；`--stop` 返回 0。截图 `policy-1440.png`、`policy-390.png`。
 - **限制**：Windows 打包版只验证了对话框子进程可启动且不提前写错误结果
   （`build/ui-smoke-t022/picker-child.json`，存活 6 秒后由 Harness 终止），
-  **未由人实际点击选择或取消**；Linux zenity 分支未在真实桌面验证；T-022B
-  自动冒烟仅覆盖新建 `local_only` 项目，编辑已有项目/备份/409 由单测覆盖；
-  **未做真实人工策略编辑视觉复核**，随 T-014 一并复核。
+  **未由代理复验人工点击选择或取消**；Linux zenity 分支未在真实桌面验证；
+  T-022B 自动冒烟仅覆盖新建 `local_only` 项目，编辑已有项目/备份/409 由单测
+  覆盖；**用户已于 2026-12-04 完成视觉复核**，但未逐项留下点击/失败路径证据。
+- **验收（2026-12-04）**：用户反馈“复核完了，继续推进”；T-022 与 T-014 标
+  `Done`，TDR-014 转 `Accepted`，`AGENTS.md` 基线切 270 / 83 / 28。
+
+### 3.29 T-021 D2 单子代理与委派台账（2026-12-04 实现，待用户验收）
+
+- 范围：TDR-020 §5 D2；**只做台账事件契约 + 单子代理串行**，不做并行、
+  树级预算执行、子代理树 UI 或任务板（D3–D5）。
+- 实现：
+  - 新增 `src/harness/delegation.py`：`DelegationStore`（SQLite `delegations`
+    索引）与 `DelegationRuntime`（创建、投影、看门狗、重启恢复）。
+  - 委派由**用户显式 API 发起**：`POST /api/runs/{parent_run_id}/delegations`；
+    查询 `GET /api/runs/{parent_run_id}/delegations` 与
+    `GET /api/delegations/{id}`。D2 不新增模型工具，不改变现有三工具白名单
+    （TDR-020 §2.1 第 4 条）。
+  - 子代理是一等 run：继承父任务 `project`/`workspace_id`，`metadata` 携带
+    `parent_run_id`、`delegation_id`、`delegation_role=subagent`、
+    `delegation_member_seq=1`；可通过现有 `GET /api/runs/{child_run_id}`、
+    `?run=` 与 `/agent` 按 ID 接回。
+  - 串行约束：同一父任务同时最多 1 个活动委派、每个委派恒 1 个成员；深度 1，
+    子代理再委派返回 422；父任务须 `running` 且已登记项目。
+  - 事件：父任务 JSONL 写 `delegation.started`、`delegation.member_started`、
+    `delegation.member_ended`、`delegation.ended`；后台重启对残留活动委派写
+    `delegation.member_ended(outcome=interrupted)` 与显式
+    `delegation.interrupted(reason=backend_restart)`，子循环置 `interrupted`
+    并取消待批准动作，不重放。
+  - 台账字段：`id`、父/子 run、名称、阶段（`null` 与空串保持区分）、预算
+    （记录 12 步 / 900 秒，**D3 才执行**）、成员 seq/label/child_run/loop/
+    grant、outcome、tokens、usage_unknown、duration_ms、failure_position；
+    事件 payload 与记忆索引均携带预留协作字段 `task_id`、`owner`、
+    `depends_on`、`ready`，v1 恒空。
+  - 数据出机：子代理每次模型调用仍走 `CloudEgressGate`；委派授权绑定子 run
+    的单次 grant；台账事件与审计不写提示词、模型回复、argv 或密钥。
+- 验证（2026-12-04，代理侧）：
+  - 新增 `tests/test_delegation.py` 7 项：四事件齐全与子 run 可接回、串行拒绝、
+    深度 1 拒绝、启动失败台账、`local_only` 子循环失败落账、后台重启显式
+    `delegation.interrupted`、未认证 401；含预留字段恒空与父事件无提示词/
+    回复/密钥断言。
+  - 全量回归 **277 passed / 1 skipped**（新增 7）；Ruff 全绿；mypy strict
+    **29 源文件**；前端未改动（仍 83 / 15）。
+  - **限制**：D2 未用真实模型发起委派；子 run 的 `run.status` 仍由用户/
+    后续阶段管理，不随委派自动完成；预算只在台账记录，D3 才硬闸；无 UI 入口
+    （D4）；重启后父/子 run 按 T-006 语义标 `interrupted`，用户需显式重新
+    启动 run 才能继续。
+- 证据：`build/t021d2-regression.log`、`build/t021d2-mypy.log`、
+  `build/t021d2-ruff.log`。三份分发包 2026-12-04 重建并冒烟：
+  `dist/Harness.exe` 24,749,080 字节 SHA-256 `d987fd78…`；`dist/Harness` /
+  `dist/Harness-linux-x86_64` 24,167,152 字节 SHA-256 `f63c6ddc…`；`.deb`
+  23,833,136 字节 SHA-256 `163d93ec…`。Windows exe 验 health、静态资源、
+  未认证 401（含委派 GET/POST）、认证后缺失父任务/委派 404、空台账、
+  bootstrap 与 `--stop` 端口释放；Linux one-file 与 `.deb` 解包二进制通过
+  `verify.sh`，`.deb` 内二进制与 one-file 同哈希。日志
+  `build/win-build-t021d2.log`、`build/win-verify-t021d2.{log,json}`、
+  `build/linux-build-t021d2.log`、`build/linux-verify-t021d2-{onefile,deb}.log`。
+  未做委派 UI 冒烟与真实模型委派；详细哈希见 STATUS §2。
 
 ## 4. 已确认与待用户决策
 
@@ -1684,7 +1742,7 @@ Python **233 passed / 1 skipped**、前端 **68 passed / 13 文件**（mypy 25 �
 2. **子代理树 / agent team 后面要引入**。确认为后续方向，尚未实现，不得宣称
    可用。骨架 TDR 已起草（见第 6 条与
    [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)，`Accepted`；
-   D1 已验收、D2–D5 未实现），须定义：委派授权粒度（父任务一次性范围授权还是逐次审批）、树级 token 预算
+   D1 已验收、D2 已实现待验收、D3–D5 未实现），须定义：委派授权粒度（父任务一次性范围授权还是逐次审批）、树级 token 预算
    与停止条件、按工作区的记忆/经验隔离、会话树终止。前置依赖：T-019 进程树终止
    （当前只覆盖单棵树，SSH 远端仍 `unknown`）、分层记忆（当前只有 T-017 元数据
    检索）、分类 Token 台账。委派授权**必须复用 `CloudEgressGate`**：委派授权
@@ -1859,7 +1917,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 | P1.5 | T-016B Workspace v1：B1 登记/探测/状态/UI 已验收（2026-12-04，`55925a8`）；B2 target 路由与 WSL2 显式执行已验收（2026-12-04，待提交）；B3 SSH 只读已完成真实实验室探测/列表/读取与三份分发包复验，2026-12-04 用户验收（3.22）；T-016D SSH 显式执行已实现并通过失败关闭/三份分包复验，2026-12-04 用户验收（真实远程仍未授权，3.23） | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
 | P2 | T-018 文件工具 v0：只读 `list_files`/`read_file` 已实现并通过用户验收（2026-12-04；三端范围、按名拒绝＋排除目录）；写入工具待用户决策与新 TDR | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
 | P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组 / WSL2 进程组终止已实现，真实三端验证、三份分包与 UI 冒烟完成，2026-12-04 用户验收 `Done`（3.25）；SSH 远端仍 `unknown`，明确标注“非沙箱” | 降低失控进程与残留风险 | 已实现；Job 竞态、`setsid` 逃逸与网络隔离仍不在范围 |
-| P4 | T-020 有限自治 + T-021 子代理与工作流台账：混合授权（只读自动、命令/写入逐次审批）、统一预算与停止、台账事件契约、子代理一等 run、子代理树 UI → agent team 任务板（**D1 已实现并由用户 2026-12-04 验收（T-020 Done）；D2–D5（T-021）未开始**） | 减少重复点击；可分工、可并行、可追溯 | T-019 已验收；分类 Token 台账已随 D1 实现（3.27）、分层记忆建议先行；见 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 与 §4.1 |
+| P4 | T-020 有限自治 + T-021 子代理与工作流台账：混合授权（只读自动、命令/写入逐次审批）、统一预算与停止、台账事件契约、子代理一等 run、子代理树 UI → agent team 任务板（**D1 已实现并由用户 2026-12-04 验收（T-020 Done）；D2（T-021）已实现待验收，D3–D5 未开始**） | 减少重复点击；可分工、可并行、可追溯 | T-019 已验收；分类 Token 台账已随 D1 实现（3.27）、分层记忆建议先行；见 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 与 §4.1 |
 | P5 | T-007 Bifrost stdio MCP 桥接 | 接入既有 Bifrost 能力 | 依赖外部工程；优先级由用户决定 |
 | 并行 | 发布准备：名称、许可证、签名安装器、更新通道、原生 Ubuntu 安装/卸载复验 | 可分发 | 需用户决策；不阻塞 P1–P3 |
 
@@ -1923,7 +1981,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 账户计费、用户可编排 DAG/定时流水线、滚动几何（见 §4.1 与 TDR-014 §2.3）。
 **已确认后续引入**：有限自治 + 子代理树 / agent team（多 Agent 协作）+ 工作流
 台账层，骨架见
-[TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Accepted`，D1 已验收、D2–D5 未实现）。
+[TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Accepted`，D1 已验收、D2 已实现待验收、D3–D5 未实现）。
 
 交接快照：`docs/HANDOFF-2026-12-02.md` 已标注为历史快照（2026-12-04 后被
 STATUS/WORKBOARD 取代）；尚无 2026-12-04 之后的交接快照。

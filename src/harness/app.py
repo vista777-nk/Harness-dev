@@ -52,6 +52,11 @@ from .credentials import (
     CredentialValidationError,
     KeyringBackend,
 )
+from .delegation import (
+    DelegationError,
+    DelegationRuntime,
+    DelegationStore,
+)
 from .events import EventLog, EventLogError
 from .gitea import (
     GiteaError,
@@ -102,6 +107,8 @@ from .models import (
     CheckpointCreate,
     Credential,
     CredentialSave,
+    DelegationCreate,
+    DelegationView,
     DirectoryPickResult,
     EgressCheck,
     EgressDecisionView,
@@ -292,6 +299,14 @@ def create_app(
         model_gateway,
         audit=audit_log,
     )
+    delegation_store = DelegationStore(settings.db_path)
+    delegation_runtime = DelegationRuntime(
+        store,
+        agent_runtime,
+        delegation_store,
+        event_log,
+        audit=audit_log,
+    )
     usage_ledger = UsageLedgerService(store, event_log)
     memory = MemoryIndex(settings.memory_db_path)
 
@@ -303,7 +318,9 @@ def create_app(
         app.state.recovered_run_ids = recover_interrupted_runs(store, event_log)
         app.state.recovered_action_ids = action_runtime.recover()
         app.state.recovered_agent_ids = agent_runtime.recover()
+        app.state.recovered_delegation_ids = delegation_runtime.recover()
         agent_runtime.start_watchdog()
+        delegation_runtime.start_watchdog()
         try:
             await asyncio.to_thread(memory.sync, store, event_log)
         except (MemoryIndexError, EventLogError) as exc:
@@ -317,6 +334,7 @@ def create_app(
             yield
         finally:
             picker.shutdown_picker()
+            delegation_runtime.shutdown()
             agent_runtime.shutdown()
             action_runtime.shutdown()
 
@@ -337,11 +355,14 @@ def create_app(
     app.state.action_runtime = action_runtime
     app.state.agent_store = agent_store
     app.state.agent_runtime = agent_runtime
+    app.state.delegation_store = delegation_store
+    app.state.delegation_runtime = delegation_runtime
     app.state.usage_ledger = usage_ledger
     app.state.memory = memory
     app.state.recovered_run_ids = []
     app.state.recovered_action_ids = []
     app.state.recovered_agent_ids = []
+    app.state.recovered_delegation_ids = []
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -1239,6 +1260,45 @@ def create_app(
             return agent_runtime.revoke_grant(run_id, data)
         except AgentError as exc:
             raise _agent_http_error(exc) from exc
+
+    @app.post(
+        "/api/runs/{parent_run_id}/delegations",
+        response_model=DelegationView,
+        status_code=201,
+        dependencies=[Depends(require_session)],
+    )
+    def create_delegation(
+        parent_run_id: str,
+        data: DelegationCreate,
+    ) -> DelegationView:
+        try:
+            return delegation_runtime.create(parent_run_id, data)
+        except DelegationError as exc:
+            raise HTTPException(
+                status_code=exc.http_status,
+                detail=exc.message,
+            ) from exc
+
+    @app.get(
+        "/api/runs/{parent_run_id}/delegations",
+        response_model=list[DelegationView],
+        dependencies=[Depends(require_session)],
+    )
+    def list_delegations(parent_run_id: str) -> list[DelegationView]:
+        if store.get_run(parent_run_id) is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return delegation_runtime.list_for_parent(parent_run_id)
+
+    @app.get(
+        "/api/delegations/{delegation_id}",
+        response_model=DelegationView,
+        dependencies=[Depends(require_session)],
+    )
+    def get_delegation(delegation_id: str) -> DelegationView:
+        view = delegation_runtime.get(delegation_id)
+        if view is None:
+            raise HTTPException(status_code=404, detail="delegation not found")
+        return view
 
     @app.get(
         "/api/usage",

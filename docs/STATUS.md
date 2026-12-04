@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-04（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；T-017 工作记忆与检索 v1（仅元数据）已实现、通过本机 API/UI 冒烟并经用户验收，三份分发包已按 T-017 重建；TDR-016 已评审，T-016B1 工作区登记/只读探测/API/UI 与 `run.workspace_id` 已实现；T-016B2 工作区执行目标（`run_command` 路由、Windows 本机与 WSL2 显式执行、`workspace.command` 审计）已实现，真实 Windows/WSL2 执行与取消、三份分发包复验通过，2026-12-04 已由用户批准（改动待提交）；T-016C SSH 只读工作区（系统 OpenSSH + SFTP、严格主机密钥、远端符号链接二次校验、逐次授权与审计）已实现，并在用户授权的真实实验室主机完成探测、目录列表与 UTF-8 文件读取（含审计、未授权与越界拒绝），单测与三份分发包复验通过；以临时 `known_hosts` 模拟的主机密钥不匹配与本机代理切断连接均失败关闭，以及真实成功路径的 1440/390 UI 冒烟（只列目录、不读正文）均已通过，2026-12-04 已由用户验收；T-016D SSH 显式命令执行已实现，源码与三份分发包失败关闭验证通过，2026-12-04 已由用户验收，真实远程执行仍待逐次授权；Windows/WSL2 文件写入、SSH 真实远程成功路径与桌面能力尚未验证/未实现；T-019 已把 Windows 本机、POSIX 与 WSL2 的进程树终止实现并通过当天真实验证，SSH 远端仍只报告 `unknown`，且不是沙箱，三份分发包与 UI 冒烟完成，2026-12-04 已由用户验收；TDR-020 的 D1（有限自治 + 分类 Token 台账）已实现：单次 run 只读授权、只读自动执行与继续、墙钟/步数硬闸、撤回与台账 API/UI 均完成，三份分发包与打包 UI 冒烟通过；**2026-12-04 已完成真实模型 D1 验收运行**（打包 exe + Qoder 应用内浏览器、真实 `deepseek-chat`，4 个 run 覆盖只读自动与撤回、墙钟过期、步数硬闸与命令人工审批，证据 `build/d1-acceptance-evidence/`；2026-12-04 用户验收，T-020 标 `Done`）；T-022 本机易用性 v1 已立项（TDR-021）；T-022A 原生目录选择与 T-022B 策略可视化编辑均已实现，单测、三份分发包复验（含 Linux one-file 与 `.deb`）与 headless Edge 打包 UI 冒烟通过；**真实人工点击系统对话框与 T-022 视觉复核待做**；T-014 视觉复核随 T-022 完成后一并做；T-016–T-022 为建议顺序；T-007 待定**。
+> 最近核实：2026-12-04（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新已由用户完成视觉与交互复核（2026-12-04）；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；T-017 工作记忆与检索 v1（仅元数据）已实现、通过本机 API/UI 冒烟并经用户验收，三份分发包已按 T-017 重建；TDR-016 已评审，T-016B1 工作区登记/只读探测/API/UI 与 `run.workspace_id` 已实现；T-016B2 工作区执行目标（`run_command` 路由、Windows 本机与 WSL2 显式执行、`workspace.command` 审计）已实现，真实 Windows/WSL2 执行与取消、三份分发包复验通过，2026-12-04 已由用户批准（改动待提交）；T-016C SSH 只读工作区（系统 OpenSSH + SFTP、严格主机密钥、远端符号链接二次校验、逐次授权与审计）已实现，并在用户授权的真实实验室主机完成探测、目录列表与 UTF-8 文件读取（含审计、未授权与越界拒绝），单测与三份分发包复验通过；以临时 `known_hosts` 模拟的主机密钥不匹配与本机代理切断连接均失败关闭，以及真实成功路径的 1440/390 UI 冒烟（只列目录、不读正文）均已通过，2026-12-04 已由用户验收；T-016D SSH 显式命令执行已实现，源码与三份分发包失败关闭验证通过，2026-12-04 已由用户验收，真实远程执行仍待逐次授权；Windows/WSL2 文件写入、SSH 真实远程成功路径与桌面能力尚未验证/未实现；T-019 已把 Windows 本机、POSIX 与 WSL2 的进程树终止实现并通过当天真实验证，SSH 远端仍只报告 `unknown`，且不是沙箱，三份分发包与 UI 冒烟完成，2026-12-04 已由用户验收；TDR-020 的 D1（有限自治 + 分类 Token 台账）已实现：单次 run 只读授权、只读自动执行与继续、墙钟/步数硬闸、撤回与台账 API/UI 均完成，三份分发包与打包 UI 冒烟通过；**2026-12-04 已完成真实模型 D1 验收运行**（打包 exe + Qoder 应用内浏览器、真实 `deepseek-chat`，4 个 run 覆盖只读自动与撤回、墙钟过期、步数硬闸与命令人工审批，证据 `build/d1-acceptance-evidence/`；2026-12-04 用户验收，T-020 标 `Done`）；T-022 本机易用性 v1 已立项（TDR-021）；T-022A 原生目录选择与 T-022B 策略可视化编辑均已实现，单测、三份分发包复验（含 Linux one-file 与 `.deb`）与 headless Edge 打包 UI 冒烟通过；**2026-12-04 用户完成 T-022 与 T-014 视觉/交互复核并指示继续，T-022/T-014 标 `Done`、TDR-014 转 `Accepted`；代理未复验人工点击路径**；T-021 D2（委派台账 + 串行单子代理）已实现并通过单测与全量回归，**待用户验收**；D3–D5 未开始；T-016–T-022 为建议顺序；T-007 待定**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -54,7 +54,8 @@ T-019 覆盖 Windows 本机、POSIX 与 WSL2（SSH 远端仍未知，不是沙�
 实现：三栏工作台（任务导航 / 任务详情 / 运行控制）、右栏标签、统一 token 与
 明暗主题、窄屏抽屉/单列；功能 API 不变。Windows `dist/Harness.exe` 与 Linux
 one-file/`.deb` 已按同一 UI 源码重建并冒烟。测试与构建通过，回环布局截图已留证；
-**视觉与交互尚未经用户验收，TDR-014 仍为 `Proposed`**。
+**2026-12-04 用户完成视觉与交互复核，T-014 标 `Done`，TDR-014 转
+`Accepted`**。
 T-015A **Gitea 只读集成已由用户实机验收**（2026-12-02 截图：`已连接 ·
 v28.4.0`、`@vista777-nk`、四个仓库）：固定访问 `http://127.0.0.1:13000`，
 SSH 本地转发由用户手动建立；令牌存操作系统凭证库 `harness:gitea:lab`，API
@@ -198,7 +199,10 @@ T-022A 原生目录选择：认证接口 `POST /api/system/pick-directory` 由�
 尚未验证**。Python **270 passed / 1 skipped**、前端 **83 passed / 15 文件**、
 mypy **28 源文件**；三份分发包已重建并通过 health、根页面/静态资源、未认证
 401、bootstrap 与 `--stop` 冒烟；打包 UI 冒烟通过（T-022A stub 选择接口；
-T-022B 预览→保存→列表刷新，1440/390 截图）。T-014 视觉复核待做。
+T-022B 预览→保存→列表刷新，1440/390 截图）。**2026-12-04 用户完成
+T-022/T-014 复核，二者标 `Done`。** T-021 D2 委派台账与串行单子代理已实现，
+当前回归 **277 passed / 1 skipped**、mypy 29 源文件，三份分发包已重建并通过
+冒烟（Windows exe 另验委派路由未认证 401 与缺失父任务 404），待用户验收。
 
 仓库已由用户在 GitHub 初始化并推送：`main` 与 `origin/main` 同步。端口范围
 `4276–4279` 已由用户确认（2026-11-29）。未来目标是 Windows 桌面应用与 Ubuntu；
@@ -209,11 +213,11 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 
 | 项目 | 结果 | 命令 / 证据 |
 |---|---|---|
-| 单元与集成测试 | **270 passed**（Python，T-022B 新增 12 项策略编辑测试），**1 skipped**（仅 POSIX 直接进程组测试在 Windows 跳过），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest`；日志 `build/t022b-regression.log` |
+| 单元与集成测试 | **277 passed**（Python，T-021 D2 新增 7 项委派测试），**1 skipped**（仅 POSIX 直接进程组测试在 Windows 跳过），1 warning（Starlette TestClient 建议 httpx2） | `.\.venv\Scripts\python.exe -m pytest`；日志 `build/t021d2-regression.log` |
 | 前端测试 | Vitest **83 passed / 15 文件**（事件合并 2、主流程 11、Gitea 面板 6、代码工作区 11、检查点面板 3、凭证面板 2、策略面板 5、模型调用面板 3、动作面板 9、Agent 面板 10、记忆面板 4、工作区面板 8、新建任务表单 2、Token 台账面板 3、项目面板 4） | `cd frontend; npm run test`；日志 `build/t022b-frontend-test.log` |
 | 前端构建 | `tsc --noEmit` + Vite 构建通过（52 modules；JS 348.93 kB / gzip 104.17 kB，CSS 42.59 kB / gzip 7.96 kB；`index-CmEeFJ-4.js` / `index-2RN4rOuD.css`） | `cd frontend; npm run build`；日志 `build/t022b-frontend-build.log`；输出 `src/harness/web/index.html` 与 `assets/` |
-| Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise`；日志 `build/t022b-ruff.log` |
-| mypy strict | **no issues found in 28 source files** | `.\.venv\Scripts\python.exe -m mypy`；日志 `build/t022b-mypy.log` |
+| Ruff | **All checks passed** | `.\.venv\Scripts\ruff.exe check . --output-format concise`；日志 `build/t021d2-ruff.log` |
+| mypy strict | **no issues found in 29 source files** | `.\.venv\Scripts\python.exe -m mypy`；日志 `build/t021d2-mypy.log` |
 | 真实进程冒烟 | 后台监听 `127.0.0.1:4276`；`/api/health` 200；未认证 `/api/runs` 401；bootstrap 303；伪造 Origin 403 | 临时 home：`%TEMP%\harness-smoke\runtime.json`（仓库外） |
 | 任务与事件 | 创建任务、写入 `note`，事件 seq 1/2；SSE `after=1` 只回放 seq 2 | 临时 home 下 `data/runs/<id>/events.jsonl` |
 | 重启恢复 | 强制停止后重启同一 home，任务列表与事件仍在 | 同一临时 home；当次重启 PID 44392，仍为端口 4276 |
@@ -267,7 +271,7 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 执行边界加固（T-019） | Windows 本机、真实 WSL2 与 POSIX 通过；源码/测试与打包 exe；2026-12-04 用户验收 | Windows Job Object 在启动后绑定，真实派生父子进程取消后均消失、`stop_result=process_tree_terminated`；Job 绑定失败路径回退 `direct_child_terminated`（单测）。真实 WSL2（Ubuntu 26.04）普通命令退出码/输出不变；取消、2 秒超时与后台关闭均为 `process_tree_terminated`，目标与派生子进程经 `ps`/`pgrep` 确认消失，PGID 文件删除；审计含 3 条 `process_tree_terminated`。WSL 内 POSIX 直接测试父/子均消失、`bridge_exit=-15`。打包 exe：本机与 WSL 均 `process_tree_terminated`，`local_child_gone=true`、`wsl_target_gone=true`、`wsl_child_gone=true`，事件 `process_guard=wsl_group`，端口释放。摘要 `build/win-verify-t019.json`、`build/verify-t019-wsl.json`、`build/verify-t019-posix.json`；脚本 `build/verify_win_t019.py`、`build/verify_t019_wsl_app.py`、`build/verify_t019_posix.py` | **不是沙箱**：无网络/文件系统隔离；Job 绑定在 `Popen` 返回后，极短命令可能在绑定前派生子进程；自行 `setsid` 的后代不保证捕获；WSL 依赖发行版内 `/usr/bin/python3`；正常结束后的后代清理可能终止用户有意留下的后台进程；SSH 远端仍 `unknown`，真实 SSH 终止未执行 |
 | 工作区 UI（T-019） | Windows 通过；打包 exe + headless Edge CDP | 临时 home `build/ui-smoke-t019/home`、端口 4279：动作面板显示 `process_tree_terminated` 提示“已确认终止该动作的进程树；这不是沙箱边界。”、取消状态与停止详情、工作区目标与 `process_guard`；旧“只终止直接子进程”文案已不存在。9 项检查全 true；1440/full/390 截图完成，390 视口 `scrollWidth=390`，控制台 0 error。结果 `build/ui-smoke-t019/result.json`，截图 `build/ui-smoke-t019/process-tree-{1440,full,390}.png`，日志 `smoke-r2.log`（仓库忽略） | 仅覆盖 Windows 本机打包版与 headless 浏览器，未做应用内浏览器物理窗口点击；真实 SSH 远端停止与 WSL 失败路径提示未在 UI 复验 |
 | 分发包重建（T-019） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | `dist/Harness.exe` **21,707,506 字节** SHA-256 `b09018212bdd121863d73fcf0e411b060b7787b2bac7a6d744b7f40e4618eb8c`；`dist/Harness` **24,101,688 字节** SHA-256 `8ff5dccd0f5bfafe04caebe99810ad8cd30855f3446e51acfe8f2abc07895c09`；`.deb` **23,767,654 字节** SHA-256 `78c47e7c1e035aea67f53d9634215d9286c4f43f394459e75c0ed1cdd1190629`。三份包均验证 health、新资源 `index-Bg2RU7e8.js`/`index-Bp7S18zZ.css`、未认证 401、bootstrap 与 `--stop` 端口释放；Windows exe 另验本机/WSL 进程树取消、审计与 `process_guard`；Linux one-file 与 `.deb` 解包二进制均通过标准冒烟。日志 `build/win-build-t019-r2.log`、`build/win-verify-t019-r2.log`、`build/linux-build-t019-r2.log`、`build/linux-verify-t019-r2.log`、`build/linux-deb-verify-t019.log` | `dist/Harness-linux-x86_64` 已于 2026-12-04 文档整理时同步为 T-019 one-file（24,101,688 字节，同哈希）；未在原生 Ubuntu 桌面复验；未 `apt install`/卸载；产物未签名；未执行真实 SSH 目标终止 |
-| 有限自治 D1（T-020） | Windows 通过；单测与打包 exe；2026-12-04 真实模型验收并由用户验收，T-020 `Done` | 单次 run 只读授权绑定 `list_files`/`read_file`：自动批准执行并继续，事件标明 `approval_source=grant`/`grant_id`；`run_command` 保持 `pending_approval`；撤回会取消待批准/已批准与只读动作并写 `agent.grant_revoked`/`agent.cancelled`；墙钟（含审批等待，最长 900 秒）与步数为硬闸，过期写 `agent.grant_expired`；`local_only`、无工作区、未启用工具均拒绝签发；后台重启使活动授权失效；`GET /api/usage` 从事件派生分类台账，缺失 usage 记未知不估算，未知 `data_class` 422。**真实模型验收（打包 exe + Qoder 应用内浏览器，真实 DeepSeek `deepseek-chat`，专用项目/工作区，策略仅放行该模型与 `prompt/metadata/code/logs`）**：Run A 只读 `list_files`/`read_file` 自动批准执行并继续（`approval_source=grant`），`run_command` 保持待批准，UI 撤销后待批准命令与循环立即取消，台账 3 次调用 / 4,632 tokens；Run B 墙钟 20 秒在等待批准时到期，grant `expired`、动作取消、循环 `grant_expired`；Run C `max_steps=2` 触发 `limit_reached`/`limit_steps`；Run D 授权生效时 `run_command` 仍需人工批准（`approval_source=manual`、`grant_id` 空）并执行成功（exit 0、stdout `D1-MANUAL-OK`、`process_guard=windows_job`），继续循环后 `completed`（2 步 / 2,643 tokens），grant 以 `completed` 结束；审计 grant 记录无密钥、提示词、stdout 或运行时 token。证据 `build/d1-acceptance-evidence/`（仓库忽略）。Python **244 passed / 1 skipped**、前端 **75 passed / 14 文件**、Ruff/mypy 26 文件通过 | 真实模型验收仅覆盖本机 Windows 工作区与 `deepseek-chat`，未覆盖 WSL2/SSH 自治运行、OpenAI 适配器与供应商错误路径；台账真实供应商 usage 仅核对本次 4 个 run 的少量调用；撤回时正在运行的 `run_command` 按 TDR-020 §6.2 未定义、保持原语义；D2–D5 未开始 |
+| 有限自治 D1（T-020） | Windows 通过；单测与打包 exe；2026-12-04 真实模型验收并由用户验收，T-020 `Done` | 单次 run 只读授权绑定 `list_files`/`read_file`：自动批准执行并继续，事件标明 `approval_source=grant`/`grant_id`；`run_command` 保持 `pending_approval`；撤回会取消待批准/已批准与只读动作并写 `agent.grant_revoked`/`agent.cancelled`；墙钟（含审批等待，最长 900 秒）与步数为硬闸，过期写 `agent.grant_expired`；`local_only`、无工作区、未启用工具均拒绝签发；后台重启使活动授权失效；`GET /api/usage` 从事件派生分类台账，缺失 usage 记未知不估算，未知 `data_class` 422。**真实模型验收（打包 exe + Qoder 应用内浏览器，真实 DeepSeek `deepseek-chat`，专用项目/工作区，策略仅放行该模型与 `prompt/metadata/code/logs`）**：Run A 只读 `list_files`/`read_file` 自动批准执行并继续（`approval_source=grant`），`run_command` 保持待批准，UI 撤销后待批准命令与循环立即取消，台账 3 次调用 / 4,632 tokens；Run B 墙钟 20 秒在等待批准时到期，grant `expired`、动作取消、循环 `grant_expired`；Run C `max_steps=2` 触发 `limit_reached`/`limit_steps`；Run D 授权生效时 `run_command` 仍需人工批准（`approval_source=manual`、`grant_id` 空）并执行成功（exit 0、stdout `D1-MANUAL-OK`、`process_guard=windows_job`），继续循环后 `completed`（2 步 / 2,643 tokens），grant 以 `completed` 结束；审计 grant 记录无密钥、提示词、stdout 或运行时 token。证据 `build/d1-acceptance-evidence/`（仓库忽略）。Python **244 passed / 1 skipped**、前端 **75 passed / 14 文件**、Ruff/mypy 26 文件通过 | 真实模型验收仅覆盖本机 Windows 工作区与 `deepseek-chat`，未覆盖 WSL2/SSH 自治运行、OpenAI 适配器与供应商错误路径；台账真实供应商 usage 仅核对本次 4 个 run 的少量调用；撤回时正在运行的 `run_command` 按 TDR-020 §6.2 未定义、保持原语义；D2 已实现待验收，D3–D5 未开始 |
 | 有限自治与台账 UI（T-020 D1） | Windows 通过；打包 exe + headless Edge CDP；合成事件非真实模型 | 临时 home `build/ui-smoke-t020/home`、端口 4279：启动后注入合成循环与 `model.requested`/`responded`，页面显示“只读授权生效中”、`list_files、read_file`、倒计时与撤销按钮；Token 台账显示“调用 1”、`1,000` token、`read_file` 与 `code`；UI 撤销后显示“只读授权已撤销”、结束原因与“已取消”，事件新增 `agent.grant_revoked`/`agent.cancelled`，审计新增 `agent.grant_revoked`；390 视口 `scrollWidth=390`，控制台 0 error。结果 `build/ui-smoke-t020/result.json`、截图 `grant-revoked-{1440,390}.png`、日志 `smoke.log`（仓库忽略） | 合成循环与事件由脚本注入，**不是真实模型往返**；仅覆盖前台授权/撤销/台账展示，未覆盖过期提示与后台看门狗在 UI 的实时表现 |
 | 分发包重建（T-020 D1） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | `dist/Harness.exe` **21,730,585 字节** SHA-256 `687024a563e6ca8bb54cc2b5ebbfec1d6f003516c2549f30548dda6afbdc632a`；`dist/Harness` **24,126,408 字节** SHA-256 `f455dc61518e28789c101bda80b1498a12a5c1be084769c392a0d91b7fc2ab4b`（同步副本 `dist/Harness-linux-x86_64` 同哈希）；`.deb` **23,791,252 字节** SHA-256 `7008fbb82c0acbcc097942c7362b57649aa30eb26ac9c0e2cb5fe3609f2fbaf6`。三份包均验证 health、新资源 `index-DqhVeCmY.js`/`index-Cf_-rroc.css`、未认证 401、bootstrap 与 `--stop` 端口释放；Windows exe 另验空台账 200、未知 `data_class` 422 与 `run_limit=500`；Linux one-file 与 `.deb` 解包二进制通过标准 `verify.sh`。摘要 `build/win-verify-t020.json`；日志 `build/win-verify-t020.log`、`build/linux-build-t020.log`、`build/linux-verify-t020-{onefile,deb}.log` | 未在原生 Ubuntu 桌面复验；未 `apt install`/卸载；产物未签名；未在包内执行真实模型 D1 循环 |
 | 本机目录选择（T-022A） | Windows 打包 exe 与源码单测通过；真实人工点击未验证 | 认证 `POST /api/system/pick-directory` 启动短命子进程显示系统对话框，结果经临时 JSON 回传并校验为存在的绝对目录（≤1000 字符、拒绝相对/不存在/NUL 与控制字符）；忙 409、超时 504、不可用 501、失败 500、取消返回空路径；一次仅一个对话框；前端项目根与 `windows_local` 工作区根显示“浏览…”并自动填名（名称截断 200/100），WSL2/SSH 不显示；所选路径不写事件/审计。新增 14 项 Python 测试（picker 13 + desktop 分发 1）覆盖鉴权 401、成功/取消、忙、超时、不可用、畸形结果、CLI 短路与缺参数；前端新增项目面板 4 项与工作区回填断言。打包版 `Harness.exe --pick-directory` 子进程保持存活 6 秒且未提前写错误结果，证明对话框已启动；**未由人实际点击选择或取消**，证据 `build/ui-smoke-t022/picker-child.json` | 仅验证对话框启动，不验证人工交互；Linux 仅实现 zenity 分支并单测，未在真实桌面验证；未做目录浏览/列表；不保证所有 Windows 主题/缩放下的对话框外观 |
@@ -276,7 +280,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 策略可视化编辑（T-022B） | Windows 打包 exe 与源码测试通过；真实人工视觉复核未做 | 认证 `POST /api/policies/preview` 与 `POST /api/policies`：表单生成规范化 TOML 与统一 diff；保存要求先预览且表单变更使预览失效；未知字段/重复项/非法日期 422；现有文件存在校验问题时拒绝预览/保存 409（不覆盖未知内容）；12 位 SHA-256 指纹乐观并发（不一致 409）；旧文件备份 `policies.toml.<UTC>.bak`；临时文件 + `fsync` + `os.replace` 原子写入；`policy.updated` 审计（`source=ui`、前后指纹、备份名），审计失败回滚；`local_only` 云字段显式拒绝；手工编辑仍合法，`CloudEgressGate` 每次读取文件即时生效。新增 12 项 Python 测试（预览/差异、校验拒绝、创建+审计、备份、过期指纹、坏文件、审计回滚、401）与 3 项前端测试 | 未做真实人工点击编辑的视觉复核（随 T-014）；Linux 包仅标准冒烟；无策略版本历史/回滚与项目删除 |
 | 打包 UI 冒烟（T-022B） | 通过；打包 exe + headless Edge CDP | 临时 home `build/ui-smoke-t022b/home`、端口 4279：在“策略”标签新建 `smoke-policy`（`local_only`），预览后保存，列表刷新显示“仅本地”；策略文件包含 `[projects."smoke-policy"]` 与 `mode = "local_only"`，首次创建无备份；审计恰 1 条 `policy.updated`（`project=smoke-policy`、`source=ui`、`backup=null`）；1440 与 390 截图完成，390 视口 `scrollWidth=390`，控制台 0 error；`--stop` 返回 0。结果 `build/ui-smoke-t022b/result.json`，截图 `policy-1440.png`、`policy-390.png` | 仅覆盖新建 `local_only` 项目；编辑已有项目、备份与 409 冲突由单测覆盖；未由人实际点击完成视觉效果复核 |
 | 分发包重建（T-022B） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | `dist/Harness.exe` **24,732,666 字节** SHA-256 `3d082e96b574631c937eeacc5fcf40f96ebc6278abe9c7e49ed4ac3e278e245f`；`dist/Harness` **24,147,608 字节** SHA-256 `29504c776e69598248e43c6b97408693ae06396f38b535d732851b97a25e8303`（同步副本 `dist/Harness-linux-x86_64` 同哈希）；`.deb` **23,812,004 字节** SHA-256 `85089778c1ddbcf8fe6c7a9348a73396d28b7bb39f945573841237cf25abbf98`。Windows 包覆盖 health、新资源 `index-CmEeFJ-4.js`/`index-2RN4rOuD.css`、未认证 picker 401、空台账 200、bootstrap 与 `--stop`；Linux one-file 与 `.deb` 解包二进制通过标准 `verify.sh`（health/静态资源/401/bootstrap/`--stop` 端口释放），`.deb` 内二进制与 one-file 同哈希。日志 `build/win-build-t022b.log`、`build/win-verify-t022b.{log,json}`、`build/linux-build-t022b.log`、`build/linux-verify-t022b-{onefile,deb}.log`、`build/linux-deb-info-t022b.txt` | 未在原生 Ubuntu 桌面复验；未 `apt install`/卸载；产物未签名；Linux zenity 选择器未在真实桌面验证 |
-| 仓库复检 | 最新提交 `cd44439`（TDR-020 骨架）；T-019 实现已提交 `b1364d3` 并由用户验收；当前工作区为 2026-12-04 文档整理、T-020 D1 验收记录与 T-022A/T-022B 实现（含三份分包重建），**尚未提交、未推送**；T-022 待用户复核，T-014 视觉复核待做；真实远程 SSH 文件/命令执行未授权 | `git status --short --branch`、`git log -2 --oneline`（2026-12-04） |
+| 分发包重建（T-021 D2） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | `dist/Harness.exe` **24,749,080 字节** SHA-256 `d987fd7893fb2f417a2248c60752b85e97825fb2c7f1a18c9f4d83b4df98ce9f`；`dist/Harness` **24,167,152 字节** SHA-256 `f63c6ddc9f36da016a9a65e2978569c367c58fcf0370ec47a5b234589ba004a1`（同步副本 `dist/Harness-linux-x86_64` 同哈希）；`.deb` **23,833,136 字节** SHA-256 `163d93ecb2d2337b3b53c7c1399aceb126ac9402a308f07d63218cb72c6edb82`。Windows 包覆盖 health、根页面与 `index-CmEeFJ-4.js`/`index-2RN4rOuD.css`、未认证 `/api/runs`/`/api/usage` 与委派 GET/POST 401、认证后缺失父任务与缺失委派 404、空台账、bootstrap 与 `--stop` 端口释放；Linux one-file 与 `.deb` 解包二进制通过标准 `verify.sh`（health/静态资源/401/bootstrap/`--stop` 端口释放），`.deb` 内二进制与 one-file 同哈希。日志 `build/win-build-t021d2.log`、`build/win-verify-t021d2.{log,json}`、`build/linux-build-t021d2.log`、`build/linux-verify-t021d2-{onefile,deb}.log` | 未在原生 Ubuntu 桌面复验；未 `apt install`/卸载；产物未签名；D2 无 UI 入口，未做委派 UI 冒烟；未用真实模型发起委派 |
+| 仓库复检 | 最新提交 `cd44439`（TDR-020 骨架）；T-019 实现已提交 `b1364d3` 并由用户验收；当前工作区为 2026-12-04 文档整理、T-020 D1 验收记录、T-022A/T-022B 实现与 T-021 D2 实现（含三份分包重建），**尚未提交、未推送**；T-022/T-014 已由用户复核，T-021 D2 待验收；真实远程 SSH 文件/命令执行未授权 | `git status --short --branch`、`git log -2 --oneline`（2026-12-04） |
 
 ## 3. 环境事实（本机）
 
@@ -307,12 +312,13 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 事件日志 | ✅ | 每任务 JSONL、fsync、行号即 seq、损坏行显式报错；检查点事件严格解析，非法事件显式失败 | 单进程写入；无跨进程锁；无日志轮转 |
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
-| Web UI | ✅ 基础（T-017 已验收；T-014/T-015C 视觉与 T-022 复核待做） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示、检查与可视化编辑（T-022B：表单生成 TOML、差异预览、原子保存、时间戳备份、指纹冲突 409、`policy.updated` 审计）、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接，T-018 起含列目录/读文件与文件预览，T-019 起显示停止结果与 `process_guard`）、Agent 循环面板（启动、transcript、工具结果、继续与取消、D1 只读授权开关/倒计时/撤销）、Token 台账折叠面板（汇总、未完整性提示与项目/模型/工具/数据类别表）、Gitea 面板（连接状态、仓库、分支、提交、开放 PR/Issue、本机工作区与克隆表单）、工作区面板（登记、列表、只读探测、删除与能力矩阵、任务与动作的执行目标展示）、项目/工作区根“浏览…”原生目录选择（T-022A，仅项目根与 `windows_local`；WSL2/SSH 手工输入）、检索面板（索引状态、关键词检索、项目时间线、续跑摘要与重建）、全宽代码工作区（fetch/pull/变更/diff、分支创建、逐文件提交、推送与 PR 创建）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏八标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | T-017 检索面板已由用户验收（2026-12-04）；T-016B1/B2 工作区面板、绑定与目标展示已由用户批准（2026-12-04）；T-014 视觉方向与 T-015C 写操作 UI 待用户复核；T-014/T-017 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
+| Web UI | ✅ 基础（T-017/T-022/T-014 已验收；T-015C 视觉待复核） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示、检查与可视化编辑（T-022B：表单生成 TOML、差异预览、原子保存、时间戳备份、指纹冲突 409、`policy.updated` 审计）、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接，T-018 起含列目录/读文件与文件预览，T-019 起显示停止结果与 `process_guard`）、Agent 循环面板（启动、transcript、工具结果、继续与取消、D1 只读授权开关/倒计时/撤销）、Token 台账折叠面板（汇总、未完整性提示与项目/模型/工具/数据类别表）、Gitea 面板（连接状态、仓库、分支、提交、开放 PR/Issue、本机工作区与克隆表单）、工作区面板（登记、列表、只读探测、删除与能力矩阵、任务与动作的执行目标展示）、项目/工作区根“浏览…”原生目录选择（T-022A，仅项目根与 `windows_local`；WSL2/SSH 手工输入）、检索面板（索引状态、关键词检索、项目时间线、续跑摘要与重建）、全宽代码工作区（fetch/pull/变更/diff、分支创建、逐文件提交、推送与 PR 创建）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏八标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | T-017 检索面板已由用户验收（2026-12-04）；T-016B1/B2 工作区面板、绑定与目标展示已由用户批准（2026-12-04）；**T-014 与 T-022 已由用户完成视觉/交互复核（2026-12-04）**；T-015C 写操作 UI 待用户复核；T-014/T-017 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
 | 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **83 项**（15 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
-| 本机易用性 v1（T-022） | ⚠️ 代理侧实现与验证完成，待用户复核 | T-022A 原生目录选择：认证 `POST /api/system/pick-directory`；子进程系统对话框；路径校验、取消/忙/超时/不可用显式映射；前端项目根与 `windows_local` 工作区根“浏览…”与自动命名；不写事件/审计。T-022B 策略可视化编辑：认证预览/保存接口；表单生成规范化 TOML 与统一差异；现有文件校验问题拒绝覆盖；时间戳备份、原子写入、12 位指纹乐观并发（409）、`policy.updated` 审计与审计失败回滚；手工编辑仍合法。三份分发包重建并复验，打包 UI 冒烟通过。TDR-021 已 `Accepted` | **真实人工点击选择/取消未验证**（仅验证打包版对话框子进程启动）；Linux zenity 未在真实桌面验证；未做真实人工策略编辑视觉复核（随 T-014）；T-014 视觉复核待做 |
+| 本机易用性 v1（T-022） | ✅ 已实现并由用户复核（2026-12-04，`Done`） | T-022A 原生目录选择：认证 `POST /api/system/pick-directory`；子进程系统对话框；路径校验、取消/忙/超时/不可用显式映射；前端项目根与 `windows_local` 工作区根“浏览…”与自动命名；不写事件/审计。T-022B 策略可视化编辑：认证预览/保存接口；表单生成规范化 TOML 与统一差异；现有文件校验问题拒绝覆盖；时间戳备份、原子写入、12 位指纹乐观并发（409）、`policy.updated` 审计与审计失败回滚；手工编辑仍合法。三份分发包重建并复验，打包 UI 冒烟通过。TDR-021 已 `Accepted` | **代理未复验真实人工点击选择/取消**（仅验证打包版对话框子进程启动）；Linux zenity 未在真实桌面验证；用户 2026-12-04 完成视觉复核但未逐项留证；无策略版本历史/回滚与项目删除 |
+| 子代理委派 D2（T-021） | ⚠️ 代理侧实现与验证完成，待用户验收 | 用户显式 API `POST /api/runs/{parent_run_id}/delegations` 发起串行单子代理；子代理是一等 run，继承项目/工作区，metadata 携带 `parent_run_id`/`delegation_id`/成员序号，可按 ID 接回；父任务同时最多 1 个活动委派，深度 1，子代理再委派 422；父 JSONL 写 `delegation.started`/`member_started`/`member_ended`/`ended`；后台重启写 `delegation.interrupted(reason=backend_restart)` 与成员中断，子循环置 `interrupted` 并取消待批准动作；台账记录预算 12 步/900 秒（D3 才执行）、成员 loop/grant、tokens、`usage_unknown`、duration、失败位置；事件、台账与记忆索引预留 `task_id`/`owner`/`depends_on`/`ready` 且 v1 恒空；事件与审计不含提示词/回复/argv/密钥。新增 7 项测试；回归 **277 passed / 1 skipped**、mypy 29 源文件、Ruff 通过；三份分发包已重建并冒烟（Windows exe 验委派路由 401/404） | **未用真实模型发起委派**；无 UI 入口（D4）；无并行、树级预算执行、会话树终止（D3）；子 run 的 `run.status` 不随委派自动完成；重启后父/子 run 按 T-006 标 `interrupted`，需用户显式重启；D2 未覆盖 WSL2/SSH 子代理 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
-| Agent 循环 / 工具 | ✅ 基础 + D1 真实模型验收（T-011/T-018 已验收；T-020 D1 已实现并由用户 2026-12-04 验收，`Done`） | 模型只能按项目白名单提议至多一个工具调用（`run_command`、`list_files`、`read_file`）；默认创建待批准动作并人工推进；D1 起若本轮启用只读授权，`list_files`/`read_file` 自动批准执行并自动继续，`run_command` 仍逐次批准；回填 stdout/stderr 前 2 KiB、列目录条目与文件正文前 16 KiB；文件结果加 `logs`+`metadata`，`read_file` 另加 `code`，每步都经过策略；步数 1–12 与墙钟（最长 900 秒，含审批等待）为硬闸，总 token 1–200000 为软闸；供应商未报 usage 记 `usage_unknown` 且不估算；撤回即时取消待批准/已批准与只读动作；后台重启使活动授权失效且不重放；`GET /api/usage` 派生分类台账（项目/任务/模型/工具/数据类别）。T-011 真实模型与 UI 两轮循环已验证；D1 已于 2026-12-04 完成 4 个真实 `deepseek-chat` run（只读自动与撤回、墙钟过期、步数硬闸、命令人工审批，证据 `build/d1-acceptance-evidence/`） | 仍不是完整自主 Agent：无多工具/并行工具、文件写入、流式、循环分支/回滚、成本/价格换算；D1 令牌预算仅靠步数硬闸与 tokens 软闸；撤回时正在运行的 `run_command` 语义未定义（TDR-020 §6.2）；transcript 存 SQLite，无保留策略与内容扫描；D1 真实模型运行已覆盖 `list_files`/`read_file` 往返，但 WSL2/SSH 自治运行与 OpenAI 工具调用未验证；D2–D5 未开始 |
+| Agent 循环 / 工具 | ✅ 基础 + D1 真实模型验收（T-011/T-018 已验收；T-020 D1 已实现并由用户 2026-12-04 验收，`Done`） | 模型只能按项目白名单提议至多一个工具调用（`run_command`、`list_files`、`read_file`）；默认创建待批准动作并人工推进；D1 起若本轮启用只读授权，`list_files`/`read_file` 自动批准执行并自动继续，`run_command` 仍逐次批准；回填 stdout/stderr 前 2 KiB、列目录条目与文件正文前 16 KiB；文件结果加 `logs`+`metadata`，`read_file` 另加 `code`，每步都经过策略；步数 1–12 与墙钟（最长 900 秒，含审批等待）为硬闸，总 token 1–200000 为软闸；供应商未报 usage 记 `usage_unknown` 且不估算；撤回即时取消待批准/已批准与只读动作；后台重启使活动授权失效且不重放；`GET /api/usage` 派生分类台账（项目/任务/模型/工具/数据类别）。T-011 真实模型与 UI 两轮循环已验证；D1 已于 2026-12-04 完成 4 个真实 `deepseek-chat` run（只读自动与撤回、墙钟过期、步数硬闸、命令人工审批，证据 `build/d1-acceptance-evidence/`） | 仍不是完整自主 Agent：无多工具/并行工具、文件写入、流式、循环分支/回滚、成本/价格换算；D1 令牌预算仅靠步数硬闸与 tokens 软闸；撤回时正在运行的 `run_command` 语义未定义（TDR-020 §6.2）；transcript 存 SQLite，无保留策略与内容扫描；D1 真实模型运行已覆盖 `list_files`/`read_file` 往返，但 WSL2/SSH 自治运行与 OpenAI 工具调用未验证；D2 已实现待验收（无 UI/并行/树级预算），D3–D5 未开始 |
 | 分类 Token 台账（T-020 D1） | ⚠️ 代理侧通过；2026-12-04 真实供应商 usage 已核对并随 T-020 用户验收 | `GET /api/usage` 从追加式事件日志派生：配对 `model.requested` 与 `model.responded`/`model.failed`，按项目/任务/模型/工具/数据类别聚合调用数、已知/未知 usage、token、失败、未决与延迟；工具归属来自 `agent.tool_proposed`；缺失 usage 记 `usage_unknown` 且不估算，未决调用显式列入问题；支持 project/run_id/model/tool/data_class 过滤与 run_limit 1–500；台账为只读投影，事件日志仍是事实源；UI 显示汇总、未完整性提示与四张分类表。2026-12-04 真实模型 D1 验收的 4 个 run 均从供应商 usage 正确入账（如 Run A 3 次调用 / 4,632 tokens、Run D 2 次 / 2,643 tokens，未知 0、未决 0） | 只读本机事件日志，无价格/成本换算、无跨机器汇总、无保留策略；工具归属依赖同一步的 `agent.tool_proposed`，缺事件时归为无工具；真实供应商 usage 只核对本次少量调用；Ubuntu 未验证 |
 | 项目级数据边界（T-012 验收 B） | ✅ Windows 本机验收通过（2026-12-02 用户验收） | 真实 `BITONE - dev` 项目根仅作为元数据登记，策略 `local_only`；预检、真实模型调用与 Agent 循环首步均被 403 / `egress_blocked` 拒绝；不读密钥、不发请求、不创建动作；3 条 `egress.blocked` 审计不含正文；事件无提示词/工具输出 | 只验证了标签级策略，不做内容扫描；跨项目记忆尚未实现，未来实现时必须复用同一策略门；BITONE 内容未读取；Ubuntu 未验证 |
 | 数据出机策略 | ✅ Windows 基础 | 本机 `policies.toml`；未配置默认拒绝；`local_only` 禁止云模型；`cloud_allowed` 精确模型与数据类别白名单；发送前 `CloudEgressGate`；允许/拒绝写入 `audit.jsonl`；审计失败按拒绝处理；只读 UI 与检查表单；T-003 真实调用已强制经过同一检查，拒绝时 403 且不读密钥；T-018 文件工具续跑将列目录结果标为 `logs`/`metadata`，读文件另标 `code`，发送前仍走同一检查 | 数据类别由调用方声明，无内容扫描；策略文件依赖 OS 用户账户；无逐次发送确认；Ubuntu 未验证 |
@@ -444,7 +450,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
    不读密钥、不发请求；2026-12-02 用户验收通过。T-008 Windows 单文件启动器
    已由用户验收（2026-12-02，`281a003`）。T-013 Ubuntu 26.04 分发构建已完成
    代理侧工作，并在 2026-12-02 由用户在本机双系统整体验收（反馈“Ubuntu测试
-   非常良好”）；产物在 `dist/`。T-014 UI 刷新已实现，待用户视觉复核。T-015A
+   非常良好”）；产物在 `dist/`。T-014 UI 刷新已实现并由用户完成视觉复核
+   （2026-12-04）。T-015A
    只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；
    T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，真实远端 push/PR 仍待
    用户逐次授权验收。
@@ -456,13 +463,14 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
    逐次授权并审计）已在真实实验室主机完成探测/列表/读取，并通过三份分发包
    失败关闭验证，2026-12-04 已由用户验收；T-016D SSH 显式命令执行已实现，
    源码与三份分发包失败关闭验证通过，2026-12-04 已由用户验收，真实远程
-   成功/取消路径仍待用户逐次授权；T-015C 真实远端写与 T-014 视觉复核仍待用户
-   逐次授权/复核；T-018 只读文件工具 v0 已实现并通过用户验收（2026-12-04）；
+   成功/取消路径仍待用户逐次授权；T-015C 真实远端写仍待用户逐次授权；
+   T-018 只读文件工具 v0 已实现并通过用户验收（2026-12-04）；
    T-019 执行边界加固已按“扩展到 WSL2”实现并通过真实 Windows/WSL2/POSIX、
    三份分发包与 UI 冒烟，2026-12-04 用户验收；T-020 D1 有限自治与分类
    Token 台账已实现，源码/单测、三份分发包与打包 UI 冒烟通过，并于 2026-12-04
-   完成真实模型验收运行（4 个 run，证据 `build/d1-acceptance-evidence/`，待用户
-   复核）；D2–D5 未开始。
+   完成真实模型验收运行（4 个 run，证据 `build/d1-acceptance-evidence/`）；
+   T-020 D1 已于 2026-12-04 由用户验收；T-021 D2 委派台账 + 串行单子代理已
+   实现并通过单测/全量回归，待用户验收；D3–D5 未开始。
    T-007 Bifrost stdio MCP 保持 Deferred，待外部工程可用时由用户插入。
    TDR-016 已 `Accepted`；登记/探测、本机/WSL2 执行与只读文件、SSH 只读、
    SSH 显式命令执行与进程树终止（SSH 远端除外）已实现，但文件写入、SSH 真实
@@ -476,7 +484,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
    能力、文件写入工具、多供应商与本地模型、工程软件适配器、长任务性能监视与
    剩余 5 个验收样本。有限自治与子代理委派（含工作流台账）骨架见
    [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Accepted`；
-   D1 已实现并由用户 2026-12-04 验收，见 3.27；D2–D5 未完成）。
+   D1 已实现并由用户 2026-12-04 验收，见 3.27；D2 已实现待验收，见 3.29；
+   D3–D5 未完成）。
 9. **交付规则（2026-12-04）**：`AGENTS.md` 红线 9 已明确，代码/前端/打包配置/
    随包资源变更后必须当天重建并复验三份分发包（Windows exe、Linux one-file 与
    `.deb`），并把哈希/日志写入 STATUS/WORKBOARD；纯文档改动豁免但须在回复中说明。
@@ -513,14 +522,16 @@ T-019 已经用户验收（2026-12-04），基线切换为 **233 passed / 1 skip
 **26 源文件**（D1 已于 2026-12-04 由用户验收，T-020 标 `Done`；同日基线切
 244 / 75，`AGENTS.md` §6 已同步）。T-022B 实现后基线为 **270 passed / 1 skipped**、
 前端 **83 passed / 15 文件**、mypy **28 源文件**；三份分发包已按 T-022B 重建并
-复验，待 T-022 用户复核/验收后切换 `AGENTS.md` §6 基线。
+复验；2026-12-04 用户完成 T-022/T-014 复核，`AGENTS.md` 已切到该基线。
+T-021 D2 实现后当前为 **277 passed / 1 skipped**、前端 **83 / 15**、mypy
+**29 源文件**（D2 新增 7 项，待用户验收后切换基线）。
 T-013 用户整体验收通过后，用户指示调整 UI
 并提供 DSH Web UI 源码参考包；T-014 已实现三栏工作台、右栏标签、统一 token、
 明暗主题与窄屏适配，不引入 DSH 插件架构。T-015A 只读 Gitea、T-015B 克隆与
 本机工作区、详情超时修复均已由用户验收，TDR-015 转 `Accepted`。T-015C
 分支/提交/推送/PR 已实现并通过本机 UI 冒烟（创建功能分支与本机提交）；真实
 远端 push 与 PR 创建仍需用户逐次确认，T-015 状态保持 `In Progress`。
-TDR-014 仍为 `Proposed`，T-014 视觉方向尚待用户复核。
+TDR-014 已转 `Accepted`（2026-12-04 用户完成视觉与交互复核）。
 
 2026-12-02 用户批准 **Workspace v1** 立项并拍板四项边界：项目与工作区一对多；
 工作区主配置放 Harness 本机目录、仓库文件可选且密钥永不入仓；SSH 首版使用
@@ -564,7 +575,7 @@ TDR 定义委派授权、树级预算与停止、工作负载隔离与会话树�
 
 同日在起草 TDR 时另拍板十三项（详见
 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) §2.1；该 TDR 已转
-`Accepted`，D1 已验收，D2–D5 未实现）：授权取**混合**（只读工具在授权范围内自动执行，`run_command`
+`Accepted`，D1 已验收，D2 已实现待验收，D3–D5 未实现）：授权取**混合**（只读工具在授权范围内自动执行，`run_command`
 与写入仍逐次审批）；**有限自治与子代理委派合并为一份 TDR**，统一授权/预算/停止；
 **子代理为一等 run**（`parent_run_id` + `delegation_id`，可按 ID 接回）；
 **v1 沿用现有三工具**，写入工具另立 TDR；**授权绑定单次 run / 委派、结束即失效**

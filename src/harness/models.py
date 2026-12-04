@@ -888,6 +888,150 @@ class AgentLoopView(AgentLoop):
     wall_clock_remaining_seconds: int = 0
 
 
+DelegationStatus = Literal[
+    "starting",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+]
+DELEGATION_ACTIVE_STATUSES: frozenset[DelegationStatus] = frozenset(
+    {"starting", "running"}
+)
+DelegationOutcome = Literal[
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+    "limit_reached",
+]
+
+
+class DelegationCreate(BaseModel):
+    """User-initiated single-subagent delegation for one parent run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    phase: str | None = Field(default=None, max_length=100)
+    provider: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    profile: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    model: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=20_000)
+    data_classes: list[DataClass] = Field(
+        default_factory=_default_data_classes,
+        max_length=8,
+    )
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=1024, ge=1, le=8192)
+    max_steps: int = Field(default=6, ge=1, le=12)
+    max_total_tokens: int = Field(default=20_000, ge=1, le=200_000)
+    grant: AutonomyGrantRequest | None = None
+
+    @field_validator("name", "prompt", "phase")
+    @classmethod
+    def _clean_delegation_text(
+        cls,
+        value: str | None,
+        info: ValidationInfo,
+    ) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value and info.field_name in {"name", "prompt"}:
+            raise ValueError(f"{info.field_name} must not be blank")
+        if "\x00" in value:
+            raise ValueError(f"{info.field_name} must not contain NUL")
+        return value
+
+    def to_loop(self) -> AgentLoopCreate:
+        return AgentLoopCreate(
+            provider=self.provider,
+            profile=self.profile,
+            model=self.model,
+            prompt=self.prompt,
+            data_classes=self.data_classes,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            max_steps=self.max_steps,
+            max_total_tokens=self.max_total_tokens,
+            grant=self.grant,
+        )
+
+
+class DelegationBudget(BaseModel):
+    """Reserved tree budget; D2 records it but D3 enforces it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_steps: int = 12
+    max_wall_clock_seconds: int = 900
+
+
+class DelegationMember(BaseModel):
+    """One subagent slot in a delegation; D2 always has exactly one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int = 1
+    label: str
+    phase: str | None = None
+    child_run_id: str
+    loop_id: str = ""
+    grant_id: str = ""
+    status: DelegationStatus = "starting"
+    outcome: str = ""
+    started_at: str
+    ended_at: str = ""
+    duration_ms: int = 0
+    steps: int = 0
+    tokens: int = 0
+    usage_unknown: bool = False
+    failure_position: str = ""
+    task_id: str = ""
+    owner: str = ""
+    depends_on: list[str] = Field(default_factory=list)
+    ready: bool | None = None
+
+
+class Delegation(BaseModel):
+    """Persisted delegation ledger entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    parent_run_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    child_run_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    name: str
+    project: str
+    workspace_id: str = ""
+    provider: str
+    profile: str
+    model: str
+    status: DelegationStatus
+    phase: str | None = None
+    budget: DelegationBudget = Field(default_factory=DelegationBudget)
+    members: list[DelegationMember] = Field(default_factory=list)
+    stop_reason: str = ""
+    error_type: str = ""
+    error_detail: str = ""
+    created_at: str
+    updated_at: str
+    ended_at: str = ""
+    task_id: str = ""
+    owner: str = ""
+    depends_on: list[str] = Field(default_factory=list)
+    ready: bool | None = None
+
+
+class DelegationView(Delegation):
+    """Delegation plus the child run and its latest loop for resume."""
+
+    child_run: Run | None = None
+    child_loop: AgentLoopView | None = None
+
+
 MemoryDocKind = Literal["run", "event", "artifact"]
 
 
@@ -905,6 +1049,10 @@ class MemoryHit(BaseModel):
     created_at: str
     updated_at: str
     workspace_id: str = ""
+    task_id: str = ""
+    owner: str = ""
+    depends_on: list[str] = Field(default_factory=list)
+    ready: bool | None = None
     rank: float | None = None
 
 
@@ -941,6 +1089,10 @@ class MemoryTimelineEntry(BaseModel):
     created_at: str
     updated_at: str
     workspace_id: str = ""
+    task_id: str = ""
+    owner: str = ""
+    depends_on: list[str] = Field(default_factory=list)
+    ready: bool | None = None
 
 
 class MemoryTimeline(BaseModel):
