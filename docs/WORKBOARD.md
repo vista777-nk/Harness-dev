@@ -29,7 +29,7 @@
 | T-008 | P3 | Windows 启动器打包与后台停止入口 | packaging | Qoder | Done（2026-12-02 用户验收通过；已手动提交 `281a003`） | 构建 `dist\Harness.exe`；运行后启动本机后台、health 200、UI 可打开；双击打开系统浏览器；重复启动复用同一后台并弹出“Harness 已在运行”；UI“停止后台”或 `--stop` 能优雅停止并释放端口 | 见第 3.11 节 |
 | T-013 | P2 | Ubuntu 26.04 分发构建与停止入口 | packaging | Qoder | Done（2026-12-02 用户验收：反馈“Ubuntu测试非常良好”；具体命令/截图未书面提供，代理未复跑） | 在 Ubuntu 26.04 x86_64 构建 one-file `Harness` 与 `harness-workbench` `.deb`；启动后台、health/静态资源/bootstrap 200；重复启动复用；`--stop` 与 UI 停止释放端口；原生双系统桌面、浏览器与 Secret Service 由用户复核 | 见第 3.12 节 |
 | T-014 | P2 | UI 设计刷新：三栏工作台、token 主题与窄屏适配 | ui | Qoder | Done（2026-12-04 用户完成视觉与交互复核；三栏、标签、主题与窄屏行为通过） | 保持功能与 API 不变；宽屏三栏（任务导航 / 任务详情 / 运行控制）；统一 token 与明暗主题；窄屏可读可操作；现有 Python/Vitest 回归通过；回环浏览器截图证据 | 见第 3.13 节 |
-| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A/B 与详情超时修复用户已验收；T-015C 分支/提交/推送/PR 已实现并通过真实回环 Gitea 的本机 UI 冒烟，真实远端 push/PR 待用户逐次授权验收；TDR-015 `Accepted`） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；写上下文、功能分支、逐文件提交、受保护分支拒绝、确认后 push 与 PR 创建、审计；`pytest` **176 passed**、`ruff`、`mypy`、前端 **51 passed** 与构建通过；三份分发包已重建并冒烟；真实 Gitea 克隆/读取/本机提交由用户与代理验收 | 见第 3.14–3.17 节 |
+| T-015 | P1 | 实验室 Gitea 集成：回环只读浏览，再分阶段克隆/写入/PR | integration | Qoder | In Progress（2026-12-02 T-015A/B 与详情超时修复用户已验收；T-015C 分支/提交/推送/PR 已实现并通过真实回环 Gitea 的本机 UI 冒烟；**2026-12-05 真实远端 push 与 PR 创建成功，PR #2 open，待用户验收**；TDR-015 `Accepted`） | 无令牌/隧道未开/令牌被拒/正常四种状态；仓库、分支、提交、开放 PR/Issue 只读；令牌不落盘、不回传；克隆、本机工作区状态/diff、fetch、`pull --ff-only`；脏工作区拒绝 pull；写上下文、功能分支、逐文件提交、受保护分支拒绝、确认后 push 与 PR 创建、审计；真实远端 push 生成 `[new branch]` 并创建 PR #2，审计无令牌；`pytest` 当前 **277 / 1 skipped**、`ruff`、mypy **29**、前端 **83 / 15**；三份分发包已重建并冒烟；真实 Gitea 克隆/读取/本机提交/远端写由用户与代理验收 | 见第 3.14–3.17 节及 §4 前 2026-12-05 记录 |
 | T-016 | P1 | Workspace v1：项目/工作区一对多与 Windows/WSL2/SSH 三端目标边界 | workspace | Qoder | In Progress（2026-12-04 用户审阅后指示继续；T-016A 设计冻结，T-016B 分阶段实现） | 设计已冻结；实现按 T-016B1/B2/C/D 分阶段，未实现能力在矩阵中显式为 false | `docs/decisions/TDR-016-workspace-model.md` |
 | T-016B1 | P1 | Workspace v1 第一阶段：登记/探测/状态/UI 与 `run.workspace_id` | workspace | Qoder | Done（2026-12-04 用户审阅后指示继续；已提交并推送 `55925a8`） | 注册表 schema、local/WSL2 探测、审计、API 与面板；`run_command` target 路由留到 T-016B2 | 见第 3.20 节 |
 | T-016B2 | P1 | Workspace v1 第二阶段：`run_command` 接到 target 抽象并实现 WSL2 显式执行 | workspace | Qoder | Done（2026-12-04 用户批准；改动待提交） | 工作区绑定任务按 target 解析 cwd/可执行文件；WSL2 通过 `wsl.exe --cd ... --exec` 执行；停止结果未知需显式标注；能力矩阵 `run` 开放；审计 `workspace.command` | 见第 3.21 节 |
@@ -38,8 +38,8 @@
 | T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Done（2026-12-04 用户验收：反馈“没什么问题”；基线已更新为 189/55） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节；[TDR-017](decisions/TDR-017-memory-retrieval.md) |
 | T-018 | P1 | 只读文件工具 v0：`list_files`/`read_file` 模型工具与三端范围 | agent | Qoder | Done（2026-12-04 用户验收：反馈“没问题，继续吧”；基线 231/67） | 模型可提议、逐次审批；列目录 200 项上限并排除固定目录；读文件仅 UTF-8/256 KiB；敏感名/排除目录/根外路径拒绝；本机与真实 WSL2 文件动作、审计不含正文；`pytest` **231 passed**、前端 **67 passed / 13 文件**、Ruff/mypy 通过；三份分包重建并冒烟 | 见第 3.24 节；[TDR-016](decisions/TDR-016-workspace-model.md) |
 | T-019 | P1 | 执行边界加固：进程树终止（Windows Job Object / POSIX 进程组 / WSL2 进程组） | runtime | Qoder | Done（2026-12-04 实现、真实 Windows/WSL2/POSIX 验证、三份分包与 UI 冒烟；同日用户验收） | 超时/取消/后台关闭终止整棵进程树；本地 Windows 与 POSIX、WSL2 给出可验证的 `process_tree_terminated`，失败或 SSH 远端仍显式 `unknown`；不宣称沙箱 | 见第 3.25 节；[TDR-019](decisions/TDR-019-execution-boundaries.md) |
-| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | Done（2026-12-04 用户验收；D1 只读自动+撤回、墙钟/步数硬闸、命令人工审批均通过真实模型验收；D2–D5 转 T-021；D2 已实现待验收） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
-| T-021 | P1 | 有限自治 D2–D5：子代理一等 run、树级预算、任务板与协作预留 | agent | Qoder | In Progress（2026-12-04 开始 D2；D2 已实现，三份分包重建/冒烟与代理侧验证完成，待用户验收；D3–D5 未开始） | 按 TDR-020 §5 D2–D5；子代理 run、授权绑定、树级 12 步/900 秒硬闸与 token 软闸、`delegation.interrupted`、只读自动可见事件 | [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)；D2 见第 3.29 节 |
+| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | Done（2026-12-04 用户验收；D1 只读自动+撤回、墙钟/步数硬闸、命令人工审批均通过真实模型验收；D2–D5 转 T-021；D2 已于 2026-12-05 验收） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
+| T-021 | P1 | 有限自治 D2–D5：子代理一等 run、树级预算、任务板与协作预留 | agent | Qoder | In Progress（2026-12-05 D2 验收通过，D2 `Done`；D3–D5 未开始） | 按 TDR-020 §5 D2–D5；子代理 run、授权绑定、树级 12 步/900 秒硬闸与 token 软闸、`delegation.interrupted`、只读自动可见事件 | [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)；D2 见第 3.29 节 |
 | T-022 | P1 | 本机易用性 v1：原生目录选择与策略可视化编辑 | ui | Qoder | Done（2026-12-04 用户复核通过；目录选择与策略保存已随 T-014 一并复核） | 原生目录对话框回填项目/Windows 工作区根并自动命名；策略表单生成 TOML、差异预览、原子写入、备份、冲突检查与审计；不新增远程入口与数据出机 | 见第 3.28 节；[TDR-021](decisions/TDR-021-local-usability.md) |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
@@ -850,7 +850,7 @@
 - 未验证：慢速/拥塞隧道下的重复压测；10 秒读取超时为经验阈值；用户尚未对修复
   后的截图做验收；T-015C 写入能力仍未实现。
 
-### 3.17 T-015C 分支、提交、推送与 PR（2026-12-02，实现与本机 UI 冒烟完成，真实远端写待授权）
+### 3.17 T-015C 分支、提交、推送与 PR（2026-12-02 实现与本机 UI 冒烟；2026-12-05 真实远端写完成）
 
 - 前置验收：用户 2026-12-02 确认 T-015B 与详情超时修复“验收通过”，批准更新
   文档并继续 T-015C；TDR-015 转 `Accepted`。T-015A/B 的真实令牌与手动隧道
@@ -893,6 +893,17 @@
   `code-workspace-write-390.png`、`code-workspace-forms-1440.png`（仓库忽略）。
   **未点击 push 或创建 PR**，未向远端写入；临时 backend 已用
   `harness-launcher.exe --stop` 优雅停止并清理 `runtime.json`。
+- 真实远端写（2026-12-05，Qoder 应用内浏览器，临时 home
+  `build/live-t015c-20261205/home`、打包 exe、端口 4277、真实手动隧道与
+  `RZTL/pilot-sandbox`）：克隆、`feature/t015c-live-20261205` 分支与提交
+  `42aee23` 完成后，首次 push 被本地错误提示为“无法连接”；隔离
+  `git push --dry-run` 复现 Gitea `remote: Forbidden` / HTTP 403，账号级
+  `admin/push/pull=true`、仓库非镜像/归档、仅 `main` 受保护，判定为 PAT 缺少
+  写作用域。用户更新 `gitea:lab` 令牌后重试成功：远端分支指向
+  `42aee2312d0164d4d147bebb9a8eff6b2f2ba232`，随后创建 PR #2（open，base
+  `main`，head 同分支，`mergeable=true`）。未合并、未批准、未删除分支；审计
+  无令牌。证据见 §4 前 2026-12-05 记录及 `build/t015c-push-success.png`、
+  `build/t015c-pr-success.png`、`build/t015c-live-verify.log`。
 - 分发包（2026-12-02，文档收口后按当前 T-015C 源码再次重建）：Windows 用
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File
   "packaging/windows/build.ps1"` 重建；Linux 在 WSL 源目录
@@ -917,11 +928,11 @@
   哈希一致；日志 `build/linux-build-docs-20261202.log`、
   `linux-verify-docs-20261202.log`、`linux-package-check-docs-20261202.log`、
   `linux-deb-check-docs-20261202.log`。
-- 未验证：真实远端 push 与 PR 创建（需用户逐次确认和一次性功能分支）；受保护
-  分支远端拒绝、Gitea PR 字段/审批规则；原生 Ubuntu 包内写操作；写入令牌 scope
-  最小化与轮换；T-015C 新包未在原生 Ubuntu 桌面复验。
-- 状态：`In Progress`；TDR-015 `Accepted`，但真实远端写未验收前不宣称端到端
-  完成。测试基线已按用户批准更新为 **176 / 51**。
+- 未验证：受保护分支的远端拒绝、Gitea PR 字段/审批规则；原生 Ubuntu 包内写
+  操作；写入令牌最小权限与轮换流程；T-015C 新包未在原生 Ubuntu 桌面复验。
+- 状态：`In Progress`；T-015C 真实远端 push/PR 已完成，待用户验收；TDR-015
+  `Accepted`。实现时基线 **176 / 51**，当前全量基线 **277 / 1 skipped**、
+  前端 **83 / 15**、mypy **29**。
 
 ### 3.18 T-016 Workspace v1 设计（2026-12-02 起草；2026-12-04 T-016A 冻结）
 
@@ -1543,9 +1554,9 @@
   WSL2/SSH 目标的自治运行、OpenAI 适配器与断网/供应商错误路径；台账的供应商
   真实 usage 与失败事件仅单测覆盖；撤回时正在运行的 `run_command` 按 TDR-020
   §6.2 仍未定义，只取消待批准/已批准与只读动作；D3–D5（并行、树级预算、
-  UI 与任务板）未开始，D2 已实现待验收（见 3.29）；桌面与远端进程树仍不在范围。
+  UI 与任务板）未开始，D2 已于 2026-12-05 验收（见 3.29）；桌面与远端进程树仍不在范围。
 - 状态：`Done`（2026-12-04 用户验收：D1 标 Done、TDR-020 转 `Accepted`、
-  测试基线切 244 / 75；D2–D5 转 T-021；D2 已实现待验收（3.29）、D3–D5 未开始）。
+  测试基线切 244 / 75；D2–D5 转 T-021；D2 已于 2026-12-05 验收（3.29）、D3–D5 未开始）。
 
 ### 3.28 T-022 本机易用性 v1（2026-12-04 实现；用户复核通过）
 
@@ -1624,7 +1635,7 @@
 - **验收（2026-12-04）**：用户反馈“复核完了，继续推进”；T-022 与 T-014 标
   `Done`，TDR-014 转 `Accepted`，`AGENTS.md` 基线切 270 / 83 / 28。
 
-### 3.29 T-021 D2 单子代理与委派台账（2026-12-04 实现，待用户验收）
+### 3.29 T-021 D2 单子代理与委派台账（2026-12-04 实现；2026-12-05 用户验收）
 
 - 范围：TDR-020 §5 D2；**只做台账事件契约 + 单子代理串行**，不做并行、
   树级预算执行、子代理树 UI 或任务板（D3–D5）。
@@ -1675,6 +1686,8 @@
   `build/win-build-t021d2.log`、`build/win-verify-t021d2.{log,json}`、
   `build/linux-build-t021d2.log`、`build/linux-verify-t021d2-{onefile,deb}.log`。
   未做委派 UI 冒烟与真实模型委派；详细哈希见 STATUS §2。
+- 验收（2026-12-05）：用户反馈“T-021 D2验收无误”，D2 标 `Done`，测试
+  基线切 **277 passed / 1 skipped、前端 83 / 15、mypy 29 源文件**。
 
 ## 4. 已确认与待用户决策
 
@@ -1730,6 +1743,34 @@ Python **233 passed / 1 skipped**、前端 **68 passed / 13 文件**（mypy 25 �
 文件），见 3.25；2026-12-04 用户验收，状态 `Done`。SSH 远端保持
 `unknown`，不宣称沙箱。
 
+2026-12-05 用户验收 T-021 D2（反馈“T-021 D2验收无误”），D2 标 `Done`，
+基线切 **277 / 83 / 29**。同日拍板当前开发顺序：**T-015C 真实远端 push/PR
+（已完成，待用户验收）→ T-016 剩余事项（决断先讨论）→ T-018 写入（决断先讨论）
+→ T-021 D3**；以下保留顺序但暂不启动：**T-021 D4 → T-021 D5 → T-017 v2 →
+T-007**。
+
+2026-12-05 00:17 T-015C 真实远端写首次尝试（内置浏览器）：克隆、一次性分支
+与提交已完成；UI 推送报“无法连接”，远端未产生新分支或 PR。随后核对隧道可用
+（未认证 `/api/v1/version` 返回 403，带令牌仓库详情返回 200）；同一令牌查询
+仓库返回账号级 `admin/push/pull=true`，仓库非镜像/非归档，分支保护仅 `main`；
+隔离环境 `git push --dry-run` 复现同一推送被 Gitea 以
+`remote: Forbidden` / `error: 403` 拒绝，因此最可能为 `gitea:lab` PAT 缺少
+写作用域，而非隧道不可达。证据：`build/t015c-token-check.log`、
+`build/t015c-push-dryrun.log`、`build/live-t015c-20261205/home/data/audit.jsonl`。
+另发现 UI 把该 403 误报为“无法连接”，原因是 `_failure` 先匹配
+`unable to access`；已记录为待修缺陷，待 T-015C 完成后修复并重建三包。
+
+2026-12-05 00:25 用户更新 `gitea:lab` 令牌后重试：审计记录
+`credential.rotate`（指纹 `e242509c1df9`），随后 push 成功并返回
+`[new branch]`；远端分支 `feature/t015c-live-20261205` 指向
+`42aee2312d0164d4d147bebb9a8eff6b2f2ba232`。UI 显示“已推送分支…”，PR 表单
+启用；填写标题“test: T-015C live push and PR acceptance”后创建 **PR #2**
+（`open`，base `main`，head 同分支，`mergeable=true`）。未合并、未批准、未删除
+分支。审计含 `gitea.push` 与 `gitea.pull_request` 的 attempt/ok，未出现令牌。
+证据：`build/t015c-push-success.png`、`build/t015c-pr-success.png`、
+`build/t015c-live-verify.log`、`build/live-t015c-20261205/home/data/audit.jsonl`。
+T-015C 真实远端写完成，待用户验收。
+
 ### 4.1 2026-12-04 用户拍板：DSH 借鉴范围与子代理方向
 
 用户在对照交接书与 DSH 参考包做差距评审后确认以下范围（本节为决策记录，
@@ -1742,7 +1783,7 @@ Python **233 passed / 1 skipped**、前端 **68 passed / 13 文件**（mypy 25 �
 2. **子代理树 / agent team 后面要引入**。确认为后续方向，尚未实现，不得宣称
    可用。骨架 TDR 已起草（见第 6 条与
    [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)，`Accepted`；
-   D1 已验收、D2 已实现待验收、D3–D5 未实现），须定义：委派授权粒度（父任务一次性范围授权还是逐次审批）、树级 token 预算
+   D1 已验收、D2 已于 2026-12-05 验收、D3–D5 未实现），须定义：委派授权粒度（父任务一次性范围授权还是逐次审批）、树级 token 预算
    与停止条件、按工作区的记忆/经验隔离、会话树终止。前置依赖：T-019 进程树终止
    （当前只覆盖单棵树，SSH 远端仍 `unknown`）、分层记忆（当前只有 T-017 元数据
    检索）、分类 Token 台账。委派授权**必须复用 `CloudEgressGate`**：委派授权
@@ -1832,11 +1873,12 @@ T-017 预留 `workspace_id` 的做法），否则做到协作层时要迁移已�
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
 3. ~~是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。~~ 已于 2026-12-04
    文档整理中收敛（COLLABORATION 0.2），无需再决策。
-4. T-014 的视觉方向与信息架构需由用户复核；T-015A/B 已由用户验收，T-015C
-   代码工作区的分支、提交、推送与 PR 表单需用户做视觉/交互验收。
-5. T-015C 真实远端 push 与 PR 创建需用户逐次授权；只使用一次性功能分支与
-   独立的最小权限写入令牌；Harness 不会直推受保护 `main`、force push、自动
-   合并或自我批准。
+4. T-014 的视觉方向与信息架构已由用户复核；T-015A/B 已由用户验收，T-015C
+   代码工作区已用于真实 push/PR，待用户验收。
+5. ~~T-015C 真实远端 push 与 PR 创建需用户逐次授权。~~ 已于 2026-12-05 使用
+   一次性功能分支 `feature/t015c-live-20261205`、提交 `42aee23` 与更新后的
+   `gitea:lab` 令牌完成真实 push 与 PR #2（open）；未直推受保护 `main`、
+   force push、自动合并或自我批准，未删除分支。
 6. T-013 通过的构建产物是否纳入后续发布与是否确定许可证（开源前必须决定）。
 7. TDR-020 §6.2 剩余 3 项未决事项：深度/并发/步数/墙钟是否按项目配置（默认
    1/2/12/900 已定）、撤回时正在执行的 `run_command` 是否一并终止与是否必填
@@ -1855,10 +1897,10 @@ T-017 预留 `workspace_id` 的做法），否则做到协作层时要迁移已�
   target 路由，仅显式 argv，禁止交互 shell、自动重连与远端写入；本机与三份
   分发包失败关闭、预检审计与停止语义已通过，真实远程成功/超时/取消需用户
   逐次授权后执行并补证据。代码再变需再次重建三份包。
-- T-015C 已实现并通过本机 UI 冒烟；下一步由用户打开代码工作区，在一次性功能
-  分支上逐次确认 push 与 PR 创建。代理不代替用户确认远程写。
-- T-014 UI 刷新与 T-015B/C 代码工作区待用户视觉/交互复核；批准后再更新
-  TDR-014。
+- T-015C 已实现并通过本机 UI 冒烟；2026-12-05 在内置浏览器完成真实远端
+  push 与 PR 创建（PR #2 open），待用户验收。代理不代替用户确认远程写。
+- T-014 UI 刷新已由用户完成视觉/交互复核；T-015C 代码工作区的真实写路径已
+  通过，仍需用户验收。
 - 旧顺序“Gitea 完成后立即 T-007”已由 5.1 重新论证取代：T-007 保持 Deferred，
   优先补齐工作记忆/检索、只读文件工具与执行硬化；Bifrost 工程可用时再由用户
   决定是否插入。
@@ -1911,7 +1953,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 
 | 顺序 | 候选 | 价值 | 主要风险 / 依赖 |
 |---|---|---|---|
-| P0 | 收口 T-015C 真实 push/PR；T-014 视觉复核；确认三份已重建分发包 | 关闭当前未验收循环 | 远端写必须用户逐次确认；一次性功能分支 |
+| P0 | 收口 T-015C 真实 push/PR（2026-12-05 已完成，待用户验收）；确认三份已重建分发包 | 关闭当前未验收循环 | 远端写必须用户逐次确认；一次性功能分支；PR #2 open，不合并/删除 |
 | P0.5 | T-016A 评审 TDR-016；冻结工作区 schema、错误码与审计字段（**已完成，2026-12-04 用户审阅后转 `Accepted`**） | 避免记忆/执行返工 | 只设计，不实现；用户评审 |
 | P1 | T-017 工作记忆与检索 v1：SQLite FTS5 索引 run 标题/事件摘要/产物名、项目时间线、确定性“续跑摘要”；可选模型摘要必须走出机策略与显式操作（**已完成，2026-12-04 用户验收；仅元数据**） | 直接服务“找到昨天并继续” | 先只索引元数据；内容检索、向量化与保留策略需用户决定；记录预留 `workspace_id` |
 | P1.5 | T-016B Workspace v1：B1 登记/探测/状态/UI 已验收（2026-12-04，`55925a8`）；B2 target 路由与 WSL2 显式执行已验收（2026-12-04，待提交）；B3 SSH 只读已完成真实实验室探测/列表/读取与三份分发包复验，2026-12-04 用户验收（3.22）；T-016D SSH 显式执行已实现并通过失败关闭/三份分包复验，2026-12-04 用户验收（真实远程仍未授权，3.23） | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
@@ -1981,7 +2023,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 账户计费、用户可编排 DAG/定时流水线、滚动几何（见 §4.1 与 TDR-014 §2.3）。
 **已确认后续引入**：有限自治 + 子代理树 / agent team（多 Agent 协作）+ 工作流
 台账层，骨架见
-[TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Accepted`，D1 已验收、D2 已实现待验收、D3–D5 未实现）。
+[TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Accepted`，D1 已验收、D2 已于 2026-12-05 验收、D3–D5 未实现）。
 
 交接快照：`docs/HANDOFF-2026-12-02.md` 已标注为历史快照（2026-12-04 后被
 STATUS/WORKBOARD 取代）；尚无 2026-12-04 之后的交接快照。

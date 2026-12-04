@@ -56,6 +56,21 @@ All notable changes to Harness are documented in this file.
 
 ### Changed
 
+- T-015C 真实远端写完成（2026-12-05，纯文档）：用户更新 `gitea:lab` 令牌
+  （审计 `credential.rotate`，指纹 `e242509c1df9`）后，通过内置浏览器将
+  `feature/t015c-live-20261205`（提交 `42aee23`）推送到真实
+  `RZTL/pilot-sandbox`，并创建 PR #2（open，base `main`，`mergeable=true`）；
+  未合并、批准或删除分支，审计无令牌。首次推送因 PAT 缺少写作用域被 Gitea
+  以 403 拒绝；UI 将其误报“无法连接”的 `_failure` 匹配顺序缺陷待修。证据：
+  `build/t015c-push-success.png`、`build/t015c-pr-success.png`、
+  `build/t015c-live-verify.log`、`build/live-t015c-20261205/home/data/audit.jsonl`；
+  详见 `docs/WORKBOARD.md`。
+- T-021 D2 验收收口（2026-12-05，纯文档）：用户反馈“T-021 D2验收无误”，
+  D2 标 `Done`，`AGENTS.md` 升 **0.9** 并把测试基线切到 **277 passed /
+  1 skipped、前端 83 passed / 15 文件、mypy 29 源文件**；同步 WORKBOARD、
+  STATUS、README 与 TDR-020，并记录后续开发顺序：T-015C 真实写 → T-016 剩余
+  → T-018 → T-021 D3，之后 D4 → D5 → T-017 v2 → T-007。本轮未改代码，
+  未重建分发包。
 - T-022/T-014 验收收口（2026-12-04，纯文档）：用户完成 T-022 与 T-014 的
   视觉/交互复核并指示继续；T-022、T-014 标 `Done`，TDR-014 转 `Accepted`，
   `AGENTS.md` 升 **0.8** 并把测试基线切到 **270 passed / 1 skipped、前端
