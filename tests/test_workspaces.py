@@ -465,6 +465,26 @@ def test_ssh_quoting_handles_spaces_and_quotes() -> None:
     )
 
 
+def test_ssh_transfer_errors_distinguish_auth_from_path_permission() -> None:
+    auth = workspace_module._CommandResult(
+        255,
+        "",
+        "researcher@lab.example: Permission denied (publickey,password).",
+    )
+    with pytest.raises(WorkspaceError) as auth_error:
+        WorkspaceService._raise_sftp_failure(auth, "远端目录读取")
+    assert auth_error.value.error_type == "ssh_auth_failed"
+
+    denied = workspace_module._CommandResult(
+        1,
+        "",
+        "Couldn't canonicalize: Permission denied",
+    )
+    with pytest.raises(WorkspaceError) as path_error:
+        WorkspaceService._raise_sftp_failure(denied, "远端目录读取")
+    assert path_error.value.error_type == "workspace_permission_denied"
+
+
 def test_ssh_probe_uses_strict_host_keys_and_reports_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -812,6 +832,18 @@ def test_ssh_file_operations_require_authorization_and_stay_in_root(
     assert transfer[-1]["operation"] == "list"
     assert transfer[-1]["result"] == "failed"
     assert transfer[-1]["error_type"] == "workspace_path_outside_root"
+
+
+def test_sftp_list_parser_accepts_masked_permission_bits() -> None:
+    entries = workspace_module._parse_sftp_entries(
+        "-rw-******    ? 1000     1000        29068 Oct 10 10:37 00-导论讲义.md\r\n",
+        "/srv/project/学习笔记",
+    )
+    assert len(entries) == 1
+    assert entries[0].name == "00-导论讲义.md"
+    assert entries[0].path == "/srv/project/学习笔记/00-导论讲义.md"
+    assert entries[0].kind == "file"
+    assert entries[0].size == 29068
 
 
 def test_ssh_read_file_enforces_text_and_size_limits(

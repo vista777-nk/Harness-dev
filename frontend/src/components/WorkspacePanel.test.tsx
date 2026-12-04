@@ -141,6 +141,56 @@ describe("WorkspacePanel", () => {
     ).toBe(true);
   });
 
+  it("does not claim the root is missing when an SSH probe fails", async () => {
+    const failedProbe: WorkspaceProbe = {
+      ...PROBE,
+      workspace_id: SSH_WORKSPACE.id,
+      kind: "ssh_remote",
+      reachable: false,
+      root_exists: false,
+      os: "",
+      arch: "",
+      distro: "",
+      shell: "",
+      python: "",
+      git: "",
+      error_type: "ssh_auth_failed",
+      error_detail: "researcher@lab.example: Permission denied (publickey).",
+      capabilities: {
+        probe: false,
+        run: false,
+        read: false,
+        write: false,
+        git: false,
+        process: false,
+        desktop: false,
+      },
+    };
+    installFetch((url, init) => {
+      if (url === "/api/workspaces" && (init.method ?? "GET") === "GET") {
+        return jsonResponse([SSH_WORKSPACE]);
+      }
+      if (
+        url === `/api/workspaces/${SSH_WORKSPACE.id}/probe` &&
+        init.method === "POST"
+      ) {
+        return jsonResponse(failedProbe);
+      }
+      return undefined;
+    });
+    const user = userEvent.setup();
+
+    render(<WorkspacePanel projects={[PROJECT]} />);
+
+    expect(await screen.findByText("SSH 实验")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "探测 SSH 实验" }));
+
+    expect(await screen.findByText("不可达")).toBeInTheDocument();
+    expect(screen.getByText("未知")).toBeInTheDocument();
+    expect(screen.queryByText("不存在")).not.toBeInTheDocument();
+    expect(screen.getByText("ssh_auth_failed")).toBeInTheDocument();
+  });
+
   it("registers a WSL2 workspace only when distro is present", async () => {
     const created: Workspace = {
       ...WORKSPACE,

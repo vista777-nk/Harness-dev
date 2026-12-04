@@ -30,39 +30,57 @@ All notable changes to Harness are documented in this file.
 
 - T-016B2 经用户批准（2026-12-04，回复“批准 T-016B2，继续推进吧”）：
   WORKBOARD/STATUS/TDR 实施记录状态改为 `Done`，`AGENTS.md` §6 测试基线经
-  批准同步为 **205 / 62（13 文件，mypy 25）**；实现与文档改动仍待用户提交。
+  批准同步为 **205 / 62（13 文件，mypy 25）**；实现与文档已随
+  `85bdcc3`/`ffc01c1` 提交。
 
 ### Added
 
-- 新增 T-016C SSH 只读工作区（2026-12-04 实现；真实实验室目标待验证）：注册表
-  升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容读取 version 1；
-  非 SSH 类型禁止携带 SSH 字段，SSH 类型必须提供且 `known_hosts` 必须是已存在
-  的本机文件。后端使用系统 OpenSSH/SFTP：`BatchMode=yes`、仅公钥/agent、
-  `StrictHostKeyChecking=yes`、显式 `UserKnownHostsFile`、`UpdateHostKeys=no`、
-  单次尝试与超时；不传 `-i`、不回退密码、不自动重试。新增固定只读 SSH 探测
-  （OS/架构/发行版/Shell/Python/Git/根存在性，SFTP `cd` 成功才开放 `read`）与
+- 新增 T-016C SSH 只读工作区（2026-12-04 实现；真实实验室探测/列表/读取通过，
+  待验收）：注册表升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容
+  读取 version 1；非 SSH 类型禁止携带 SSH 字段，SSH 类型必须提供且
+  `known_hosts` 必须是已存在的本机文件。后端使用系统 OpenSSH/SFTP：
+  `BatchMode=yes`、仅公钥/agent、`StrictHostKeyChecking=yes`、显式
+  `UserKnownHostsFile`、`UpdateHostKeys=no`、单次尝试与超时；不传 `-i`、
+  不回退密码、不自动重试。新增固定只读 SSH 探测（OS/架构/发行版/Shell/Python/
+  Git/根存在性，SFTP `cd` 成功才开放 `read`）与
   `POST /api/workspaces/{id}/files/list|read`，每次必须显式授权；路径限制在
   工作区根内并用远端 `readlink -f` 二次校验符号链接，目录最多 200 项，文件仅
   UTF-8、最多 256 KiB，拒绝二进制/未知大小；审计 `workspace.transfer` 不含
-  正文或密钥。前端新增 SSH 登记、探测与逐次确认的文件浏览。验证：Python
-  **213 passed**、前端 **64 passed / 13 文件**、`ruff check .` 全绿、mypy strict
-  **25 source files**；本机真实 OpenSSH 对关闭端口 fail closed（`ssh_unreachable`）。
-  三份分发包按 T-016C 重建并复验：`dist/Harness.exe` **21,679,200 字节**
-  SHA-256 `b60385a3fd357faa931d1fe513fb55d7f4332a49af8996bff68e768e219dc234`；
-  `Harness-linux-x86_64`（与 `dist/Harness` 同步）**24,073,352 字节** SHA-256
-  `b1eb8875385ae20b90a51651e663e2cf22d4c8a369cae45b23fd5fa9a23a966a`；
-  `.deb` **23,740,156 字节** SHA-256
-  `10f3566504b041a102d7c911c67baff512d3170f19204c6431afe0d00225b81c`。
-  Windows 包与 Linux one-file/解包 `.deb` 均验证新静态资源、未认证 401、
-  bootstrap、SSH 探测 `ssh_unreachable`、未授权文件请求 400、授权后连接失败
-  502、`workspace.transfer` 审计无正文与 `--stop`。headless Edge UI 冒烟：
-  SSH 登记成功、失败探测显示 `ssh_unreachable`、读取目录前出现授权确认且失败
-  后无列表，1440×960 无横向溢出；截图 `build/ui-smoke-t016c/ssh-panel-1440.png`、
-  日志 `smoke.log`。证据 `build/win-verify-t016c-exe.json`、
-  `build/linux-verify-t016c*.log`、`build/linux-build-t016c.log`、
-  `build/linux-deb-info-t016c.txt`（仓库忽略）。
-  **未验证**：真实实验室主机的认证、主机密钥、SFTP 列表/读取与断线；SSH
-  命令执行、远端写入、进程树与桌面仍未实现。
+  正文或密钥。前端新增 SSH 登记、探测与逐次确认的文件浏览，并明确首版只接受
+  ssh-agent/默认密钥、不提供密码输入。用户首次对实验室主机探测返回
+  `Permission denied (publickey,password)`，据此修复两处误报：
+  `permission denied (...)` 现在映射 `ssh_auth_failed`，不再显示“远端路径权限
+  不足”；探测未连接成功时根路径显示“未知”，不再误称“不存在”。真实实验室目标
+  （用户逐次授权；`bit118@10.50.84.132:7000`，根
+  `/data2/projectDir/vista/project1/d2l-zh`）：Windows OpenSSH + ssh-agent
+  探测成功（Ubuntu 20.04.6 LTS、Python 3.11.7、Git 2.25.1；
+  `probe/read/git=true`，`run/write/process/desktop=false`）；根目录 5 项，
+  子目录 25/25/26/25/1 项；授权读取 `学习笔记/00-导论讲义.md` 29,068 字节、
+  UTF-8 14,448 字符、SHA-256
+  `f7b92d0f8a2a68ca3abc888b48a4b9939ae5db7bb60fa4e7363c6aa48e87226c`；
+  未授权 read 与 `../outside.txt` 越界均 400；审计 explicit、成功 ok、无正文。
+  首次读取暴露远程 `ls -l` 掩码权限位 `-rw-******` 解析缺陷，修正正则并新增
+  回归测试后读取成功。验证：Python **215 passed**、前端 **65 passed / 13 文件**、
+  `ruff check .` 全绿、mypy strict **25 source files**；本机真实 OpenSSH 对
+  关闭端口 fail closed（`ssh_unreachable`）。三份分发包按解析修复后的 T-016C
+  源码重建并复验：`dist/Harness.exe` **21,679,719 字节** SHA-256
+  `bf1759cea22b5e47ebfc3b10dc2316e75ad49fe41a16f3f727c5c4831773ad8b`；
+  `Harness-linux-x86_64`（与 `dist/Harness` 同步）**23,904,904 字节** SHA-256
+  `47c4908ffaa5f8c4140ccbfb6075ed1df08437f37f6b238cfcd62543a9ec84e7`；
+  `.deb` **23,566,050 字节** SHA-256
+  `e0846bd5540a7fdc371bf8006939786390dcee798716654d200b64f375733e67`。
+  Windows 包与 Linux one-file/解包 `.deb` 均验证静态资源
+  `index-Dt-_08wS.js`/`index-Bp7S18zZ.css`、未认证 401、bootstrap、SSH 探测
+  `ssh_unreachable`、未授权文件请求 400、授权后连接失败 502、
+  `workspace.transfer` 审计无正文与 `--stop`。headless Edge UI 冒烟仍只覆盖
+  失败路径：SSH 登记成功、失败探测显示 `ssh_unreachable` 且根路径为“未知”、
+  读取目录前出现授权确认且失败后无列表，1440×960 无横向溢出；截图
+  `build/ui-smoke-t016c-r4/ssh-panel-1440.png`。证据
+  `build/live-t016c-{probe-list,children,read}.json`、
+  `build/win-verify-t016c-exe.json`、`build/linux-verify-t016c-parser-*.log`
+  （仓库忽略）。**未验证**：真实主机密钥变化、传输中断、真实成功路径的 UI
+  重跑与 390 窄屏；Git Bash 启动需将 Windows OpenSSH 置前才能使用 Windows
+  ssh-agent。SSH 命令执行、远端写入、进程树与桌面仍未实现。
 - 新增 T-016B2 工作区执行目标（`run_command` 路由与 WSL2 显式执行，2026-12-04
   实现并经用户批准）：动作新增 `workspace_id`/目标快照字段；绑定工作区的
   `run_command` 按 `windows_local` 或 `wsl2` target 执行，空 `workspace_id`

@@ -89,7 +89,7 @@ fi
 """.strip()
 
 _SSH_REALPATH_SCRIPT = 'readlink -f -- "$1"'
-_SFTP_LIST_RE = re.compile(r"^(?P<mode>[bcdlps-])[rwxStTs-]{9}[.+@]?\s")
+_SFTP_LIST_RE = re.compile(r"^(?P<mode>[bcdlps-])[rwxStTs?*-]{9}[.+@]?\s")
 
 
 def _sh_quote(value: str) -> str:
@@ -565,11 +565,18 @@ def _sftp_quote(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+_SSH_FAILURE_MESSAGES = {
+    "ssh_host_key_mismatch": "SSH 主机密钥不匹配；已拒绝连接。",
+    "ssh_auth_failed": "SSH 认证失败；请检查 ssh-agent 或默认密钥。",
+    "ssh_unreachable": "SSH 目标不可达。",
+}
+
+
 def _ssh_error_code(result: _CommandResult, default: str) -> str:
     text = f"{result.stderr}\n{result.stdout}".lower()
     if "host key verification failed" in text or "remote host identification has changed" in text:
         return "ssh_host_key_mismatch"
-    if "permission denied" in text or "too many authentication failures" in text:
+    if "permission denied (" in text or "too many authentication failures" in text:
         return "ssh_auth_failed"
     if any(
         marker in text
@@ -1135,6 +1142,13 @@ class WorkspaceService:
             )
         if result.returncode == 0:
             return
+        code = _ssh_error_code(result, "")
+        if code in _SSH_FAILURE_MESSAGES:
+            raise WorkspaceError(
+                _SSH_FAILURE_MESSAGES[code],
+                http_status=502,
+                error_type=code,
+            )
         text = f"{result.stderr}\n{result.stdout}".lower()
         if "no such file" in text or "not found" in text:
             raise WorkspaceError(
@@ -1169,6 +1183,13 @@ class WorkspaceService:
                 error_type="ssh_unavailable",
             )
         if result.returncode != 0:
+            code = _ssh_error_code(result, "")
+            if code in _SSH_FAILURE_MESSAGES:
+                raise WorkspaceError(
+                    _SSH_FAILURE_MESSAGES[code],
+                    http_status=502,
+                    error_type=code,
+                )
             text = f"{result.stderr}\n{result.stdout}".lower()
             if "permission denied" in text:
                 raise WorkspaceError(

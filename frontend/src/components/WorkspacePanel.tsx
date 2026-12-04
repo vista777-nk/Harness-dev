@@ -59,6 +59,14 @@ function capabilityText(capabilities: WorkspaceCapabilities): string {
   return parts.join("；");
 }
 
+function rootStateText(probe: WorkspaceProbe): string {
+  if (probe.root_exists) return "存在";
+  if (probe.reachable || probe.error_type === "workspace_root_not_found") {
+    return "不存在";
+  }
+  return "未知";
+}
+
 export function WorkspacePanel({ projects, onChanged }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
@@ -389,7 +397,7 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
                         </>
                       ) : null}
                       <dt>根路径</dt>
-                      <dd>{probe.root_exists ? "存在" : "不存在"}</dd>
+                      <dd>{rootStateText(probe)}</dd>
                     </dl>
                     {probe.error_detail ? (
                       <p className="inline-error">{probe.error_detail}</p>

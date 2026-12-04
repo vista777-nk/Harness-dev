@@ -375,9 +375,9 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
   - **仍未实现**：文件读写、进程树终止、桌面能力、SSH 工作区（T-016C/D）；
     不得据此宣称三端工作区或远程执行可用。
 - 2026-12-04：用户批准 T-016B2（回复“批准 T-016B2，继续推进吧”）；状态
-  `Done`，改动待用户提交；`AGENTS.md` §6 基线经批准同步为 205 / 62
-  （13 文件，mypy 25 源文件）。
-- 2026-12-04：T-016C SSH 只读实现（真实实验室目标待用户提供连接信息后验证）：
+  `Done`，实现随 `85bdcc3`、审批文档随 `ffc01c1` 提交；`AGENTS.md` §6 基线
+  经批准同步为 205 / 62（13 文件，mypy 25 源文件）。
+- 2026-12-04：T-016C SSH 只读实现（真实实验室探测/列表/读取通过，待用户验收）：
   - 注册表升级到 version 2，新增 `ssh` 字段并兼容读取 version 1；SSH 创建时
     校验 host/port/user、远端 POSIX 根与本机已存在的 `known_hosts`。
   - 系统 OpenSSH：`ssh -T`、`BatchMode=yes`、`PreferredAuthentications=publickey`、
@@ -385,24 +385,50 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
     `ClearAllForwardings=yes`、连接/命令超时与单次尝试；不传 `-i`，不回退密码，
     不自动重试或重连。
   - 探测复用固定只读脚本，SFTP `cd <root>` 通过才把 `read` 标为真；认证失败、
-    未知主机/密钥变化、连接失败与 SFTP 不可用均为显式错误。
+    未知主机/密钥变化、连接失败与 SFTP 不可用均为显式错误。登记不会自动连接，
+    探测由用户在 UI 单独触发并写入 `workspace.probe` 审计；文件列表/读取仍由
+    后端强制 `authorize=true`，不复用探测授权。
   - `POST /api/workspaces/{id}/files/list|read`：每次必须 `authorize=true`；
     路径按词法限制在根内，并用远端 `readlink -f` 解析符号链接后再次校验；
     `list` 最多返回 200 项；`read` 仅 UTF-8 文本、最多 256 KiB，拒绝二进制/
     未知大小；审计 `workspace.transfer` 记录操作、路径、结果、耗时与字节数，
     不含文件正文、密钥或完整环境变量。
   - 前端工作区面板开放 SSH 登记（host/port/user/known_hosts）、探测与显式
-    确认的目录/文件读取；SSH `run/write/process/desktop` 仍为 `false`。
-  - 测试：Python 213 passed、前端 64 passed / 13 文件；ruff 与 mypy 通过；
+    确认的目录/文件读取；首版只接受 ssh-agent/默认密钥，不提供密码输入或回退；
+    SSH `run/write/process/desktop` 仍为 `false`。
+  - 用户首次对实验室主机探测返回 `Permission denied (publickey,password)`，
+    据此修正错误映射：认证失败映射 `ssh_auth_failed`，探测未连接成功时根路径
+    显示“未知”而非“不存在”。
+  - 真实实验室目标（用户逐次授权；`bit118@10.50.84.132:7000`，根
+    `/data2/projectDir/vista/project1/d2l-zh`，临时 home
+    `build/harness-t016c-live-s5hojkxp`，端口 30066）：Windows OpenSSH +
+    ssh-agent 探测成功（Ubuntu 20.04.6 LTS、Python 3.11.7、Git 2.25.1；
+    `probe/read/git=true`，`run/write/process/desktop=false`）；根列表 5 项，
+    子目录 25/25/26/25/1 项；授权读取 `学习笔记/00-导论讲义.md` 29,068 字节、
+    UTF-8 14,448 字符、SHA-256
+    `f7b92d0f8a2a68ca3abc888b48a4b9939ae5db7bb60fa4e7363c6aa48e87226c`；
+    未授权 read 与 `../outside.txt` 越界均 400；审计 explicit、成功 ok、无正文。
+    远程 `ls -l` 的掩码权限位 `-rw-******` 暴露解析缺陷，修正正则并新增回归
+    测试后读取成功。证据 `build/live-t016c-{probe-list,children,read}.json`。
+    Git Bash 启动时 PATH 会先命中 MSYS `ssh.exe`，无法访问 Windows
+    ssh-agent；本次将 Windows OpenSSH 置前，正常桌面/PowerShell 不受影响。
+  - 测试：Python 215 passed、前端 65 passed / 13 文件；ruff 与 mypy 通过；
     本机真实 OpenSSH 对关闭端口的探测返回 `ssh_unreachable`（fail closed）。
-  - 分发包复验（2026-12-04）：`dist/Harness.exe` SHA-256 `b60385a3…`、
-    `Harness-linux-x86_64` SHA-256 `b1eb8875…`、`.deb` SHA-256 `10f35665…`；
-    Windows 包与 Linux one-file/解包 `.deb` 均验证新静态资源、未认证 401、
-    bootstrap、SSH 探测 `ssh_unreachable`、未授权 400、授权后 502、审计无正文
-    与 `--stop`；摘要 `build/win-verify-t016c-exe.json`，日志
-    `build/linux-verify-t016c-*.log`。headless Edge UI 冒烟验证 SSH 登记、
-    失败探测、读取前授权确认与错误显示，1440×960 无横向溢出
-    （`build/ui-smoke-t016c/`，仓库忽略）。
-  - **未验证**：真实实验室主机的连接、主机密钥、SFTP 列表/读取、认证失败与
-    断线；在取得当天证据前，不得宣称 SSH 远程文件能力可用。T-016D 命令执行、
-    远端取消/残留与远程写入均未实现。
+  - 分发包复验（2026-12-04，真实主机解析修复后重建）：`dist/Harness.exe`
+    21,679,719 字节 SHA-256
+    `bf1759cea22b5e47ebfc3b10dc2316e75ad49fe41a16f3f727c5c4831773ad8b`；
+    `Harness-linux-x86_64` 23,904,904 字节 SHA-256
+    `47c4908ffaa5f8c4140ccbfb6075ed1df08437f37f6b238cfcd62543a9ec84e7`；
+    `.deb` 23,566,050 字节 SHA-256
+    `e0846bd5540a7fdc371bf8006939786390dcee798716654d200b64f375733e67`。
+    Windows 包与 Linux one-file/解包 `.deb` 均验证静态资源
+    `index-Dt-_08wS.js`、未认证 401、bootstrap、SSH 探测 `ssh_unreachable`、
+    未授权 400、授权后 502、审计无正文与 `--stop`；摘要
+    `build/win-verify-t016c-exe.json`，日志
+    `build/linux-verify-t016c-parser-*.log`。headless Edge UI 冒烟验证 SSH
+    登记、失败探测（根路径“未知”）、读取前授权确认与错误显示，1440×960 无
+    横向溢出（`build/ui-smoke-t016c-r4/`，仓库忽略）；真实成功路径未在 UI
+    重跑。
+  - **未验证**：真实主机密钥变化与传输中断（仅单测覆盖错误映射）；真实成功
+    路径的 UI 渲染、删除确认与 390 窄屏。T-016D 命令执行、远端取消/残留与
+    远程写入均未实现。
