@@ -32,6 +32,9 @@ REQUIRED_DLLS = (
     "libbz2.dll",
     "libmpdec-4.dll",
     "libexpat.dll",
+    "tk86t.dll",
+    "tcl86t.dll",
+    "zlib.dll",
 )
 missing = [name for name in REQUIRED_DLLS if not (BIN_DIR / name).is_file()]
 if missing:

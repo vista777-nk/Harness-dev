@@ -13,6 +13,8 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args[:1] == ["--backend"]:
         return backend_main(args[1:])
+    if args[:1] == ["--pick-directory"]:
+        return backend_main(args)
     return launcher_main(args)
 
 

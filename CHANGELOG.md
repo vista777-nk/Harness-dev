@@ -4,8 +4,48 @@ All notable changes to Harness are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- T-022B 策略可视化编辑（2026-12-04）：新增认证接口
+  `POST /api/policies/preview` 与 `POST /api/policies`。前端策略面板可新建或
+  编辑项目策略（模式、允许模型、数据类别、授权人/日期、备注），生成规范化
+  TOML 与统一差异预览；保存前必须预览且表单变更会使预览失效。后端复用现有
+  TOML 校验，未知字段、重复项与非法日期显式拒绝（422）；现有文件存在校验
+  问题时拒绝预览/保存（409），不覆盖未知内容；以 12 位 SHA-256 指纹做乐观
+  并发控制（不一致 409）；旧文件按 UTC 时间戳备份为
+  `policies.toml.<timestamp>.bak`；临时文件 + `fsync` + `os.replace` 原子写入；
+  写 `policy.updated` 审计（不含密钥或模型内容），审计失败回滚文件；手工编辑
+  仍合法，`CloudEgressGate` 每次读取文件即时生效。新增 12 项 Python 测试与
+  3 项前端测试；回归 **270 passed / 1 skipped**、前端 **83 passed / 15 文件**、
+  mypy **28 源文件**、Ruff 通过。三份分发包重建并验证 health、新资源
+  `index-CmEeFJ-4.js`/`index-2RN4rOuD.css`、未认证 401、bootstrap 与
+  `--stop`；打包 UI 冒烟通过（预览→保存→列表刷新、390 视口无横向溢出、
+  控制台 0 error）。**限制**：未执行真实人工点击策略编辑全流程的视觉复核
+  （T-014 视觉复核随后一并做）；Linux 包仅标准冒烟。分发包哈希见 STATUS §2。
+- T-022A 原生目录选择（2026-12-04）：新增认证接口
+  `POST /api/system/pick-directory`，由本机后台启动短命子进程显示系统目录
+  对话框（Windows tkinter；开发态 `python -m harness --pick-directory`，打包态
+  `Harness.exe --pick-directory`），结果经临时 JSON 回传并校验为存在的绝对
+  目录；忙 409、超时 504、不可用 501、失败 500、取消返回空路径，一次仅允许
+  一个对话框；前端项目根与 `windows_local` 工作区根新增“浏览…”按钮并自动
+  填名，WSL2/SSH 保持手工输入，所选路径不写事件/审计。Windows PyInstaller
+  包补齐 `tk86t.dll`/`tcl86t.dll`/`zlib.dll`。新增 14 项 Python 测试与 5 项
+  前端断言；回归 **258 passed / 1 skipped**、前端 **80 passed / 15 文件**、
+  mypy **27 源文件**。三份分发包重建并验证 health、新资源
+  `index-ybol4uqO.js`/`index-CW5LsCU4.css`、未认证 401（含 picker）、
+  bootstrap 与 `--stop`；打包 UI 冒烟通过（stub picker 回填与自动命名）。
+  新增 [TDR-021](docs/decisions/TDR-021-local-usability.md)（`Accepted`）并把
+  T-022 登记为 `In Progress`。**限制**：打包版仅验证对话框子进程可启动
+  （`build/ui-smoke-t022/picker-child.json`），真实人工点击选择/取消未验证；
+  Linux zenity 分支未在真实桌面验证。分发包哈希见 STATUS §2。
+
 ### Changed
 
+- T-020 D1 验收收口（2026-12-04，纯文档）：用户验收后 T-020 标 `Done`、
+  TDR-020 转 `Accepted`，`AGENTS.md` 升 **0.7** 并把测试基线切到
+  **244 passed / 1 skipped、前端 75 passed / 14 文件、mypy 26 源文件**；
+  同步 WORKBOARD、STATUS 与 README 的 D1 状态。本轮未改代码或前端，未重建
+  分发包。
 - T-020 D1 真实模型验收运行（2026-12-04，纯文档记录）：以打包 exe 与 Qoder
   应用内浏览器，在专用项目 `d1-acceptance` 上对真实 `deepseek-chat` 完成 4 个
   run——只读自动执行与授权撤回（台账 3 次 / 4,632 tokens）、墙钟 20 秒在等待

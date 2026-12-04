@@ -38,7 +38,9 @@
 | T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Done（2026-12-04 用户验收：反馈“没什么问题”；基线已更新为 189/55） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节；[TDR-017](decisions/TDR-017-memory-retrieval.md) |
 | T-018 | P1 | 只读文件工具 v0：`list_files`/`read_file` 模型工具与三端范围 | agent | Qoder | Done（2026-12-04 用户验收：反馈“没问题，继续吧”；基线 231/67） | 模型可提议、逐次审批；列目录 200 项上限并排除固定目录；读文件仅 UTF-8/256 KiB；敏感名/排除目录/根外路径拒绝；本机与真实 WSL2 文件动作、审计不含正文；`pytest` **231 passed**、前端 **67 passed / 13 文件**、Ruff/mypy 通过；三份分包重建并冒烟 | 见第 3.24 节；[TDR-016](decisions/TDR-016-workspace-model.md) |
 | T-019 | P1 | 执行边界加固：进程树终止（Windows Job Object / POSIX 进程组 / WSL2 进程组） | runtime | Qoder | Done（2026-12-04 实现、真实 Windows/WSL2/POSIX 验证、三份分包与 UI 冒烟；同日用户验收） | 超时/取消/后台关闭终止整棵进程树；本地 Windows 与 POSIX、WSL2 给出可验证的 `process_tree_terminated`，失败或 SSH 远端仍显式 `unknown`；不宣称沙箱 | 见第 3.25 节；[TDR-019](decisions/TDR-019-execution-boundaries.md) |
-| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | In Progress（D1 已实现，2026-12-04 完成真实模型验收运行：只读自动+撤回、墙钟/步数硬闸、命令人工审批；待用户复核后标 `Done`；D2–D5 未开始） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
+| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | Done（2026-12-04 用户验收；D1 只读自动+撤回、墙钟/步数硬闸、命令人工审批均通过真实模型验收；D2–D5 转 T-021，未开始） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
+| T-021 | P1 | 有限自治 D2–D5：子代理一等 run、树级预算、任务板与协作预留 | agent | Qoder | Not Started（2026-12-04 用户指示在 T-022 后按序推进） | 按 TDR-020 §5 D2–D5；子代理 run、授权绑定、树级 12 步/900 秒硬闸与 token 软闸、`delegation.interrupted`、只读自动可见事件 | [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) |
+| T-022 | P1 | 本机易用性 v1：原生目录选择与策略可视化编辑 | ui | Qoder | In Progress（2026-12-04 用户拍板 A/B/C；T-022A/T-022B 已实现并完成代理侧验证，待用户复核与 T-014 视觉复核） | 原生目录对话框回填项目/Windows 工作区根并自动命名；策略表单生成 TOML、差异预览、原子写入、备份、冲突检查与审计；不新增远程入口与数据出机 | 见第 3.28 节；[TDR-021](decisions/TDR-021-local-usability.md) |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -1458,7 +1460,7 @@
 - 验证：`git diff --check`（无空白错误）；Markdown 链接脚本按文档相对路径
   核对（无缺失）。未运行 pytest；纯文档改动，测试基线不变。
 
-### 3.27 T-020 D1 有限自治与分类 Token 台账（2026-12-04 实现与真实模型验收运行完成，待用户复核）
+### 3.27 T-020 D1 有限自治与分类 Token 台账（2026-12-04 实现、真实模型验收与用户验收完成）
 
 - 范围（按 TDR-020 §5 D1 与用户 2026-12-04 十三项拍板）：单次 run 只读授权
   绑定 `list_files`/`read_file`，自动批准并执行后自动继续；`run_command` 仍逐次
@@ -1539,8 +1541,82 @@
   真实 usage 与失败事件仅单测覆盖；撤回时正在运行的 `run_command` 按 TDR-020
   §6.2 仍未定义，只取消待批准/已批准与只读动作；D2–D5（子代理、并行、树级预算、
   UI 与任务板）未开始；桌面与远端进程树仍不在范围。
-- 状态：`In Progress`（D1 实现、代理侧验证与 2026-12-04 真实模型验收运行均完成，
-  证据见上；等待用户复核后标记 `Done`，TDR-020 仍为 `Draft`）。
+- 状态：`Done`（2026-12-04 用户验收：D1 标 Done、TDR-020 转 `Accepted`、
+  测试基线切 244 / 75；D2–D5 转 T-021，未开始）。
+
+### 3.28 T-022 本机易用性 v1（2026-12-04 用户拍板 A/B/C；T-022A/T-022B 已实现，待复核）
+
+- 用户决策（2026-12-04）：**A. 先做路径选择；B. 策略保存允许直接写
+  `policies.toml`；C. 新开 T-022/TDR-021；可以重建分发包，然后按序推进
+  T-020 D2；T-014 视觉复核放到 T-022 完成后一并复核。**
+- 范围：T-022A 原生目录选择（项目根与 `windows_local` 工作区根，自动命名）；
+  T-022B 策略可视化编辑（表单生成 TOML、差异预览、原子写入、备份、指纹冲突
+  检查、审计）。WSL2/SSH 根与远端目录浏览不在范围；策略 UI 不得绕过确认或
+  自动放宽 `local_only`。
+- 状态：**T-022A/T-022B 均已实现并完成代理侧验证**（2026-12-04）；待用户
+  复核；T-022 整体完成后补 T-014 视觉复核。
+- T-022A 实现：认证 `POST /api/system/pick-directory`（`src/harness/picker.py`）：
+  后台启动短命子进程显示系统目录对话框，结果经临时 JSON 回传并校验为存在的
+  绝对目录；开发态 `python -m harness --pick-directory`，打包态
+  `Harness.exe --pick-directory`（`src/harness/desktop.py` 分发）；忙 409、
+  超时 504、不可用 501、失败 500、取消返回空路径，一次仅一个对话框；前端
+  项目根与 `windows_local` 工作区根“浏览…”并自动填名，WSL2/SSH 不显示；
+  所选路径不写事件/审计。Windows 包补齐 `tk86t.dll`/`tcl86t.dll`/`zlib.dll`。
+- T-022A 验证（2026-12-04）：Python **258 passed / 1 skipped**（新增 picker 13 +
+  desktop 1）、前端 **80 passed / 15 文件**（新增项目面板 4 与工作区 1）、
+  mypy **27 源文件**、Ruff 通过。日志 `build/t022a-regression.log`、
+  `build/t022a-frontend-test.log`、`build/t022a-frontend-build.log`、
+  `build/t022a-ruff.log`、`build/t022a-mypy.log`。
+- T-022A 分发包（三份已重建/复验）：`dist/Harness.exe` **24,720,777 字节**
+  SHA-256 `1c76c9f080942403cb5779db60d87cb3e0d1ce347872d0c8c42783d9ca5c58de`；
+  `dist/Harness` **24,135,832 字节** SHA-256
+  `08d7709729e6c8cd874844abd6b868cccb10f3ed71812f7b9098fe608ae5a2f8`
+  （`dist/Harness-linux-x86_64` 同哈希）；`.deb` **23,802,334 字节**
+  SHA-256 `4dc3ee814fa4f7fb98059e05d69c4f3ceae221aaf337713b0119763d77c5b777`。
+  三份包验证 health、新资源 `index-ybol4uqO.js`/`index-CW5LsCU4.css`、
+  未认证 401（含 picker）、bootstrap 与 `--stop`；日志
+  `build/win-build-t022.log`、`build/win-verify-t022.{log,json}`、
+  `build/linux-build-t022.log`、`build/linux-verify-t022-{onefile,deb}.log`。
+- T-022A UI 冒烟（打包 exe + headless Edge CDP）：
+  `build/ui-smoke-t022/result.json` 显示 `picker_fill=true`、
+  `picker_autoname=true`，390 视口无横向溢出、控制台 0 error；截图
+  `picker-1440.png`、`picker-390.png`。选择接口被 stub。
+- T-022B 实现：认证 `POST /api/policies/preview` 与 `POST /api/policies`
+  （`src/harness/policy_edit.py`）：表单生成规范化 TOML 与统一 diff；保存前
+  必须预览，表单变更使预览失效；未知字段/重复项/非法日期 422；现有文件存在
+  校验问题时拒绝预览/保存 409（不覆盖未知内容）；12 位 SHA-256 指纹乐观并发
+  （不一致 409）；旧文件备份 `policies.toml.<UTC>.bak`；临时文件 + `fsync` +
+  `os.replace` 原子写入；`policy.updated` 审计（`source=ui`、前后指纹、备份名），
+  审计失败回滚；手工编辑仍合法，`CloudEgressGate` 每次读取文件即时生效。
+- T-022B 验证（2026-12-04）：Python **270 passed / 1 skipped**（新增 12 项）、
+  前端 **83 passed / 15 文件**（策略面板 2→5）、mypy **28 源文件**、Ruff 通过。
+  日志 `build/t022b-regression.log`、`build/t022b-frontend-test.log`、
+  `build/t022b-frontend-build.log`、`build/t022b-ruff.log`、
+  `build/t022b-mypy.log`。
+- T-022B 分发包（三份已重建/复验）：`dist/Harness.exe` **24,732,666 字节**
+  SHA-256 `3d082e96b574631c937eeacc5fcf40f96ebc6278abe9c7e49ed4ac3e278e245f`；
+  `dist/Harness` **24,147,608 字节** SHA-256
+  `29504c776e69598248e43c6b97408693ae06396f38b535d732851b97a25e8303`
+  （`dist/Harness-linux-x86_64` 同哈希）；`.deb` **23,812,004 字节**
+  SHA-256 `85089778c1ddbcf8fe6c7a9348a73396d28b7bb39f945573841237cf25abbf98`。
+  三份包验证 health、新资源 `index-CmEeFJ-4.js`/`index-2RN4rOuD.css`、
+  未认证 401、bootstrap 与 `--stop`；Linux one-file 与 `.deb` 解包二进制通过
+  标准 `verify.sh`（端口 38623 / 38717 均释放），`.deb` 内二进制与 one-file
+  同哈希。日志 `build/win-build-t022b.log`、`build/win-verify-t022b.{log,json}`、
+  `build/linux-build-t022b.log`、`build/linux-verify-t022b-{onefile,deb}.log`、
+  `build/linux-deb-info-t022b.txt`。
+- T-022B UI 冒烟（打包 exe + headless Edge CDP）：
+  `build/ui-smoke-t022b/result.json` 显示 `policy_preview`/`policy_save`/
+  `policy_list` 均 true，保存提示“已保存（首次创建策略文件）”，策略文件含
+  `[projects."smoke-policy"]` 与 `mode = "local_only"`，首次创建无备份；
+  审计恰 1 条 `policy.updated`（`project=smoke-policy`、`source=ui`、
+  `backup=null`）；1440 与 390 截图完成，390 视口 `scrollWidth=390`，
+  控制台 0 error；`--stop` 返回 0。截图 `policy-1440.png`、`policy-390.png`。
+- **限制**：Windows 打包版只验证了对话框子进程可启动且不提前写错误结果
+  （`build/ui-smoke-t022/picker-child.json`，存活 6 秒后由 Harness 终止），
+  **未由人实际点击选择或取消**；Linux zenity 分支未在真实桌面验证；T-022B
+  自动冒烟仅覆盖新建 `local_only` 项目，编辑已有项目/备份/409 由单测覆盖；
+  **未做真实人工策略编辑视觉复核**，随 T-014 一并复核。
 
 ## 4. 已确认与待用户决策
 
@@ -1607,8 +1683,8 @@ Python **233 passed / 1 skipped**、前端 **68 passed / 13 文件**（mypy 25 �
    补偿）。已写入 [TDR-014](decisions/TDR-014-workbench-ui.md) §2.3。
 2. **子代理树 / agent team 后面要引入**。确认为后续方向，尚未实现，不得宣称
    可用。骨架 TDR 已起草（见第 6 条与
-   [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)，`Draft`），
-   须定义：委派授权粒度（父任务一次性范围授权还是逐次审批）、树级 token 预算
+   [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)，`Accepted`；
+   D1 已验收、D2–D5 未实现），须定义：委派授权粒度（父任务一次性范围授权还是逐次审批）、树级 token 预算
    与停止条件、按工作区的记忆/经验隔离、会话树终止。前置依赖：T-019 进程树终止
    （当前只覆盖单棵树，SSH 远端仍 `unknown`）、分层记忆（当前只有 T-017 元数据
    检索）、分类 Token 台账。委派授权**必须复用 `CloudEgressGate`**：委派授权
@@ -1783,7 +1859,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 | P1.5 | T-016B Workspace v1：B1 登记/探测/状态/UI 已验收（2026-12-04，`55925a8`）；B2 target 路由与 WSL2 显式执行已验收（2026-12-04，待提交）；B3 SSH 只读已完成真实实验室探测/列表/读取与三份分发包复验，2026-12-04 用户验收（3.22）；T-016D SSH 显式执行已实现并通过失败关闭/三份分包复验，2026-12-04 用户验收（真实远程仍未授权，3.23） | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
 | P2 | T-018 文件工具 v0：只读 `list_files`/`read_file` 已实现并通过用户验收（2026-12-04；三端范围、按名拒绝＋排除目录）；写入工具待用户决策与新 TDR | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
 | P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组 / WSL2 进程组终止已实现，真实三端验证、三份分包与 UI 冒烟完成，2026-12-04 用户验收 `Done`（3.25）；SSH 远端仍 `unknown`，明确标注“非沙箱” | 降低失控进程与残留风险 | 已实现；Job 竞态、`setsid` 逃逸与网络隔离仍不在范围 |
-| P4 | T-020 有限自治 + T-021 子代理与工作流台账：混合授权（只读自动、命令/写入逐次审批）、统一预算与停止、台账事件契约、子代理一等 run、子代理树 UI → agent team 任务板（**D1 已实现并通过代理侧验证与 2026-12-04 真实模型验收运行；D2–D5 未开始**） | 减少重复点击；可分工、可并行、可追溯 | T-019 已验收；分类 Token 台账已随 D1 实现（3.27）、分层记忆建议先行；见 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 与 §4.1 |
+| P4 | T-020 有限自治 + T-021 子代理与工作流台账：混合授权（只读自动、命令/写入逐次审批）、统一预算与停止、台账事件契约、子代理一等 run、子代理树 UI → agent team 任务板（**D1 已实现并由用户 2026-12-04 验收（T-020 Done）；D2–D5（T-021）未开始**） | 减少重复点击；可分工、可并行、可追溯 | T-019 已验收；分类 Token 台账已随 D1 实现（3.27）、分层记忆建议先行；见 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 与 §4.1 |
 | P5 | T-007 Bifrost stdio MCP 桥接 | 接入既有 Bifrost 能力 | 依赖外部工程；优先级由用户决定 |
 | 并行 | 发布准备：名称、许可证、签名安装器、更新通道、原生 Ubuntu 安装/卸载复验 | 可分发 | 需用户决策；不阻塞 P1–P3 |
 
@@ -1847,7 +1923,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 账户计费、用户可编排 DAG/定时流水线、滚动几何（见 §4.1 与 TDR-014 §2.3）。
 **已确认后续引入**：有限自治 + 子代理树 / agent team（多 Agent 协作）+ 工作流
 台账层，骨架见
-[TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Draft`，讨论中）。
+[TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md)（`Accepted`，D1 已验收、D2–D5 未实现）。
 
 交接快照：`docs/HANDOFF-2026-12-02.md` 已标注为历史快照（2026-12-04 后被
 STATUS/WORKBOARD 取代）；尚无 2026-12-04 之后的交接快照。

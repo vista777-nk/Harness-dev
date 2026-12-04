@@ -632,6 +632,21 @@ h3 {
   gap: 8px;
 }
 
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.path-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.path-row button {
+  flex: 0 0 auto;
+}
+
 .stack label.check-line,
 .stack label.policy-check,
 .stack label.checkpoint-confirm {
@@ -2160,6 +2175,58 @@ h3 {
   margin-top: 13px;
   padding-top: 11px;
   border-top: 1px solid var(--line);
+}
+
+.policy-editor {
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.policy-editor > summary {
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.policy-editor[open] > summary {
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+
+.policy-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.policy-saved {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+}
+
+.policy-preview {
+  margin-top: 9px;
+}
+
+.policy-diff {
+  max-height: 300px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .policy-classes {

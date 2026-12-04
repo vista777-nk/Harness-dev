@@ -35,7 +35,11 @@ import type {
   ModelChatResult,
   ModelProbeInput,
   ModelProbeResult,
+  PolicyDraft,
+  PolicyPreviewResult,
+  PolicySaveResult,
   PolicySummary,
+  PolicyUpdateInput,
   Project,
   ProjectCreateInput,
   ResumeInput,
@@ -783,6 +787,32 @@ export default function App() {
     }
   }
 
+  async function previewPolicy(
+    draft: PolicyDraft,
+  ): Promise<PolicyPreviewResult> {
+    try {
+      return await api.previewPolicy(draft);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      throw error;
+    }
+  }
+
+  async function savePolicy(
+    input: PolicyUpdateInput,
+  ): Promise<PolicySaveResult> {
+    try {
+      return await api.savePolicy(input);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        reportError(error);
+      }
+      throw error;
+    }
+  }
+
   async function probeModels(input: ModelProbeInput): Promise<ModelProbeResult> {
     try {
       return await api.probeModels(input);
@@ -1094,6 +1124,9 @@ export default function App() {
                 error={policiesError}
                 onRefresh={() => void loadPolicies()}
                 onCheck={checkEgress}
+                onPreview={previewPolicy}
+                onSave={savePolicy}
+                onSaved={setPolicies}
               />
             ) : null}
             {controlTab === "model" ? (

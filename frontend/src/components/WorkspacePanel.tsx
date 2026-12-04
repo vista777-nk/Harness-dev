@@ -46,6 +46,10 @@ function messageOf(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? "";
+}
+
 function capabilityText(capabilities: WorkspaceCapabilities): string {
   const enabled = CAPABILITY_LABELS.filter(([key]) => capabilities[key]).map(
     ([, label]) => label,
@@ -72,6 +76,7 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pickingRoot, setPickingRoot] = useState(false);
   const [probing, setProbing] = useState<string | null>(null);
   const [probes, setProbes] = useState<Record<string, WorkspaceProbe>>({});
   const [projectId, setProjectId] = useState("");
@@ -154,6 +159,23 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
       setError(messageOf(caught));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleBrowseRoot() {
+    setPickingRoot(true);
+    setError(null);
+    try {
+      const result = await api.pickDirectory();
+      if (result.cancelled) return;
+      setRoot(result.path);
+      if (!name.trim()) {
+        setName(folderName(result.path).slice(0, 100));
+      }
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setPickingRoot(false);
     }
   }
 
@@ -575,21 +597,37 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
         </label>
         <label>
           根路径（目标原生绝对路径）
-          <input
-            value={root}
-            onChange={(event) => setRoot(event.target.value)}
-            required
-            maxLength={1000}
-            disabled={busy}
-            autoComplete="off"
-            placeholder={
-              kind === "ssh_remote"
-                ? "例如：/home/researcher/project"
-                : kind === "wsl2"
-                  ? "例如：/home/researcher/project"
-                  : "例如：F:\\linux\\Documents\\实验"
-            }
-          />
+          {kind === "windows_local" ? (
+            <div className="path-row">
+              <input
+                value={root}
+                onChange={(event) => setRoot(event.target.value)}
+                required
+                maxLength={1000}
+                disabled={busy}
+                autoComplete="off"
+                placeholder="例如：F:\linux\Documents\实验"
+              />
+              <button
+                type="button"
+                className="ghost compact"
+                onClick={() => void handleBrowseRoot()}
+                disabled={busy || pickingRoot}
+              >
+                {pickingRoot ? "选择中…" : "浏览…"}
+              </button>
+            </div>
+          ) : (
+            <input
+              value={root}
+              onChange={(event) => setRoot(event.target.value)}
+              required
+              maxLength={1000}
+              disabled={busy}
+              autoComplete="off"
+              placeholder="例如：/home/researcher/project"
+            />
+          )}
         </label>
         {kind === "wsl2" ? (
           <label>

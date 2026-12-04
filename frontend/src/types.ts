@@ -194,6 +194,11 @@ export interface WorkspaceFileContent {
   checked_at: string;
 }
 
+export interface DirectoryPickResult {
+  path: string;
+  cancelled: boolean;
+}
+
 export interface ToolInfo {
   name: ActionTool;
   description: string;
@@ -424,6 +429,34 @@ export interface PolicySummary {
   fingerprint: string;
   projects: PolicyProject[];
   issues: PolicyIssue[];
+}
+
+export interface PolicyDraft {
+  project: string;
+  mode: PolicyMode;
+  allowed_models: string[];
+  allowed_data: DataClass[];
+  authorized_by: string;
+  authorized_at: string;
+  notes: string;
+}
+
+export interface PolicyUpdateInput extends PolicyDraft {
+  expected_fingerprint: string;
+}
+
+export interface PolicyPreviewResult {
+  valid: boolean;
+  toml: string;
+  diff: string;
+  issues: string[];
+  fingerprint: string;
+}
+
+export interface PolicySaveResult {
+  summary: PolicySummary;
+  backup: string | null;
+  diff: string;
 }
 
 export interface EgressCheckInput {

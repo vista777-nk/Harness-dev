@@ -5,7 +5,12 @@ import type {
   DataClass,
   EgressCheckInput,
   EgressDecision,
+  PolicyDraft,
+  PolicyMode,
+  PolicyPreviewResult,
+  PolicySaveResult,
   PolicySummary,
+  PolicyUpdateInput,
 } from "../types";
 
 interface Props {
@@ -14,6 +19,13 @@ interface Props {
   error: string | null;
   onRefresh: () => void;
   onCheck: (input: EgressCheckInput) => Promise<EgressDecision>;
+  onPreview: (draft: PolicyDraft) => Promise<PolicyPreviewResult>;
+  onSave: (input: PolicyUpdateInput) => Promise<PolicySaveResult>;
+  onSaved: (summary: PolicySummary) => void;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function PolicyPanel({
@@ -22,6 +34,9 @@ export function PolicyPanel({
   error,
   onRefresh,
   onCheck,
+  onPreview,
+  onSave,
+  onSaved,
 }: Props) {
   const [project, setProject] = useState("");
   const [model, setModel] = useState("deepseek-chat");
@@ -29,6 +44,31 @@ export function PolicyPanel({
   const [checking, setChecking] = useState(false);
   const [decision, setDecision] = useState<EgressDecision | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [selectedProject, setSelectedProject] = useState("");
+  const [editProject, setEditProject] = useState("");
+  const [editMode, setEditMode] = useState<PolicyMode>("local_only");
+  const [editModels, setEditModels] = useState("");
+  const [editData, setEditData] = useState<DataClass[]>(["metadata"]);
+  const [editAuthorizedBy, setEditAuthorizedBy] = useState("");
+  const [editAuthorizedAt, setEditAuthorizedAt] = useState(todayIso);
+  const [editNotes, setEditNotes] = useState("");
+  const [preview, setPreview] = useState<PolicyPreviewResult | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPreview(null);
+  }, [
+    editProject,
+    editMode,
+    editModels,
+    editData,
+    editAuthorizedBy,
+    editAuthorizedAt,
+    editNotes,
+  ]);
 
   useEffect(() => {
     if (!summary || summary.projects.length === 0) return;
@@ -43,6 +83,102 @@ export function PolicyPanel({
           : [...current, value]
         : current.filter((item) => item !== value),
     );
+  }
+
+  function buildDraft(): PolicyDraft {
+    const models = editModels
+      .split(/[,，\n]/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    return {
+      project: editProject.trim(),
+      mode: editMode,
+      allowed_models: editMode === "cloud_allowed" ? models : [],
+      allowed_data: editMode === "cloud_allowed" ? editData : [],
+      authorized_by: editMode === "cloud_allowed" ? editAuthorizedBy.trim() : "",
+      authorized_at: editMode === "cloud_allowed" ? editAuthorizedAt : "",
+      notes: editNotes.trim(),
+    };
+  }
+
+  function handleSelectProject(name: string) {
+    setSelectedProject(name);
+    setPreview(null);
+    setEditorError(null);
+    setSavedMessage(null);
+    const policy = summary?.projects.find((item) => item.project === name);
+    if (!policy) {
+      setEditProject("");
+      setEditMode("local_only");
+      setEditModels("");
+      setEditData(["metadata"]);
+      setEditAuthorizedBy("");
+      setEditAuthorizedAt(todayIso());
+      setEditNotes("");
+      return;
+    }
+    setEditProject(policy.project);
+    setEditMode(policy.mode);
+    setEditModels(policy.allowed_models.join(", "));
+    setEditData(policy.allowed_data.length > 0 ? policy.allowed_data : ["metadata"]);
+    setEditAuthorizedBy(policy.authorized_by);
+    setEditAuthorizedAt(policy.authorized_at || todayIso());
+    setEditNotes(policy.notes);
+  }
+
+  function toggleEditDataClass(value: DataClass, checked: boolean) {
+    setEditData((current) =>
+      checked
+        ? current.includes(value)
+          ? current
+          : [...current, value]
+        : current.filter((item) => item !== value),
+    );
+  }
+
+  async function handlePreview() {
+    setPreviewing(true);
+    setEditorError(null);
+    setSavedMessage(null);
+    setPreview(null);
+    try {
+      const result = await onPreview(buildDraft());
+      setPreview(result);
+    } catch (caught) {
+      setEditorError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!preview || !preview.valid) {
+      setEditorError("请先预览差异，确认后再保存。");
+      return;
+    }
+    setSaving(true);
+    setEditorError(null);
+    setSavedMessage(null);
+    try {
+      const draft = buildDraft();
+      const result = await onSave({
+        ...draft,
+        expected_fingerprint: summary?.fingerprint ?? "",
+      });
+      onSaved(result.summary);
+      setSelectedProject(draft.project);
+      setPreview(null);
+      setSavedMessage(
+        result.backup
+          ? `已保存；旧文件已备份为 ${result.backup}`
+          : "已保存（首次创建策略文件）",
+      );
+    } catch (caught) {
+      setEditorError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleCheck(event: FormEvent<HTMLFormElement>) {
@@ -82,8 +218,9 @@ export function PolicyPanel({
         </button>
       </div>
       <p className="hint">
-        策略文件由你手工维护，Harness 只读展示与检查，不代改。未配置项目默认拒绝
-        云模型出机；仅本地项目不会回退到云模型。
+        策略文件可手工编辑，也可在下方可视化编辑；保存前必须预览差异。Harness
+        不会自动保存，也不会把仅本地自动放宽为允许云模型。未配置项目默认拒绝
+        云模型出机。
       </p>
 
       {error ? (
@@ -160,6 +297,186 @@ export function PolicyPanel({
               ))}
             </ul>
           )}
+
+          <details className="policy-editor">
+            <summary>可视化编辑策略</summary>
+            <form className="stack policy-check-form" onSubmit={handleSave}>
+              <label>
+                编辑已有项目
+                <select
+                  value={selectedProject}
+                  onChange={(event) => handleSelectProject(event.target.value)}
+                  disabled={previewing || saving}
+                >
+                  <option value="">新建项目…</option>
+                  {summary.projects.map((policy) => (
+                    <option key={policy.project} value={policy.project}>
+                      {policy.project}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                项目名
+                <input
+                  value={editProject}
+                  onChange={(event) => setEditProject(event.target.value)}
+                  maxLength={500}
+                  placeholder="例如：University studies/实验作业2"
+                  disabled={previewing || saving}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label>
+                模式
+                <select
+                  value={editMode}
+                  onChange={(event) =>
+                    setEditMode(event.target.value as PolicyMode)
+                  }
+                  disabled={previewing || saving}
+                >
+                  <option value="local_only">仅本地（拒绝云模型）</option>
+                  <option value="cloud_allowed">允许云模型（需白名单）</option>
+                </select>
+              </label>
+              {editMode === "cloud_allowed" ? (
+                <>
+                  <label>
+                    允许模型（逗号分隔）
+                    <input
+                      value={editModels}
+                      onChange={(event) => setEditModels(event.target.value)}
+                      maxLength={2000}
+                      placeholder="deepseek-chat"
+                      disabled={previewing || saving}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                  <fieldset className="policy-classes">
+                    <legend>允许发送的数据类别</legend>
+                    <div className="policy-check-grid">
+                      {DATA_CLASS_OPTIONS.map((option) => (
+                        <label key={option.value} className="policy-check">
+                          <input
+                            type="checkbox"
+                            checked={editData.includes(option.value)}
+                            onChange={(event) =>
+                              toggleEditDataClass(
+                                option.value,
+                                event.target.checked,
+                              )
+                            }
+                            disabled={previewing || saving}
+                          />
+                          <span>{option.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <label>
+                    授权人
+                    <input
+                      value={editAuthorizedBy}
+                      onChange={(event) =>
+                        setEditAuthorizedBy(event.target.value)
+                      }
+                      maxLength={100}
+                      disabled={previewing || saving}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label>
+                    授权日期
+                    <input
+                      type="date"
+                      value={editAuthorizedAt}
+                      onChange={(event) =>
+                        setEditAuthorizedAt(event.target.value)
+                      }
+                      disabled={previewing || saving}
+                    />
+                  </label>
+                </>
+              ) : null}
+              <label>
+                备注（可选）
+                <textarea
+                  value={editNotes}
+                  onChange={(event) => setEditNotes(event.target.value)}
+                  maxLength={500}
+                  rows={2}
+                  disabled={previewing || saving}
+                />
+              </label>
+              <div className="policy-editor-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handlePreview()}
+                  disabled={previewing || saving || !editProject.trim()}
+                >
+                  {previewing ? "预览中…" : "预览差异"}
+                </button>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={
+                    previewing || saving || !preview || !preview.valid
+                  }
+                >
+                  {saving ? "保存中…" : "确认保存"}
+                </button>
+              </div>
+              <p className="hint">
+                保存前必须预览差异；Harness 不自动保存、不自动放宽
+                <code> local_only </code>。手工编辑文件仍然是合法路径。
+              </p>
+            </form>
+
+            {editorError ? (
+              <p className="inline-error" role="alert">
+                {editorError}
+              </p>
+            ) : null}
+            {savedMessage ? (
+              <p className="policy-saved" role="status">
+                {savedMessage}
+              </p>
+            ) : null}
+            {preview ? (
+              <div className="policy-preview">
+                {preview.valid ? (
+                  <>
+                    <p className="hint">
+                      确认差异后点击“确认保存”；保存后 `CloudEgressGate`
+                      会立即读取新文件。
+                    </p>
+                    <pre className="policy-diff" aria-label="策略差异">
+                      {preview.diff || "与当前文件无差异。"}
+                    </pre>
+                    <details>
+                      <summary>查看完整 TOML</summary>
+                      <pre className="policy-diff" aria-label="完整 TOML">
+                        {preview.toml}
+                      </pre>
+                    </details>
+                  </>
+                ) : (
+                  <div className="inline-error" role="alert">
+                    <strong>策略表单未通过校验：</strong>
+                    <ul className="policy-issues">
+                      {preview.issues.map((issue, index) => (
+                        <li key={index}>{issue}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </details>
 
           <form className="stack policy-check-form" onSubmit={handleCheck}>
             <label>

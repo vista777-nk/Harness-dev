@@ -7,6 +7,7 @@ import type {
   CheckpointCreateInput,
   Credential,
   CredentialSaveInput,
+  DirectoryPickResult,
   EgressCheckInput,
   EgressDecision,
   Event,
@@ -37,7 +38,11 @@ import type {
   ModelChatResult,
   ModelProbeInput,
   ModelProbeResult,
+  PolicyDraft,
+  PolicyPreviewResult,
+  PolicySaveResult,
   PolicySummary,
+  PolicyUpdateInput,
   Project,
   ProjectCreateInput,
   ResumeInput,
@@ -123,6 +128,11 @@ export const api = {
 
   shutdown: () =>
     request<{ status: string }>("/api/shutdown", { method: "POST" }),
+
+  pickDirectory: () =>
+    request<DirectoryPickResult>("/api/system/pick-directory", {
+      method: "POST",
+    }),
 
   listRuns: () => request<Run[]>("/api/runs"),
 
@@ -326,6 +336,18 @@ export const api = {
     ),
 
   getPolicies: () => request<PolicySummary>("/api/policies"),
+
+  previewPolicy: (draft: PolicyDraft) =>
+    request<PolicyPreviewResult>("/api/policies/preview", {
+      method: "POST",
+      body: JSON.stringify(draft),
+    }),
+
+  savePolicy: (input: PolicyUpdateInput) =>
+    request<PolicySaveResult>("/api/policies", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   memoryStatus: () => request<MemoryStatus>("/api/memory/status"),
 

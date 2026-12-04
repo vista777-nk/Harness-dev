@@ -290,6 +290,100 @@ def _parse_project(
     )
 
 
+def parse_project(
+    project: str,
+    table: Mapping[str, object],
+) -> tuple[ProjectPolicy | None, tuple[PolicyIssue, ...]]:
+    """Validate one project table; shared by file loading and visual editing."""
+    return _parse_project(project, table)
+
+
+def parse_policies_bytes(
+    path: Path,
+    raw: bytes,
+    *,
+    exists: bool = True,
+) -> PolicyDocument:
+    """Validate policy bytes; callers decide whether the file existed."""
+    fingerprint = (
+        hashlib.sha256(raw).hexdigest()[:_FINGERPRINT_LENGTH] if exists else ""
+    )
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return PolicyDocument(
+            path=path,
+            exists=exists,
+            fingerprint=fingerprint,
+            policies={},
+            issues=(_issue("", "策略文件必须是 UTF-8 文本"),),
+        )
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        message = str(exc).replace("\n", " ")[:300]
+        return PolicyDocument(
+            path=path,
+            exists=exists,
+            fingerprint=fingerprint,
+            policies={},
+            issues=(_issue("", f"策略文件无法解析：{message}"),),
+        )
+
+    if not data:
+        return PolicyDocument(
+            path=path,
+            exists=exists,
+            fingerprint=fingerprint,
+            policies={},
+            issues=(),
+        )
+
+    unknown_top = sorted(set(data) - {"projects"})
+    if unknown_top:
+        messages = "、".join(unknown_top)
+        return PolicyDocument(
+            path=path,
+            exists=exists,
+            fingerprint=fingerprint,
+            policies={},
+            issues=(_issue("", f"未知顶层字段：{messages}"),),
+        )
+    projects = data.get("projects")
+    if not isinstance(projects, dict):
+        return PolicyDocument(
+            path=path,
+            exists=exists,
+            fingerprint=fingerprint,
+            policies={},
+            issues=(_issue("", "缺少 projects 表"),),
+        )
+
+    policies: dict[str, ProjectPolicy] = {}
+    issues: list[PolicyIssue] = []
+    for raw_project, raw_policy in projects.items():
+        project = raw_project if isinstance(raw_project, str) else str(raw_project)
+        if not isinstance(raw_policy, dict):
+            issues.append(_issue(project, "项目条目必须是表"))
+            continue
+        policy, project_issues = _parse_project(project, raw_policy)
+        issues.extend(project_issues)
+        if policy is not None:
+            policies[project] = policy
+
+    return PolicyDocument(
+        path=path,
+        exists=exists,
+        fingerprint=fingerprint,
+        policies=policies,
+        issues=tuple(issues),
+    )
+
+
+def parse_policies_text(path: Path, text: str) -> PolicyDocument:
+    return parse_policies_bytes(path, text.encode("utf-8"))
+
+
 def load_policies(path: Path) -> PolicyDocument:
     """Read and validate the policy file; never raises for bad input."""
     try:
@@ -310,78 +404,7 @@ def load_policies(path: Path) -> PolicyDocument:
             policies={},
             issues=(_issue("", f"无法读取策略文件：{exc.strerror or type(exc).__name__}"),),
         )
-
-    fingerprint = hashlib.sha256(raw).hexdigest()[:_FINGERPRINT_LENGTH]
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return PolicyDocument(
-            path=path,
-            exists=True,
-            fingerprint=fingerprint,
-            policies={},
-            issues=(_issue("", "策略文件必须是 UTF-8 文本"),),
-        )
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        message = str(exc).replace("\n", " ")[:300]
-        return PolicyDocument(
-            path=path,
-            exists=True,
-            fingerprint=fingerprint,
-            policies={},
-            issues=(_issue("", f"策略文件无法解析：{message}"),),
-        )
-
-    if not data:
-        return PolicyDocument(
-            path=path,
-            exists=True,
-            fingerprint=fingerprint,
-            policies={},
-            issues=(),
-        )
-
-    unknown_top = sorted(set(data) - {"projects"})
-    if unknown_top:
-        messages = "、".join(unknown_top)
-        return PolicyDocument(
-            path=path,
-            exists=True,
-            fingerprint=fingerprint,
-            policies={},
-            issues=(_issue("", f"未知顶层字段：{messages}"),),
-        )
-    projects = data.get("projects")
-    if not isinstance(projects, dict):
-        return PolicyDocument(
-            path=path,
-            exists=True,
-            fingerprint=fingerprint,
-            policies={},
-            issues=(_issue("", "缺少 projects 表"),),
-        )
-
-    policies: dict[str, ProjectPolicy] = {}
-    issues: list[PolicyIssue] = []
-    for raw_project, raw_policy in projects.items():
-        project = raw_project if isinstance(raw_project, str) else str(raw_project)
-        if not isinstance(raw_policy, dict):
-            issues.append(_issue(project, "项目条目必须是表"))
-            continue
-        policy, project_issues = _parse_project(project, raw_policy)
-        issues.extend(project_issues)
-        if policy is not None:
-            policies[project] = policy
-
-    return PolicyDocument(
-        path=path,
-        exists=True,
-        fingerprint=fingerprint,
-        policies=policies,
-        issues=tuple(issues),
-    )
+    return parse_policies_bytes(path, raw)
 
 
 class CloudEgressGate:

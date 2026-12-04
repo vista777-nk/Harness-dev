@@ -359,6 +359,39 @@ describe("WorkspacePanel", () => {
     });
   });
 
+  it("fills a Windows workspace root from the native picker", async () => {
+    installFetch((url, init) => {
+      if (url === "/api/workspaces" && (init.method ?? "GET") === "GET") {
+        return jsonResponse([]);
+      }
+      if (
+        url === "/api/system/pick-directory" &&
+        init.method === "POST"
+      ) {
+        return jsonResponse({
+          path: "F:\\linux\\Documents\\实验",
+          cancelled: false,
+        });
+      }
+      return undefined;
+    });
+    const user = userEvent.setup();
+
+    render(<WorkspacePanel projects={[PROJECT]} />);
+
+    await user.click(screen.getByRole("button", { name: "浏览…" }));
+
+    expect(
+      screen.getByPlaceholderText("例如：F:\\linux\\Documents\\实验"),
+    ).toHaveValue("F:\\linux\\Documents\\实验");
+    expect(screen.getByPlaceholderText("例如：本机主目录")).toHaveValue("实验");
+
+    await user.selectOptions(screen.getByLabelText("类型"), "wsl2");
+    expect(
+      screen.queryByRole("button", { name: "浏览…" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("lists and reads SSH files only after explicit confirmation", async () => {
     const confirm = vi.fn(() => true);
     vi.stubGlobal("confirm", confirm);

@@ -19,6 +19,7 @@ from .config import (
     write_runtime,
 )
 from .instance import InstanceLock, InstanceLockError
+from .picker import child_main as picker_child_main
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,11 +34,27 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not open the system browser",
     )
+    parser.add_argument(
+        "--pick-directory",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "--picker-output",
+        type=Path,
+        default=None,
+        help=argparse.SUPPRESS,
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.pick_directory:
+        if args.picker_output is None:
+            print("--picker-output is required with --pick-directory", file=sys.stderr)
+            return 2
+        return picker_child_main(args.picker_output)
     settings = new_settings(home=args.home, open_browser=not args.no_browser)
     instance_lock = InstanceLock(settings.home / "backend.lock", timeout=0.0)
     try:

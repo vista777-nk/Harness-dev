@@ -311,6 +311,13 @@ class WorkspaceFileContent(BaseModel):
     checked_at: str
 
 
+class DirectoryPickResult(BaseModel):
+    """A directory chosen in the OS dialog; empty when cancelled."""
+
+    path: str = ""
+    cancelled: bool = False
+
+
 class ToolInfo(BaseModel):
     """A tool visible to the local UI and, later, the Agent loop."""
 
@@ -572,6 +579,36 @@ class PolicySummary(BaseModel):
     fingerprint: str
     projects: list[PolicyProjectView]
     issues: list[PolicyIssueView]
+
+
+class PolicyDraft(BaseModel):
+    """A project policy form; validation is repeated by the policy parser."""
+
+    project: str = Field(min_length=1, max_length=500)
+    mode: PolicyMode
+    allowed_models: list[str] = Field(default_factory=list, max_length=100)
+    allowed_data: list[DataClass] = Field(default_factory=list, max_length=8)
+    authorized_by: str = Field(default="", max_length=100)
+    authorized_at: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=500)
+
+
+class PolicyUpdateRequest(PolicyDraft):
+    expected_fingerprint: str = Field(default="", max_length=64)
+
+
+class PolicyPreviewResult(BaseModel):
+    valid: bool
+    toml: str
+    diff: str
+    issues: list[str]
+    fingerprint: str
+
+
+class PolicySaveResult(BaseModel):
+    summary: PolicySummary
+    backup: str | None
+    diff: str
 
 
 class EgressCheck(BaseModel):

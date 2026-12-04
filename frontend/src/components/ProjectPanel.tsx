@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from "react";
 
+import { api } from "../api";
 import type { Project, ProjectCreateInput } from "../types";
+
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? "";
+}
 
 interface Props {
   projects: Project[];
@@ -23,6 +28,25 @@ export function ProjectPanel({
   const [root, setRoot] = useState("");
   const [allowCommand, setAllowCommand] = useState(true);
   const [allowRead, setAllowRead] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [pickError, setPickError] = useState<string | null>(null);
+
+  async function handleBrowse() {
+    setPicking(true);
+    setPickError(null);
+    try {
+      const result = await api.pickDirectory();
+      if (result.cancelled) return;
+      setRoot(result.path);
+      if (!name.trim()) {
+        setName(folderName(result.path).slice(0, 200));
+      }
+    } catch (caught) {
+      setPickError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setPicking(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,6 +93,11 @@ export function ProjectPanel({
           {error}
         </p>
       ) : null}
+      {pickError ? (
+        <p className="inline-error" role="alert">
+          {pickError}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="muted">正在读取项目登记…</p>
@@ -105,14 +134,24 @@ export function ProjectPanel({
         </label>
         <label>
           项目根（绝对路径）
-          <input
-            value={root}
-            onChange={(event) => setRoot(event.target.value)}
-            required
-            maxLength={1000}
-            placeholder="例如：F:\\linux\\Documents\\实验"
-            autoComplete="off"
-          />
+          <div className="path-row">
+            <input
+              value={root}
+              onChange={(event) => setRoot(event.target.value)}
+              required
+              maxLength={1000}
+              placeholder="例如：F:\linux\Documents\实验"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="ghost compact"
+              onClick={() => void handleBrowse()}
+              disabled={busy || picking}
+            >
+              {picking ? "选择中…" : "浏览…"}
+            </button>
+          </div>
         </label>
         <label className="check-line">
           <input

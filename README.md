@@ -28,8 +28,10 @@ Workspace v1 登记/探测、本机/WSL2 执行目标、SSH 只读与 SSH 显式
 通过，真实远程执行仍未授权）+ 只读文件工具 v0（T-018 已实现并通过三份分包/UI
 冒烟，2026-12-04 用户验收）+ 进程树终止（T-019 已实现，真实 Windows/WSL2/
 POSIX、三份分包与 UI 冒烟通过，2026-12-04 用户验收；SSH 远端仍未知，不是沙箱）
-+ 有限自治 D1 与分类 Token 台账（T-020 已实现，单测、三份分包与打包 UI 冒烟
-通过，2026-12-04 完成真实模型验收运行（待用户复核）；D2–D5 未开始）**。
++ 有限自治 D1 与分类 Token 台账（T-020 已实现，单测、三份分包、打包 UI 冒烟
+与 2026-12-04 真实模型验收均通过，用户验收 `Done`；D2–D5 未开始）+
+本机易用性 v1（T-022A 原生目录选择与 T-022B 策略可视化编辑均已实现，
+三份分包与打包 UI 冒烟通过；真实人工点击选择与 T-014 视觉复核待做）**。
 已有 Python CLI 启动器、React + TypeScript Web UI、Windows Credential Manager
 凭证存储、项目级数据出机策略与审计、DeepSeek / OpenAI 兼容适配器与真实模型调用
 （DeepSeek 已实测，OpenAI 未真测）、长任务检查点与显式恢复（T-006 已用户验收
@@ -427,7 +429,7 @@ cwd 与目标根后，创建普通的“待批准”动作，**不会批准或�
 Agent：没有多工具/并行工具、文件写入工具、流式或成本控制；步数与墙钟为硬闸，
 token 上限依赖供应商返回 usage，未知时标记 `usage_unknown` 且不估算；同一任务
 同一时刻只允许一个活动循环。T-011 已于 2026-12-02 通过用户复核；D1 已于
-2026-12-04 完成真实模型验收运行（待用户复核），TDR-020 仍为 `Draft`。
+2026-12-04 由用户验收，T-020 标 `Done`，TDR-020 转 `Accepted`。
 
 ## 前端开发
 
@@ -455,12 +457,12 @@ npm run test
 npm run build
 ```
 
-2026-12-04 当前回归（T-020 D1 实现后，待用户验收）：Python **244 passed /
-1 skipped**（跳过项仅 POSIX 专用）；前端 **75 passed / 14 文件**；Ruff 全绿；
-mypy strict 无问题（26 个源文件）；构建 52 modules（JS 342.07 kB / CSS
-41.81 kB，`index-DqhVeCmY.js` / `index-Cf_-rroc.css`）。已验收基线仍为 T-019
-的 **233 / 68**，`AGENTS.md` §6 暂保持该值；D1 验收后再切换。代码、前端、
-打包配置或随包资源变更后必须当天重建并复验三份分发包（`AGENTS.md` 红线 9）。
+2026-12-04 当前回归（T-022B 后）：Python **270 passed / 1 skipped**
+（跳过项仅 POSIX 专用）；前端 **83 passed / 15 文件**；Ruff 全绿；mypy strict
+无问题（28 个源文件）；构建 52 modules（JS 348.93 kB / CSS 42.59 kB，
+`index-CmEeFJ-4.js` / `index-2RN4rOuD.css`）。`AGENTS.md` §6 仍记录 T-020 D1
+验收后的 244 / 75 基线，待 T-022 整体完成并验收后统一切换。代码、前端、打包
+配置或随包资源变更后必须当天重建并复验三份分发包（`AGENTS.md` 红线 9）。
 真实进程、启动器、过期 runtime 恢复、浏览器交互、Windows 凭证库、数据出机策略、
 真实 DeepSeek 调用、T-006 检查点/恢复、T-010 本机动作、T-011 Agent 循环、T-008
 单文件启动器、T-013 Ubuntu 构建/冒烟、T-014 回环布局、T-017 检索、T-016B1/B2
@@ -520,7 +522,8 @@ Python 后台（FastAPI，127.0.0.1）
 - [TDR-016 工作区模型与三端执行目标](docs/decisions/TDR-016-workspace-model.md)
 - [TDR-017 工作记忆与检索 v1](docs/decisions/TDR-017-memory-retrieval.md)
 - [TDR-019 执行边界加固](docs/decisions/TDR-019-execution-boundaries.md)
-- [TDR-020 有限自治与子代理委派（Draft）](docs/decisions/TDR-020-autonomy-subagent-delegation.md)
+- [TDR-020 有限自治与子代理委派（Accepted）](docs/decisions/TDR-020-autonomy-subagent-delegation.md)
+- [TDR-021 本机易用性：原生目录选择与策略可视化编辑（Accepted）](docs/decisions/TDR-021-local-usability.md)
 - [交接书](Harness项目搭建交接书.md)（设计输入，不是当前状态）
 
 ## 目录
@@ -553,10 +556,10 @@ CHANGELOG.md          变更记录
   用户 2026-12-04 确认，见 `docs/decisions/TDR-014-workbench-ui.md` §2.3。
 - 分类 Token 台账已随 T-020 D1 实现（本机按项目/任务/模型/工具与数据类别统计
   token 与耗时，含失败与未决；缺失 usage 不估算；不含余额、价格、云账户或上报），
-  2026-12-04 真实模型验收运行已核对真实供应商 usage（待用户复核）。
+  2026-12-04 真实模型验收已核对真实供应商 usage，随 T-020 用户验收。
 - 有限自治 D1 已实现（只读自动、命令逐次审批、授权绑定单次 run、步数/墙钟
-  硬闸、撤回与过期），2026-12-04 完成真实模型验收运行（待用户复核）；子代理树 /
-  agent team（D2–D5）**尚未实现**。TDR-020 仍为 `Draft`，定义混合授权、授权绑定
+  硬闸、撤回与过期），2026-12-04 真实模型验收并由用户验收（`Done`）；子代理树 /
+  agent team（D2–D5）**尚未实现**。TDR-020 已转 `Accepted`，定义混合授权、授权绑定
   单次 run/委派（结束即失效）、步数与墙钟硬闸（默认树级 12 步 / 900 秒，墙钟含
   等待审批时间，token 软闸且不估算缺失 usage，v1 深度 1、并发 2）、
   工作负载隔离与会话树终止；只读自动执行仍逐条写可见事件、授权可即时撤回，

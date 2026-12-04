@@ -32,7 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__
+from . import __version__, picker
 from .actions import (
     ActionError,
     ActionRuntime,
@@ -102,6 +102,7 @@ from .models import (
     CheckpointCreate,
     Credential,
     CredentialSave,
+    DirectoryPickResult,
     EgressCheck,
     EgressDecisionView,
     Event,
@@ -112,9 +113,13 @@ from .models import (
     ModelChatRequest,
     ModelProbeRequest,
     ModelProbeResult,
+    PolicyDraft,
     PolicyIssueView,
+    PolicyPreviewResult,
     PolicyProjectView,
+    PolicySaveResult,
     PolicySummary,
+    PolicyUpdateRequest,
     Project,
     ProjectCreate,
     ResumeRequest,
@@ -131,7 +136,8 @@ from .models import (
     WorkspaceFileRequest,
     WorkspaceProbe,
 )
-from .policy import CloudEgressGate, DataClass
+from .policy import CloudEgressGate, DataClass, PolicyDocument
+from .policy_edit import PolicyEditError, PolicyEditor
 from .projects import ProjectRegistry, ProjectRegistryError
 from .recovery import (
     RecoveryError,
@@ -192,6 +198,32 @@ def _gitea_http_error(exc: GiteaError) -> HTTPException:
     return HTTPException(status_code=exc.http_status, detail=exc.message)
 
 
+def _policy_summary(document: PolicyDocument) -> PolicySummary:
+    return PolicySummary(
+        path=str(document.path),
+        exists=document.exists,
+        fingerprint=document.fingerprint,
+        projects=[
+            PolicyProjectView(
+                project=policy.project,
+                mode=policy.mode,
+                allowed_models=list(policy.allowed_models),
+                allowed_data=list(policy.allowed_data),
+                authorized_by=policy.authorized_by,
+                authorized_at=policy.authorized_at,
+                notes=policy.notes,
+            )
+            for policy in sorted(
+                document.policies.values(), key=lambda item: item.project
+            )
+        ],
+        issues=[
+            PolicyIssueView(project=issue.project, message=issue.message)
+            for issue in document.issues
+        ],
+    )
+
+
 def create_app(
     settings: Settings,
     *,
@@ -213,6 +245,7 @@ def create_app(
         credential_backend or KeyringBackend(),
     )
     egress_gate = CloudEgressGate(settings.policies_path, settings.audit_path)
+    policy_editor = PolicyEditor(settings.policies_path, settings.audit_path)
     gitea_service = GiteaService(credentials, transport=gitea_transport)
     model_gateway = ModelGateway(
         store,
@@ -283,6 +316,7 @@ def create_app(
         try:
             yield
         finally:
+            picker.shutdown_picker()
             agent_runtime.shutdown()
             action_runtime.shutdown()
 
@@ -352,6 +386,24 @@ def create_app(
             "port": settings.port,
             "started_at": settings.started_at,
         }
+
+    @app.post(
+        "/api/system/pick-directory",
+        response_model=DirectoryPickResult,
+        dependencies=[Depends(require_session)],
+    )
+    async def pick_local_directory() -> DirectoryPickResult:
+        try:
+            result = await asyncio.to_thread(picker.pick_directory)
+        except picker.PickerError as exc:
+            raise HTTPException(
+                status_code=exc.http_status,
+                detail=exc.message,
+            ) from exc
+        return DirectoryPickResult(
+            path=result.path or "",
+            cancelled=result.cancelled,
+        )
 
     @app.get("/bootstrap")
     def bootstrap(token: str = "") -> Response:
@@ -875,29 +927,40 @@ def create_app(
 
     @app.get("/api/policies", dependencies=[Depends(require_session)])
     def list_policies() -> PolicySummary:
-        document = egress_gate.summary()
-        return PolicySummary(
-            path=str(document.path),
-            exists=document.exists,
-            fingerprint=document.fingerprint,
-            projects=[
-                PolicyProjectView(
-                    project=policy.project,
-                    mode=policy.mode,
-                    allowed_models=list(policy.allowed_models),
-                    allowed_data=list(policy.allowed_data),
-                    authorized_by=policy.authorized_by,
-                    authorized_at=policy.authorized_at,
-                    notes=policy.notes,
-                )
-                for policy in sorted(
-                    document.policies.values(), key=lambda item: item.project
-                )
-            ],
-            issues=[
-                PolicyIssueView(project=issue.project, message=issue.message)
-                for issue in document.issues
-            ],
+        return _policy_summary(egress_gate.summary())
+
+    @app.post(
+        "/api/policies/preview",
+        response_model=PolicyPreviewResult,
+        dependencies=[Depends(require_session)],
+    )
+    def preview_policy(data: PolicyDraft) -> PolicyPreviewResult:
+        preview = policy_editor.preview(data)
+        return PolicyPreviewResult(
+            valid=preview.valid,
+            toml=preview.toml,
+            diff=preview.diff,
+            issues=list(preview.issues),
+            fingerprint=preview.fingerprint,
+        )
+
+    @app.post(
+        "/api/policies",
+        response_model=PolicySaveResult,
+        dependencies=[Depends(require_session)],
+    )
+    def save_policy(data: PolicyUpdateRequest) -> PolicySaveResult:
+        try:
+            document, backup, diff = policy_editor.save(data)
+        except PolicyEditError as exc:
+            raise HTTPException(
+                status_code=exc.http_status,
+                detail=exc.message,
+            ) from exc
+        return PolicySaveResult(
+            summary=_policy_summary(document),
+            backup=backup,
+            diff=diff,
         )
 
     @app.post("/api/egress/check", dependencies=[Depends(require_session)])

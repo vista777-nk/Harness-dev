@@ -1,6 +1,6 @@
 # AGENTS.md — Harness agent 强制入口
 
-> 版本 0.6（2026-12-04；T-019 验收，测试基线切换为 233 / 68）。工作名 **Harness**；正式名称、许可证与开源时间由用户决定。
+> 版本 0.7（2026-12-04；T-020 D1 验收 `Done`，TDR-020 转 `Accepted`，测试基线切换为 244 / 75）。工作名 **Harness**；正式名称、许可证与开源时间由用户决定。
 > 这是 Harness 专属契约，不沿用其他项目的纪律；修改必须由用户批准。
 > 当前实现 agent：Qoder。用户是唯一产品负责人、验收人与推送授权人。
 
@@ -124,7 +124,7 @@ Ubuntu、WSL2 与 SSH 能力在真实验证前一律标“未验证”。
 # 接手前检查
 git status --short --branch
 
-# 测试（2026-12-04 T-019 验收后基线：233 passed / 1 skipped；前端 68 passed / 13 文件；mypy 25 源文件）
+# 测试（2026-12-04 T-020 D1 验收后基线：244 passed / 1 skipped；前端 75 passed / 14 文件；mypy 26 源文件）
 .\.venv\Scripts\python.exe -m pytest
 
 # Lint 与类型检查（strict）
