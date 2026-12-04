@@ -89,6 +89,29 @@ fi
 """.strip()
 
 _SSH_REALPATH_SCRIPT = 'readlink -f -- "$1"'
+_SSH_RUN_PREFLIGHT_SCRIPT = """
+root=$(readlink -f -- "$2" 2>/dev/null) || exit 2
+cd -- "$1" 2>/dev/null || exit 2
+cwd=$(pwd -P) || exit 2
+case "$cwd" in
+    "$root"|"$root"/*) ;;
+    *) exit 4 ;;
+esac
+case "$3" in
+    */*)
+        candidate="$3"
+        case "$candidate" in
+            /*) ;;
+            *) candidate="$cwd/$candidate" ;;
+        esac
+        ;;
+    *) candidate=$(command -v -- "$3" 2>/dev/null) || exit 3 ;;
+esac
+resolved=$(readlink -f -- "$candidate" 2>/dev/null) || exit 3
+[ -f "$resolved" ] && [ -x "$resolved" ] || exit 3
+printf 'cwd=%s\\nroot=%s\\nexecutable=%s\\n' "$cwd" "$root" "$resolved"
+""".strip()
+_SSH_RUN_SCRIPT = 'cd -- "$1" 2>/dev/null || exit 200; shift; exec "$@"'
 _SFTP_LIST_RE = re.compile(r"^(?P<mode>[bcdlps-])[rwxStTs?*-]{9}[.+@]?\s")
 
 
@@ -572,8 +595,8 @@ _SSH_FAILURE_MESSAGES = {
 }
 
 
-def _ssh_error_code(result: _CommandResult, default: str) -> str:
-    text = f"{result.stderr}\n{result.stdout}".lower()
+def ssh_error_code_from_text(stdout: str, stderr: str, default: str = "") -> str:
+    text = f"{stderr}\n{stdout}".lower()
     if "host key verification failed" in text or "remote host identification has changed" in text:
         return "ssh_host_key_mismatch"
     if "permission denied (" in text or "too many authentication failures" in text:
@@ -587,10 +610,17 @@ def _ssh_error_code(result: _CommandResult, default: str) -> str:
             "network is unreachable",
             "could not resolve hostname",
             "connection closed",
+            "connection reset",
+            "closed by remote host",
+            "broken pipe",
         )
     ):
         return "ssh_unreachable"
     return default
+
+
+def _ssh_error_code(result: _CommandResult, default: str) -> str:
+    return ssh_error_code_from_text(result.stdout, result.stderr, default)
 
 
 def _parse_sftp_entries(stdout: str, base_path: str) -> list[WorkspaceFileEntry]:
@@ -677,19 +707,20 @@ class SshTransport:
             "ServerAliveCountMax=1",
         ]
 
-    def ssh(
-        self,
-        workspace: Workspace,
-        remote_command: str,
-        *,
-        timeout: float,
-    ) -> _CommandResult:
+    def command_argv(self, workspace: Workspace, remote_command: str) -> list[str]:
         target = workspace.ssh
         if target is None:
-            return _CommandResult(None, "", "", error="SSH 配置缺失")
+            raise WorkspaceError(
+                "SSH 工作区缺少连接配置。",
+                error_type="workspace_ssh_required",
+            )
         if not self.ssh_path:
-            return _CommandResult(None, "", "", error="找不到系统 ssh 客户端")
-        argv = [
+            raise WorkspaceError(
+                "找不到系统 ssh 客户端。",
+                http_status=502,
+                error_type="ssh_unavailable",
+            )
+        return [
             self.ssh_path,
             "-T",
             *self._options(target),
@@ -700,7 +731,134 @@ class SshTransport:
             target.host,
             remote_command,
         ]
+
+    def ssh(
+        self,
+        workspace: Workspace,
+        remote_command: str,
+        *,
+        timeout: float,
+    ) -> _CommandResult:
+        try:
+            argv = self.command_argv(workspace, remote_command)
+        except WorkspaceError as exc:
+            return _CommandResult(None, "", "", error=exc.message)
         return _run_command(argv, timeout=timeout)
+
+    def run_argv(
+        self,
+        workspace: Workspace,
+        *,
+        cwd: str,
+        executable: str,
+        argv: list[str],
+    ) -> list[str]:
+        """Build a single SSH invocation with every remote argv item quoted."""
+        remote = " ".join(
+            [
+                "/bin/sh",
+                "-c",
+                _sh_quote(_SSH_RUN_SCRIPT),
+                "sh",
+                _sh_quote(cwd),
+                _sh_quote(executable),
+                *[_sh_quote(item) for item in argv[1:]],
+            ]
+        )
+        return self.command_argv(workspace, remote)
+
+    def preflight_run(
+        self,
+        workspace: Workspace,
+        *,
+        cwd: str,
+        root: str,
+        executable: str,
+    ) -> tuple[str, str]:
+        """Resolve cwd/executable remotely after approval, without running argv."""
+        remote = " ".join(
+            [
+                "/bin/sh",
+                "-c",
+                _sh_quote(_SSH_RUN_PREFLIGHT_SCRIPT),
+                "sh",
+                _sh_quote(cwd),
+                _sh_quote(root),
+                _sh_quote(executable),
+            ]
+        )
+        result = self.ssh(workspace, remote, timeout=_PROBE_LIMIT)
+        if result.timed_out:
+            raise WorkspaceError(
+                "SSH 目标预检超时；未启动命令，也没有自动重试。",
+                http_status=409,
+                error_type="workspace_target_unavailable",
+            )
+        if result.error:
+            raise WorkspaceError(
+                f"SSH 目标预检无法启动：{result.error}",
+                http_status=502,
+                error_type="ssh_unavailable",
+            )
+        if result.returncode == 2:
+            raise WorkspaceError(
+                "SSH 工作目录不存在、不可进入或根路径无效。",
+                error_type="workspace_cwd_invalid",
+            )
+        if result.returncode == 3:
+            raise WorkspaceError(
+                f"SSH 内找不到可执行文件：{executable!r}",
+                error_type="executable_not_found",
+            )
+        if result.returncode == 4:
+            raise WorkspaceError(
+                "SSH cwd 解析符号链接后越出工作区根。",
+                error_type="workspace_cwd_invalid",
+            )
+        if result.returncode != 0:
+            code = _ssh_error_code(result, "")
+            if code in _SSH_FAILURE_MESSAGES:
+                raise WorkspaceError(
+                    _SSH_FAILURE_MESSAGES[code],
+                    http_status=502,
+                    error_type=code,
+                )
+            raise WorkspaceError(
+                f"SSH 目标预检失败；退出码 {result.returncode}。",
+                http_status=409,
+                error_type="workspace_target_unavailable",
+            )
+        fields: dict[str, str] = {}
+        for line in result.stdout.splitlines():
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            if key in {"cwd", "root", "executable"}:
+                fields[key] = value.strip()
+        cwd_resolved = fields.get("cwd", "")
+        root_resolved = fields.get("root", "")
+        executable_resolved = fields.get("executable", "")
+        if not (
+            posixpath.isabs(cwd_resolved)
+            and posixpath.isabs(root_resolved)
+            and posixpath.isabs(executable_resolved)
+        ):
+            raise WorkspaceError(
+                "SSH 目标预检输出不完整。",
+                http_status=502,
+                error_type="workspace_target_unavailable",
+            )
+        cwd_resolved = posixpath.normpath(cwd_resolved)
+        root_resolved = posixpath.normpath(root_resolved)
+        if (
+            cwd_resolved != root_resolved
+            and not cwd_resolved.startswith(root_resolved.rstrip("/") + "/")
+        ):
+            raise WorkspaceError(
+                "SSH cwd 解析符号链接后越出工作区根。",
+                error_type="workspace_cwd_invalid",
+            )
+        return cwd_resolved, posixpath.normpath(executable_resolved)
 
     def sftp(
         self,
@@ -747,12 +905,16 @@ class WorkspaceProbeService:
         wsl_path: str | None = None,
         ssh_path: str | None = None,
         sftp_path: str | None = None,
+        transport: SshTransport | None = None,
     ) -> None:
         if wsl_path is None:
             self.wsl_path = shutil.which("wsl.exe") or shutil.which("wsl")
         else:
             self.wsl_path = wsl_path or None
-        self.transport = SshTransport(ssh_path=ssh_path, sftp_path=sftp_path)
+        self.transport = transport or SshTransport(
+            ssh_path=ssh_path,
+            sftp_path=sftp_path,
+        )
 
     def probe(self, workspace: Workspace) -> WorkspaceProbe:
         if workspace.kind == "windows_local":
@@ -1014,6 +1176,7 @@ class WorkspaceProbeService:
             error_detail=detail,
             capabilities=WorkspaceCapabilities(
                 probe=True,
+                run=True,
                 read=sftp_ok,
                 git=bool(fields.get("git")),
             ),

@@ -173,6 +173,14 @@ export function ActionPanel({
             终止 Windows 侧 <span className="mono">wsl.exe</span> 桥接，WSL
             内进程可能残留，界面会标记“停止结果未知”。
           </p>
+        ) : runWorkspace.kind === "ssh_remote" ? (
+          <p className="hint">
+            命令将通过系统 OpenSSH 以显式 argv 在工作区“{runWorkspace.name}”的
+            目标根 <span className="mono">{runWorkspace.root}</span> 内运行；
+            不提供 TTY、交互式 Shell 或自动重连，<strong>远端没有沙箱</strong>。
+            批准并执行会把该次命令行与输出带出本机；超时或取消只终止本机 ssh
+            客户端，远端进程可能残留，界面会标记“停止结果未知”。
+          </p>
         ) : (
           <p className="hint">
             命令以当前 Windows 用户权限在工作区“{runWorkspace.name}”的目标根{" "}
@@ -412,7 +420,11 @@ export function ActionPanel({
                 {action.status === "running" ? (
                   <div className="action-buttons">
                     <span className="muted">
-                      {action.pid_scope === "wsl_bridge" ? "wsl.exe pid" : "pid"}{" "}
+                      {action.pid_scope === "wsl_bridge"
+                        ? "wsl.exe pid"
+                        : action.pid_scope === "ssh_client"
+                          ? "本机 ssh 客户端 pid"
+                          : "pid"}{" "}
                       {action.pid ?? "—"} · 已运行{" "}
                       {formatTime(action.started_at ?? action.updated_at)}
                     </span>
@@ -442,7 +454,10 @@ export function ActionPanel({
                     ) : null}
                     {action.stop_result === "unknown" ? (
                       <p className="inline-error">
-                        停止结果未知：WSL 内进程可能仍在运行，请自行核实。
+                        停止结果未知：
+                        {action.target_kind === "ssh_remote"
+                          ? "远端进程可能仍在运行，请自行核实。"
+                          : "WSL 内进程可能仍在运行，请自行核实。"}
                       </p>
                     ) : null}
                     <div className="action-artifacts">

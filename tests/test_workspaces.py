@@ -529,7 +529,7 @@ def test_ssh_probe_uses_strict_host_keys_and_reports_read(
     assert result.distro == "Ubuntu 24.04 LTS"
     assert result.capabilities.probe is True
     assert result.capabilities.read is True
-    assert result.capabilities.run is False
+    assert result.capabilities.run is True
     assert result.capabilities.git is True
 
     ssh_argv = calls[0][0]
@@ -543,6 +543,30 @@ def test_ssh_probe_uses_strict_host_keys_and_reports_read(
     assert ssh_argv[ssh_argv.index("-l") + 1] == "researcher"
     assert "uname -s" in ssh_argv[-1]
     assert calls[1][1] == 'cd "/srv/project"\npwd\n'
+
+
+def test_ssh_run_argv_quotes_each_remote_word() -> None:
+    transport = workspace_module.SshTransport(ssh_path="ssh.exe")
+    argv = transport.run_argv(
+        _ssh_workspace(),
+        cwd="/srv/project/sub",
+        executable="/usr/bin/python3",
+        argv=[
+            "/usr/bin/python3",
+            "-c",
+            "print('a b')",
+            "x; rm -rf /tmp/x",
+        ],
+    )
+    remote = argv[-1]
+    assert argv[0] == "ssh.exe"
+    assert remote.startswith("/bin/sh -c ")
+    assert "sh '/srv/project/sub' '/usr/bin/python3' '-c'" in remote
+    assert "'x; rm -rf /tmp/x'" in remote
+    assert "'print('\\''a b'\\'')'" in remote
+    assert "StrictHostKeyChecking=yes" in argv
+    assert "BatchMode=yes" in argv
+    assert "-i" not in argv
 
 
 def test_ssh_probe_failure_paths(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -219,6 +219,51 @@ describe("ActionPanel", () => {
     expect(screen.getByText(/WSL 内进程可能残留/)).toBeInTheDocument();
   });
 
+  it("shows the SSH target and remote stop warning", () => {
+    const workspace = {
+      id: "d".repeat(32),
+      project_id: PROJECT.id,
+      name: "实验室 SSH",
+      kind: "ssh_remote" as const,
+      root: "/srv/project",
+      distro: "",
+      ssh: {
+        host: "lab.example",
+        port: 2222,
+        user: "researcher",
+        known_hosts: "C:\\Users\\researcher\\.ssh\\known_hosts",
+      },
+      created_at: "2026-12-04T00:00:00.000+00:00",
+      updated_at: "2026-12-04T00:00:00.000+00:00",
+    };
+    const props = baseProps();
+    props.run = { ...RUN, workspace_id: workspace.id };
+    props.workspaces = [workspace];
+    props.actions = [
+      {
+        ...PENDING,
+        workspace_id: workspace.id,
+        workspace_name: workspace.name,
+        target_kind: "ssh_remote",
+        target_root: workspace.root,
+        target_distro: "",
+        pid_scope: "ssh_client",
+        stop_result: "unknown",
+        status: "cancelled",
+        error_detail: "已终止本机 ssh 客户端，远端进程可能仍在运行，停止结果未知。",
+      },
+    ];
+    render(<ActionPanel {...props} />);
+
+    expect(screen.getByText(/工作区 实验室 SSH（SSH 远端）/)).toBeInTheDocument();
+    expect(screen.getByText(/远端没有沙箱/)).toBeInTheDocument();
+    expect(screen.getByText(/不提供 TTY/)).toBeInTheDocument();
+    expect(screen.getAllByText(/停止结果未知/).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/远端进程可能仍在运行/).length,
+    ).toBeGreaterThan(0);
+  });
+
   it("shows terminal results, previews, and artifact links", () => {
     const props = baseProps();
     props.actions = [SUCCEEDED];

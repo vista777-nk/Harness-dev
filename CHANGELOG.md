@@ -35,9 +35,34 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-016D SSH 显式命令执行（2026-12-04 实现；失败关闭、测试与三份分发包
+  复验通过，真实远程执行待用户逐次授权与验收）：绑定 `ssh_remote` 工作区的
+  `run_command` 在创建时不连接远端，批准后执行前运行固定只读预检
+  （`readlink -f`/`pwd -P`/`command -v`），解析并校验远端 cwd 位于工作区根内、
+  可执行文件存在；预检失败不启动进程。执行使用单个系统 OpenSSH 进程，
+  `/bin/sh -c` 接收脚本与位置参数，远端每个词 POSIX 单引号转义；无 TTY/
+  交互 shell、无 `-i`、无密码回退、端口转发或自动重连。超时/取消/后端中断
+  只终止本机 ssh 客户端并标记 `stop_result=unknown`，启动后连接丢失同样未知，
+  主机密钥/认证失败在启动前标记 `not_started`；ssh 255 映射为稳定错误类型，
+  远端命令退出码原样记录。`workspace.command` 审计记录阶段/结果/错误类型，
+  不含 argv 或输出；SSH 预检通过时探测能力开放 `run=true`，写/进程/桌面仍为
+  false。测试增至 Python **222 passed**、前端 **66 passed / 13 文件**，Ruff
+  与 mypy strict 通过。失败关闭：源码与打包 exe 对 `127.0.0.1:1` 执行 SSH
+  动作返回 **502 `ssh_unreachable`**，动作 `failed`、`pid=null`、
+  `stdout_bytes=0`，无 `action.started`，审计 `preflight/failed` 且无 argv。
+  三份分发包已按 T-016D 源码重建：`dist/Harness.exe` 21,682,340 字节
+  SHA-256 `6222c890…`；`dist/Harness` 24,078,976 字节 SHA-256 `44453477…`；
+  `.deb` 23,744,058 字节 SHA-256 `e212460f…`，均验证新资源
+  `index-BbAAaYh1.js`/`index-Bp7S18zZ.css`、未认证 401、bootstrap、SSH 动作
+  失败关闭与 `--stop`。打包 exe 的 headless Edge UI 冒烟显示 SSH 目标/无沙箱/
+  无 TTY/残留提示，批准执行后显示“SSH 目标不可达。”与失败徽标，未出现运行中
+  客户端 pid，1440/390 无横向溢出且控制台 0 error（`build/ui-smoke-t016d/`，
+  仓库忽略）。真实实验室主机未执行远程命令；成功、超时、取消与
+  远端残留仍未验证。2026-12-04 用户验收 T-016D，状态 `Done`；`AGENTS.md`
+  §6 基线同步为 **222 / 66（13 文件，mypy 25 源文件）**。
 - 新增 T-016C SSH 只读工作区（2026-12-04 实现；真实实验室探测/列表/读取、
-  主机密钥不匹配（模拟）与代理断线失败关闭、真实成功路径 UI 冒烟通过，待
-  验收）：注册表升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容
+  主机密钥不匹配（模拟）与代理断线失败关闭、真实成功路径 UI 冒烟通过，
+  2026-12-04 用户验收）：注册表升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容
   读取 version 1；非 SSH 类型禁止携带 SSH 字段，SSH 类型必须提供且
   `known_hosts` 必须是已存在的本机文件。后端使用系统 OpenSSH/SFTP：
   `BatchMode=yes`、仅公钥/agent、`StrictHostKeyChecking=yes`、显式

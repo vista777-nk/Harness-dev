@@ -379,7 +379,7 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
 - 2026-12-04：用户批准 T-016B2（回复“批准 T-016B2，继续推进吧”）；状态
   `Done`，实现随 `85bdcc3`、审批文档随 `ffc01c1` 提交；`AGENTS.md` §6 基线
   经批准同步为 205 / 62（13 文件，mypy 25 源文件）。
-- 2026-12-04：T-016C SSH 只读实现（真实实验室探测/列表/读取通过，待用户验收）：
+- 2026-12-04：T-016C SSH 只读实现（真实实验室探测/列表/读取通过，2026-12-04 用户验收）：
   - 注册表升级到 version 2，新增 `ssh` 字段并兼容读取 version 1；SSH 创建时
     校验 host/port/user、远端 POSIX 根与本机已存在的 `known_hosts`。
   - 系统 OpenSSH：`ssh -T`、`BatchMode=yes`、`PreferredAuthentications=publickey`、
@@ -444,4 +444,36 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
     `build/ui-smoke-t016c-r5/`（仓库忽略）。
   - **仍未验证/未实现**：UI 成功冒烟只列目录、不读正文；主机密钥不匹配
     （模拟）/代理断线未在 UI 重复；删除确认与 390 窄屏下的失败态未单独复验；
-    T-016D 命令执行、远端取消/残留与远程写入均未实现。
+    T-016C 阶段的命令执行、远端取消/残留与远程写入尚未实现（后续见下条）。
+- 2026-12-04：T-016D SSH 显式命令执行实现（失败关闭与三份分发包复验通过；
+  真实远程执行待用户逐次授权与验收）：
+  - `run_command` 可绑定 `ssh_remote` 工作区；动作创建只做本机校验，不连接
+    远端；批准后执行前运行固定只读预检（`readlink -f`/`pwd -P`/`command -v`），
+    远端 cwd 必须落在工作区根内，可执行文件必须存在且可执行，失败不启动进程。
+  - 执行使用单个系统 OpenSSH 进程，`/bin/sh -c` 接收脚本与位置参数；每个远端
+    词 POSIX 单引号转义，不把 argv 拼入未转义 shell 文本；无 TTY/交互 shell、
+    无 `-i`、无密码回退、无端口转发、不自动重连。
+  - 超时/取消/后端中断只终止本机 ssh 客户端，`stop_result=unknown` 并提示
+    远端可能残留；启动后连接丢失同样未知；主机密钥/认证失败发生在启动前，
+    标为 `not_started`；ssh 自身 255 映射稳定错误类型，远端命令退出码原样记录。
+  - `workspace.command` 审计记录阶段、结果与错误类型，不含 argv/输出；SSH
+    探测在根存在且可执行时开放 `run=true`，写/进程/桌面仍为 false。
+  - 测试：Python 222 passed、前端 66 passed / 13 文件；ruff 与 mypy 通过。
+  - 失败关闭证据（2026-12-04）：源码与 exe 对不可达目标创建并批准 SSH 动作，
+    执行返回 502 `ssh_unreachable`；动作 `failed`、无 pid/stdout、无
+    `action.started`，审计 `preflight/failed` 无 argv。摘要
+    `build/win-verify-t016d-source.json`、`win-verify-t016d-exe.json`。
+  - UI 冒烟（2026-12-04，打包 exe，headless Edge）：动作面板显示 SSH 目标、
+    无沙箱/无 TTY/远端残留提示；批准并执行后显示“SSH 目标不可达。”，刷新后
+    动作失败、无 running pid；1440/390 无横向溢出，控制台 0 error。证据
+    `build/ui-smoke-t016d/result.json` 与截图（仓库忽略）。
+  - 分发包复验：`dist/Harness.exe` 21,682,340 字节 SHA-256
+    `6222c890…`；`dist/Harness` 24,078,976 字节 SHA-256 `44453477…`；
+    `.deb` 23,744,058 字节 SHA-256 `e212460f…`；三份包均验证 health、新资源、
+    未认证 401、bootstrap、SSH 动作失败关闭与 `--stop`。
+  - **仍未验证/未实现**：真实实验室主机未执行任何远程命令；成功、超时、取消、
+    远端残留与 UI 成功路径待用户逐次授权并另取证据；文件写入、进程树、桌面、
+    自动重连与交互 shell 不在本阶段。
+  - 2026-12-04：用户验收 T-016D（回复“验收 T-016D 并更新 AGENTS.md 测试基线”），
+    状态 `Done`；`AGENTS.md` §6 基线同步为 **222 / 66**（13 文件，mypy 25
+    源文件）。真实远程执行仍未授权。

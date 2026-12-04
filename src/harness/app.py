@@ -138,6 +138,7 @@ from .recovery import (
 )
 from .store import RunStore
 from .workspaces import (
+    SshTransport,
     WorkspaceError,
     WorkspaceProbeService,
     WorkspaceRegistry,
@@ -196,6 +197,7 @@ def create_app(
     gitea_transport: httpx.BaseTransport | None = None,
     git_runner: GitRunner | None = None,
     wsl_path: str | None = None,
+    ssh_transport: SshTransport | None = None,
 ) -> FastAPI:
     """Build the app with explicit stores so tests can use a temporary home."""
     settings.ensure_dirs()
@@ -221,7 +223,7 @@ def create_app(
     audit_log = AuditLog(settings.audit_path)
     workspace_service = WorkspaceService(
         workspace_registry,
-        WorkspaceProbeService(wsl_path=wsl_path),
+        WorkspaceProbeService(wsl_path=wsl_path, transport=ssh_transport),
         audit_log,
     )
     git_workspaces = GitWorkspaceService(
@@ -241,6 +243,7 @@ def create_app(
         workspaces=workspace_registry,
         audit=audit_log,
         wsl_path=wsl_path,
+        ssh_transport=ssh_transport,
     )
     agent_store = AgentStore(settings.db_path)
     agent_runtime = AgentRuntime(

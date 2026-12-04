@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import harness.actions as actions_module
+import harness.workspaces as workspace_module
 from harness.app import create_app
 from harness.config import Settings
 from tests.conftest import TEST_BASE_URL, TEST_TOKEN
@@ -461,6 +462,7 @@ class _FakePopen:
     finish_immediately = True
     stdout_data = b""
     stderr_data = b""
+    exit_code = 0
     instances: list[_FakePopen] = []
 
     def __init__(self, argv: list[str], **kwargs: object) -> None:
@@ -473,7 +475,7 @@ class _FakePopen:
         self._done = threading.Event()
         type(self).instances.append(self)
         if type(self).finish_immediately:
-            self.returncode = 0
+            self.returncode = type(self).exit_code
             self._done.set()
 
     @classmethod
@@ -483,10 +485,12 @@ class _FakePopen:
         finish_immediately: bool = True,
         stdout_data: bytes = b"",
         stderr_data: bytes = b"",
+        exit_code: int = 0,
     ) -> None:
         cls.finish_immediately = finish_immediately
         cls.stdout_data = stdout_data
         cls.stderr_data = stderr_data
+        cls.exit_code = exit_code
         cls.instances = []
 
     def wait(self, timeout: float | None = None) -> int | None:
@@ -527,6 +531,53 @@ def _patch_wsl(
     monkeypatch.setattr(actions_module, "_resolve_wsl_executable", fake_resolve)
     monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
     return calls
+
+
+class _FakeSshTransport(workspace_module.SshTransport):
+    """Return a fixed preflight result without opening a network connection."""
+
+    def __init__(self, result: workspace_module._CommandResult) -> None:
+        super().__init__(ssh_path="ssh.exe", sftp_path="sftp.exe")
+        self.result = result
+        self.preflight_calls: list[str] = []
+
+    def ssh(
+        self,
+        workspace: workspace_module.Workspace,
+        remote_command: str,
+        *,
+        timeout: float,
+    ) -> workspace_module._CommandResult:
+        self.preflight_calls.append(remote_command)
+        return self.result
+
+
+def register_ssh_workspace(
+    client: TestClient,
+    project_id: str,
+    root: str,
+    known_hosts: Path,
+    *,
+    name: str = "SSH 目标",
+) -> dict[str, object]:
+    response = client.post(
+        "/api/workspaces",
+        json={
+            "project_id": project_id,
+            "name": name,
+            "kind": "ssh_remote",
+            "root": root,
+            "distro": "",
+            "ssh": {
+                "host": "lab.example",
+                "port": 2222,
+                "user": "researcher",
+                "known_hosts": str(known_hosts),
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
 def test_local_workspace_routes_action_to_workspace_root(
@@ -840,3 +891,255 @@ def test_wsl_timeout_marks_stop_result_unknown(
         assert finished["timed_out"] is True
         assert finished["stop_result"] == "unknown"
         assert "停止结果未知" in finished["error_detail"]
+
+
+def test_ssh_workspace_preflights_then_runs_quoted_argv(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
+    _FakePopen.reset(stdout_data=b"remote ok\n")
+    transport = _FakeSshTransport(
+        workspace_module._CommandResult(
+            0,
+            "cwd=/srv/app/sub\nroot=/srv/app\nexecutable=/usr/bin/python3\n",
+            "",
+        )
+    )
+    app = create_app(settings, ssh_transport=transport)
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        known_hosts = tmp_path / "known_hosts"
+        known_hosts.write_text("lab.example ssh-ed25519 AAAA\n", encoding="utf-8")
+        project = register_project(client, root)
+        workspace = register_ssh_workspace(
+            client,
+            str(project["id"]),
+            "/srv/app",
+            known_hosts,
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-V", "x; touch /tmp/pwn", "with space"],
+            cwd="sub",
+        )
+        assert action["target_kind"] == "ssh_remote"
+        assert action["target_root"] == "/srv/app"
+        assert action["cwd"] == "/srv/app/sub"
+        assert action["resolved_executable"] == "python3"
+        assert action["pid_scope"] == "ssh_client"
+        assert transport.preflight_calls == []
+
+        approve(client, str(action["id"]))
+        started = client.post(f"/api/actions/{action['id']}/execute")
+        assert started.status_code == 202, started.text
+        finished = wait_terminal(client, str(action["id"]))
+        assert finished["status"] == "succeeded"
+        assert finished["cwd"] == "/srv/app/sub"
+        assert finished["resolved_executable"] == "/usr/bin/python3"
+        assert finished["stdout_preview"] == "remote ok\n"
+
+        assert len(transport.preflight_calls) == 1
+        preflight = transport.preflight_calls[0]
+        assert "'/srv/app/sub'" in preflight
+        assert "'/srv/app'" in preflight
+        assert "'python3'" in preflight
+
+        assert len(_FakePopen.instances) == 1
+        process = _FakePopen.instances[0]
+        assert process.argv[0] == "ssh.exe"
+        assert "StrictHostKeyChecking=yes" in process.argv
+        assert "StrictHostKeyChecking=no" not in process.argv
+        assert "-i" not in process.argv
+        assert process.argv[process.argv.index("-p") + 1] == "2222"
+        assert process.argv[process.argv.index("-l") + 1] == "researcher"
+        remote = process.argv[-1]
+        assert remote.startswith("/bin/sh -c ")
+        assert "'/srv/app/sub'" in remote
+        assert "'/usr/bin/python3'" in remote
+        assert "'x; touch /tmp/pwn'" in remote
+        assert "'with space'" in remote
+        assert process.kwargs["cwd"] is None
+        assert process.kwargs["shell"] is False
+        environment = process.kwargs["env"]
+        assert isinstance(environment, dict)
+        assert environment["HARNESS_WORKSPACE_ID"] == workspace["id"]
+
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        started_event = next(
+            event for event in events if event["type"] == "action.started"
+        )
+        assert started_event["payload"]["pid_scope"] == "ssh_client"
+        assert started_event["payload"]["target_kind"] == "ssh_remote"
+
+        audit_records = [
+            json.loads(line)
+            for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+        ]
+        commands = [
+            record
+            for record in audit_records
+            if record["action"] == "workspace.command"
+        ]
+        assert [record["phase"] for record in commands] == ["started", "finished"]
+        assert commands[0]["kind"] == "ssh_remote"
+        assert all("touch /tmp/pwn" not in json.dumps(record) for record in commands)
+
+
+def test_ssh_connection_loss_after_start_marks_remote_stop_unknown(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
+    _FakePopen.reset(
+        stderr_data=b"Connection to lab.example closed by remote host.\n",
+        exit_code=255,
+    )
+    transport = _FakeSshTransport(
+        workspace_module._CommandResult(
+            0,
+            "cwd=/srv/app\nroot=/srv/app\nexecutable=/usr/bin/python3\n",
+            "",
+        )
+    )
+    app = create_app(settings, ssh_transport=transport)
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        known_hosts = tmp_path / "known_hosts"
+        known_hosts.write_text("lab.example ssh-ed25519 AAAA\n", encoding="utf-8")
+        project = register_project(client, root)
+        workspace = register_ssh_workspace(
+            client, str(project["id"]), "/srv/app", known_hosts
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-c", "print('slow')"],
+        )
+        approve(client, str(action["id"]))
+        assert client.post(f"/api/actions/{action['id']}/execute").status_code == 202
+        finished = wait_terminal(client, str(action["id"]))
+        assert finished["status"] == "failed"
+        assert finished["error_type"] == "ssh_unreachable"
+        assert finished["stop_result"] == "unknown"
+        assert "没有自动重连" in finished["error_detail"]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr", "expected_status", "error_type"),
+    [
+        (2, "", 400, "workspace_cwd_invalid"),
+        (
+            255,
+            "researcher@lab.example: Permission denied (publickey).\n",
+            502,
+            "ssh_auth_failed",
+        ),
+        (255, "Host key verification failed.\n", 502, "ssh_host_key_mismatch"),
+    ],
+)
+def test_ssh_preflight_failures_do_not_start_a_process(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    stderr: str,
+    expected_status: int,
+    error_type: str,
+) -> None:
+    monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
+    _FakePopen.reset()
+    transport = _FakeSshTransport(
+        workspace_module._CommandResult(returncode, "", stderr)
+    )
+    app = create_app(settings, ssh_transport=transport)
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        known_hosts = tmp_path / "known_hosts"
+        known_hosts.write_text("lab.example ssh-ed25519 AAAA\n", encoding="utf-8")
+        project = register_project(client, root)
+        workspace = register_ssh_workspace(
+            client, str(project["id"]), "/srv/app", known_hosts
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-V"],
+        )
+        approve(client, str(action["id"]))
+        response = client.post(f"/api/actions/{action['id']}/execute")
+        assert response.status_code == expected_status, response.text
+        failed = wait_terminal(client, str(action["id"]))
+        assert failed["status"] == "failed"
+        assert failed["error_type"] == error_type
+        assert _FakePopen.instances == []
+
+        audit_records = [
+            json.loads(line)
+            for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+        ]
+        commands = [
+            record
+            for record in audit_records
+            if record["action"] == "workspace.command"
+        ]
+        assert [record["phase"] for record in commands] == ["preflight"]
+        assert commands[0]["result"] == "failed"
+
+
+def test_ssh_cancel_terminates_local_client_and_marks_remote_unknown(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
+    _FakePopen.reset(finish_immediately=False)
+    transport = _FakeSshTransport(
+        workspace_module._CommandResult(
+            0,
+            "cwd=/srv/app\nroot=/srv/app\nexecutable=/usr/bin/python3\n",
+            "",
+        )
+    )
+    app = create_app(settings, ssh_transport=transport)
+    with authenticated(app) as client:
+        root = tmp_path / "project"
+        root.mkdir()
+        known_hosts = tmp_path / "known_hosts"
+        known_hosts.write_text("lab.example ssh-ed25519 AAAA\n", encoding="utf-8")
+        project = register_project(client, root)
+        workspace = register_ssh_workspace(
+            client, str(project["id"]), "/srv/app", known_hosts
+        )
+        run_id = create_workspace_run(client, str(workspace["id"]))
+        action = create_action(
+            client,
+            run_id,
+            str(project["id"]),
+            ["python3", "-c", "import time; time.sleep(60)"],
+        )
+        approve(client, str(action["id"]))
+        assert client.post(f"/api/actions/{action['id']}/execute").status_code == 202
+        time.sleep(0.1)
+        response = client.post(
+            f"/api/actions/{action['id']}/cancel",
+            json={"note": "测试取消 SSH 客户端"},
+        )
+        assert response.status_code == 200
+        cancelled = wait_terminal(client, str(action["id"]))
+        assert cancelled["status"] == "cancelled"
+        assert cancelled["pid_scope"] == "ssh_client"
+        assert cancelled["stop_result"] == "unknown"
+        assert "远端进程可能仍在运行" in cancelled["error_detail"]

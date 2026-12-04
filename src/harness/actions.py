@@ -45,7 +45,12 @@ from .models import (
 from .policy import load_policies
 from .projects import ProjectRegistry, ProjectRegistryError
 from .store import RunStore
-from .workspaces import WorkspaceError, WorkspaceRegistry
+from .workspaces import (
+    SshTransport,
+    WorkspaceError,
+    WorkspaceRegistry,
+    ssh_error_code_from_text,
+)
 
 MAX_OUTPUT_BYTES = 1024 * 1024
 PREVIEW_BYTES = 2048
@@ -71,6 +76,12 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?i)^--?(api[_-]?key|token|secret|password|access[_-]?key)(=|$)"
     ),
 )
+
+_SSH_RUN_FAILURE_DETAILS = {
+    "ssh_host_key_mismatch": "SSH 主机密钥不匹配；已拒绝连接。",
+    "ssh_auth_failed": "SSH 认证失败；请检查 ssh-agent 或默认密钥。",
+    "ssh_unreachable": "SSH 连接中断或目标不可达；没有自动重连。",
+}
 
 
 class ActionError(RuntimeError):
@@ -256,6 +267,65 @@ def _validate_wsl_cwd(root: str, value: str) -> str:
             error_type="cwd_invalid",
         )
     return _check_wsl_inside(root, value)
+
+
+def _ssh_root(workspace: Workspace) -> str:
+    root = workspace.root
+    if "\\" in root or not posixpath.isabs(root):
+        raise ActionError(
+            "SSH 工作区根必须是 POSIX 绝对路径。",
+            error_type="workspace_root_invalid",
+        )
+    if ".." in root.split("/"):
+        raise ActionError(
+            "SSH 工作区根不得包含 .. 越界段。",
+            error_type="workspace_root_invalid",
+        )
+    normalized = posixpath.normpath(root)
+    if normalized in ("", ".", "/"):
+        raise ActionError(
+            "SSH 工作区根无效。",
+            error_type="workspace_root_invalid",
+        )
+    return normalized
+
+
+def _check_ssh_inside(root: str, value: str) -> str:
+    if "\\" in value:
+        raise ActionError(
+            "SSH 的 cwd 必须使用 POSIX 路径。",
+            error_type="cwd_not_relative",
+        )
+    if ".." in value.split("/"):
+        raise ActionError(
+            "cwd 越出 SSH 工作区根。",
+            error_type="cwd_outside_project",
+        )
+    resolved = posixpath.normpath(value)
+    if resolved != root and not resolved.startswith(root.rstrip("/") + "/"):
+        raise ActionError(
+            "cwd 越出 SSH 工作区根。",
+            error_type="cwd_outside_project",
+        )
+    return resolved
+
+
+def _resolve_ssh_cwd(root: str, value: str) -> str:
+    if posixpath.isabs(value):
+        raise ActionError(
+            "cwd 必须是工作区根内的相对路径。",
+            error_type="cwd_not_relative",
+        )
+    return _check_ssh_inside(root, posixpath.join(root, value))
+
+
+def _validate_ssh_cwd(root: str, value: str) -> str:
+    if not posixpath.isabs(value):
+        raise ActionError(
+            "已批准动作的 cwd 必须是工作区根内的绝对 POSIX 路径。",
+            error_type="cwd_invalid",
+        )
+    return _check_ssh_inside(root, value)
 
 
 _WSL_RESOLVE_SCRIPT = """
@@ -523,6 +593,7 @@ class ActionRuntime:
         workspaces: WorkspaceRegistry | None = None,
         audit: AuditLog | None = None,
         wsl_path: str | None = None,
+        ssh_transport: SshTransport | None = None,
     ) -> None:
         self.runs = runs
         self.store = store
@@ -537,6 +608,7 @@ class ActionRuntime:
             if wsl_path is None
             else (wsl_path or None)
         )
+        self.ssh_transport = ssh_transport or SshTransport()
         self._active: dict[str, subprocess.Popen[bytes]] = {}
         self._cancel_requested: set[str] = set()
         self._interrupted: set[str] = set()
@@ -737,6 +809,47 @@ class ActionRuntime:
                 ],
                 spawn_cwd=None,
                 pid_scope="wsl_bridge",
+            )
+        if workspace.kind == "ssh_remote":
+            ssh_root = _ssh_root(workspace)
+            ssh_cwd = (
+                _resolve_ssh_cwd(ssh_root, cwd_value)
+                if pinned is None
+                else _validate_ssh_cwd(ssh_root, cwd_value)
+            )
+            resolved_ssh_executable = executable
+            if pinned is not None:
+                try:
+                    ssh_cwd, resolved_ssh_executable = (
+                        self.ssh_transport.preflight_run(
+                            workspace,
+                            cwd=ssh_cwd,
+                            root=ssh_root,
+                            executable=executable,
+                        )
+                    )
+                except WorkspaceError as exc:
+                    raise _workspace_action_error(exc) from exc
+            try:
+                spawn_argv = self.ssh_transport.run_argv(
+                    workspace,
+                    cwd=ssh_cwd,
+                    executable=resolved_ssh_executable,
+                    argv=argv,
+                )
+            except WorkspaceError as exc:
+                raise _workspace_action_error(exc) from exc
+            return _TargetCommand(
+                workspace_id=workspace.id,
+                workspace_name=workspace.name,
+                target_kind=workspace.kind,
+                target_root=ssh_root,
+                target_distro="",
+                cwd=ssh_cwd,
+                resolved_executable=resolved_ssh_executable,
+                spawn_argv=spawn_argv,
+                spawn_cwd=None,
+                pid_scope="ssh_client",
             )
         raise ActionError(
             f"工作区类型 {workspace.kind!r} 尚未支持执行。",
@@ -1265,6 +1378,16 @@ class ActionRuntime:
                 artifact_error = f"输出产物写入失败：{exc}"[:1000]
 
             exit_code = process.returncode
+            ssh_failure_code = ""
+            if (
+                target.target_kind == "ssh_remote"
+                and not (interrupted or cancelled or timed_out)
+                and exit_code == 255
+            ):
+                ssh_failure_code = ssh_error_code_from_text(
+                    stdout_bytes.decode("utf-8", errors="replace"),
+                    stderr_bytes.decode("utf-8", errors="replace"),
+                )
             stop_result = ""
             if interrupted:
                 status: ActionStatus = "interrupted"
@@ -1272,6 +1395,11 @@ class ActionRuntime:
                 if target.target_kind == "wsl2":
                     detail = (
                         "后台关闭时终止了 wsl.exe 桥接；WSL 内进程状态未知，"
+                        "未自动重放。"
+                    )
+                elif target.target_kind == "ssh_remote":
+                    detail = (
+                        "后台关闭时终止了本机 ssh 客户端；远端进程状态未知，"
                         "未自动重放。"
                     )
                 else:
@@ -1285,6 +1413,11 @@ class ActionRuntime:
                         "；已终止 wsl.exe 桥接，WSL 内进程可能仍在运行，"
                         "停止结果未知。"
                     )
+                elif target.target_kind == "ssh_remote":
+                    detail += (
+                        "；已终止本机 ssh 客户端，远端进程可能仍在运行，"
+                        "停止结果未知。"
+                    )
             elif timed_out:
                 status = "timed_out"
                 error_type = "timeout"
@@ -1292,6 +1425,11 @@ class ActionRuntime:
                     detail = (
                         f"超过 {action.timeout_seconds} 秒，已终止 wsl.exe 桥接；"
                         "WSL 内进程可能仍在运行，停止结果未知。"
+                    )
+                elif target.target_kind == "ssh_remote":
+                    detail = (
+                        f"超过 {action.timeout_seconds} 秒，已终止本机 ssh 客户端；"
+                        "远端进程可能仍在运行，停止结果未知。"
                     )
                 else:
                     detail = (
@@ -1305,6 +1443,13 @@ class ActionRuntime:
                 status = "failed"
                 error_type = "output_reader_error"
                 detail = "；".join(reader_errors)[:1000]
+            elif ssh_failure_code:
+                status = "failed"
+                error_type = ssh_failure_code
+                detail = (
+                    f"{_SSH_RUN_FAILURE_DETAILS[ssh_failure_code]}"
+                    f" ssh 退出码 {exit_code}。"
+                )
             elif exit_code == action.expected_exit_code:
                 status = "succeeded"
                 error_type = ""
@@ -1318,9 +1463,16 @@ class ActionRuntime:
             if status in {"cancelled", "timed_out", "interrupted"}:
                 stop_result = (
                     "unknown"
-                    if target.target_kind == "wsl2"
+                    if target.target_kind in {"wsl2", "ssh_remote"}
                     else "direct_child_terminated"
                 )
+            elif status == "failed" and error_type == "ssh_unreachable":
+                stop_result = "unknown"
+            elif status == "failed" and error_type in {
+                "ssh_host_key_mismatch",
+                "ssh_auth_failed",
+            }:
+                stop_result = "not_started"
 
             now = utc_now()
             finished = latest.model_copy(

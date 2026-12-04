@@ -280,9 +280,11 @@ export function WorkspacePanel({ projects, onChanged }: Props) {
       </div>
 
       <p className="hint">
-        工作区是执行位置登记，与项目一对多。Windows 本机与 WSL2 可运行显式
-        命令；SSH 工作区首版只做探测与 SFTP 只读，每次目录列表或文件读取都要
-        单独授权并审计。SSH 写入、命令执行、进程与桌面操作尚未开放。
+        工作区是执行位置登记，与项目一对多。Windows 本机、WSL2 与 SSH 工作区
+        都可运行显式命令；SSH 命令经系统 OpenSSH 执行，每次仍须逐次批准，
+        超时或取消只终止本机 ssh 客户端、远端进程可能残留。SSH 文件仍只支持
+        SFTP 只读探测与浏览，每次目录列表或文件读取都要单独授权并审计；
+        SSH 写入、常驻进程与桌面操作尚未开放。
       </p>
 
       {error ? (
