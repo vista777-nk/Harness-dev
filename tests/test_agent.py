@@ -478,7 +478,7 @@ def test_start_requires_running_run_and_enabled_tool(
         run_id, _ = prepare(client, tmp_path / "workspace", tools=[])
         rejected = client.post(f"/api/runs/{run_id}/agent/start", json=agent_body())
         assert rejected.status_code == 409
-        assert "run_command" in rejected.json()["detail"]
+        assert "Agent 工具" in rejected.json()["detail"]
 
         client.patch(f"/api/runs/{run_id}", json={"status": "created"})
         not_running = client.post(f"/api/runs/{run_id}/agent/start", json=agent_body())
@@ -569,3 +569,213 @@ def test_get_agent_returns_null_before_any_loop(
     response = client.get(f"/api/runs/{run_id}/agent")
     assert response.status_code == 200
     assert response.json() is None
+
+
+def file_tool_completion(
+    name: str,
+    path: str,
+    *,
+    total_tokens: int = 15,
+) -> dict[str, object]:
+    arguments = {"path": path, "purpose": "只读文本检查"}
+    return completion(
+        tool_calls=[
+            {
+                "id": f"call-{name}",
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "arguments": json.dumps(arguments, ensure_ascii=False),
+                },
+            }
+        ],
+        total_tokens=total_tokens,
+    )
+
+
+def prepare_workspace_run(
+    client: TestClient,
+    root: Path,
+    *,
+    tools: list[str],
+) -> tuple[str, dict[str, object], dict[str, object]]:
+    root.mkdir(parents=True, exist_ok=True)
+    project = client.post(
+        "/api/projects",
+        json={"name": PROJECT, "root": str(root), "allowed_tools": tools},
+    )
+    assert project.status_code == 201, project.text
+    workspace = client.post(
+        "/api/workspaces",
+        json={
+            "project_id": project.json()["id"],
+            "name": "本机读取",
+            "kind": "windows_local",
+            "root": str(root),
+        },
+    )
+    assert workspace.status_code == 201, workspace.text
+    run = client.post(
+        "/api/runs",
+        json={
+            "title": "T-018 agent file",
+            "workspace_id": workspace.json()["id"],
+        },
+    )
+    assert run.status_code == 201, run.text
+    run_id = str(run.json()["id"])
+    assert client.patch(f"/api/runs/{run_id}", json={"status": "running"}).status_code == 200
+    return run_id, project.json(), workspace.json()
+
+
+def test_agent_file_read_round_trip_requires_code_egress_class(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    root = tmp_path / "workspace"
+    content = "hello agent file\n"
+    handler = SequenceHandler(
+        [
+            file_tool_completion("read_file", "notes.txt"),
+            completion(content=FINAL, total_tokens=20),
+        ]
+    )
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, project, _ = prepare_workspace_run(
+            client, root, tools=["list_files", "read_file"]
+        )
+        (root / "notes.txt").write_bytes(content.encode("utf-8"))
+        started = client.post(
+            f"/api/runs/{run_id}/agent/start", json=agent_body()
+        )
+        assert started.status_code == 201, started.text
+        loop = started.json()
+        assert loop["status"] == "waiting_action"
+        action = loop["last_action"]
+        assert action["tool"] == "read_file"
+        assert action["path"] == "notes.txt"
+        assert action["argv"] == []
+        assert action["project_id"] == project["id"]
+
+        sent = handler.bodies[0]
+        assert [tool["function"]["name"] for tool in sent["tools"]] == [
+            "list_files",
+            "read_file",
+        ]
+
+        approve = client.post(
+            f"/api/actions/{action['id']}/approve",
+            json={"note": "只读文本已核对"},
+        )
+        assert approve.status_code == 200, approve.text
+        executed = client.post(f"/api/actions/{action['id']}/execute")
+        assert executed.status_code == 202, executed.text
+        finished = wait_terminal(client, str(action["id"]))
+        assert finished["status"] == "succeeded"
+        assert finished["file_preview"] == content
+
+        continued = client.post(f"/api/runs/{run_id}/agent/continue")
+        assert continued.status_code == 200, continued.text
+        second = continued.json()
+        assert second["status"] == "completed"
+        assert second["steps"] == 2
+        tool_messages = [
+            message for message in second["messages"] if message["role"] == "tool"
+        ]
+        assert len(tool_messages) == 1
+        result = json.loads(tool_messages[0]["content"])
+        assert result["tool"] == "read_file"
+        assert result["content"] == content
+        assert result["entries"] == []
+
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        step_events = [
+            event for event in events if event["type"] == "agent.step_requested"
+        ]
+        assert step_events[-1]["payload"]["data_classes"] == [
+            "prompt",
+            "logs",
+            "metadata",
+            "code",
+        ]
+        model_events = [
+            event for event in events if event["type"] == "model.requested"
+        ]
+        assert model_events[-1]["payload"]["data_classes"] == [
+            "prompt",
+            "logs",
+            "metadata",
+            "code",
+        ]
+        serialized = json.dumps(events, ensure_ascii=False)
+        assert content not in serialized
+        assert KEY not in serialized
+
+
+def test_agent_file_read_is_blocked_when_policy_lacks_code(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(
+        POLICY.replace('"code", ', ""),
+        encoding="utf-8",
+    )
+    root = tmp_path / "workspace"
+    secret_text = "LOCAL_FILE_ONLY_CONTENT\n"
+    handler = SequenceHandler([file_tool_completion("read_file", "notes.txt")])
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, root, tools=["read_file"]
+        )
+        (root / "notes.txt").write_bytes(secret_text.encode("utf-8"))
+        started = client.post(
+            f"/api/runs/{run_id}/agent/start", json=agent_body()
+        )
+        assert started.status_code == 201, started.text
+        action = started.json()["last_action"]
+        assert (
+            client.post(
+                f"/api/actions/{action['id']}/approve",
+                json={"note": "允许本地读取"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(f"/api/actions/{action['id']}/execute").status_code
+            == 202
+        )
+        assert wait_terminal(client, str(action["id"]))["status"] == "succeeded"
+
+        continued = client.post(f"/api/runs/{run_id}/agent/continue")
+        assert continued.status_code == 200, continued.text
+        loop = continued.json()
+        assert loop["status"] == "failed"
+        assert loop["error_type"] == "egress_blocked"
+        assert len(handler.bodies) == 1
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        types = [event["type"] for event in events]
+        assert "agent.failed" in types
+        serialized = json.dumps(events, ensure_ascii=False)
+        assert secret_text not in serialized
+
+
+def test_start_rejects_file_only_tools_without_workspace(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler([])
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _ = prepare(
+            client, tmp_path / "workspace", tools=["read_file"]
+        )
+        response = client.post(
+            f"/api/runs/{run_id}/agent/start", json=agent_body()
+        )
+        assert response.status_code == 409
+        assert "工作区" in response.json()["detail"]
+        assert handler.bodies == []

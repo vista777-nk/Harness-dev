@@ -79,7 +79,7 @@ export interface Artifact {
   name: string;
 }
 
-export type ActionTool = "run_command";
+export type ActionTool = "run_command" | "list_files" | "read_file";
 
 export type ActionStatus =
   | "pending_approval"
@@ -225,6 +225,8 @@ export interface Action {
   stop_result: string;
   tool: ActionTool;
   argv: string[];
+  path: string;
+  resolved_path: string;
   resolved_executable: string;
   cwd: string;
   timeout_seconds: number;
@@ -249,6 +251,11 @@ export interface Action {
   stderr_bytes: number;
   stdout_truncated: boolean;
   stderr_truncated: boolean;
+  file_artifact: Artifact | null;
+  file_size: number;
+  file_sha256: string;
+  file_entries: WorkspaceFileEntry[];
+  file_truncated: boolean;
   error_type: string;
   error_detail: string;
   policy_mode: string;
@@ -258,6 +265,7 @@ export interface Action {
 export interface ActionView extends Action {
   stdout_preview: string;
   stderr_preview: string;
+  file_preview: string;
 }
 
 export type AgentStatus =

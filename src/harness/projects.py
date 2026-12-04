@@ -19,7 +19,7 @@ from .config import utc_now
 from .models import Project, ProjectCreate
 
 REGISTRY_VERSION = 1
-SUPPORTED_TOOLS = frozenset({"run_command"})
+SUPPORTED_TOOLS = frozenset({"run_command", "list_files", "read_file"})
 
 
 class ProjectRegistryError(RuntimeError):

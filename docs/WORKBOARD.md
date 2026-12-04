@@ -36,6 +36,7 @@
 | T-016C | P1 | Workspace v1 第三阶段：SSH 只读工作区（系统 OpenSSH + SFTP、严格主机密钥、逐次授权与审计） | workspace | Qoder | Done（2026-12-04 用户验收；证据已提交 `7f8de29`） | SSH 登记/探测、SFTP 目录列表与 UTF-8 文本读取、根/符号链接/大小限制；不实现远端写与命令执行 | 见第 3.22 节 |
 | T-016D | P1 | Workspace v1 第四阶段：SSH 显式命令执行、超时/取消与残留状态 | workspace | Qoder | Done（2026-12-04 用户验收；改动待提交；真实远程执行仍未授权） | 复用 `run_command` 审批与 target 路由；SSH 只接受显式 argv、cwd 限制在工作区根；超时/取消只终止本地 ssh 并报告远端残留未知；`workspace.command` 审计不含 argv；不自动重连、不提供交互 shell | 见第 3.23 节 |
 | T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Done（2026-12-04 用户验收：反馈“没什么问题”；基线已更新为 189/55） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节；[TDR-017](decisions/TDR-017-memory-retrieval.md) |
+| T-018 | P1 | 只读文件工具 v0：`list_files`/`read_file` 模型工具与三端范围 | agent | Qoder | Review（2026-12-04 实现；三份分包与 UI 冒烟通过，待用户验收） | 模型可提议、逐次审批；列目录 200 项上限并排除固定目录；读文件仅 UTF-8/256 KiB；敏感名/排除目录/根外路径拒绝；本机与真实 WSL2 文件动作、审计不含正文；`pytest` **231 passed**、前端 **67 passed / 13 文件**、Ruff/mypy 通过；三份分包重建并冒烟 | 见第 3.24 节；[TDR-016](decisions/TDR-016-workspace-model.md) |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -1314,6 +1315,68 @@
   代码与文档尚未提交；`AGENTS.md` §6 基线已按验收同步为 **222 / 66**
   （13 文件，mypy 25 源文件）。
 
+### 3.24 T-018 只读文件工具 v0（2026-12-04 实现；三份分包与 UI 冒烟通过，待用户验收）
+
+- 范围（用户 2026-12-04 确认）：**模型工具＋三端**——`list_files`/`read_file`
+  进入项目工具白名单，模型可提议但沿用待批准动作，由人批准/执行；目标覆盖
+  `windows_local`、`wsl2`、`ssh_remote`。拒绝策略采用**按名拒绝＋排除目录**：
+  读拒绝 `.env`、`id_rsa`、`*.pem`、`credentials` 等敏感名；列目录和读路径都
+  排除 `.git`/`.venv`/`node_modules`/`__pycache__`。
+- 执行模型：文件动作同步执行、`pid_scope=file`、不启动进程；`realpath` 根内
+  校验与符号链接复核；列目录最多 200 项，读文件仅 UTF-8、最多 256 KiB。
+  本机与 WSL2 走现有工作区服务（WSL 使用固定只读 Python 脚本）；SSH 复用
+  SFTP 只读通道，仍要求逐次授权。错误类型保持
+  `workspace_file_sensitive`/`workspace_path_excluded`/
+  `workspace_path_outside_root`/`workspace_path_not_found` 等显式值。
+- 留证与出机：结果写入内容寻址产物（`action-<id>-listing.json`/
+  `action-<id>-file.txt`），动作面板显示目标、条目数、大小/SHA-256 与正文
+  预览；Agent 续跑只回填列目录条目与文件正文前 16 KiB，新增 `logs`/`metadata`
+  数据类，`read_file` 另加 `code`，发送前仍经 `CloudEgressGate`。审计
+  `workspace.transfer` 仅记录路径、操作、结果与授权来源（`action_approved`），
+  不含正文；事件不含 argv/正文。
+- 前端：动作面板新增“列目录/读文件”、目标根、条目数与文件预览；Agent 提示与
+  默认提示词改为只读文件工具优先。源码重建前截图发现提示仍只提
+  `run_command`，已修正后重新构建资源与三份分包。
+- 测试：Python **231 passed**（新增文件工具校验、工作区拒绝、Agent 结果回填与
+  出机类别等）；前端 **67 passed / 13 文件**；Ruff 全绿；mypy strict 25 源
+  文件。构建 51 modules，JS 335,620 字节 / CSS 40,155 字节，
+  `index-CB6W_BjY.js`/`index-Bp7S18zZ.css`。
+- 真实动作验证（源码与打包 exe，2026-12-04；`build/verify_win_t018.py`）：
+  Windows 本机列目录 3 项、读文件 26 字节且预览一致；真实 WSL2 工作区
+  `/tmp/harness-t018-<stamp>` 列目录/读文件/SHA 一致；`.env` →
+  `workspace_file_sensitive`，`.git/config` 与 `.git` 列目录 →
+  `workspace_path_excluded`，`../outside.txt` →
+  `workspace_path_outside_root`；审计 6 条、授权均为 `action_approved`、操作
+  list/read、结果 ok/failed、`content_present=false`；`--stop` 释放端口。
+  摘要 `build/win-verify-t018-source.json`、`build/win-verify-t018-exe.json`。
+- Linux 复验（2026-12-04，WSL Ubuntu 26.04）：one-file 与 `.deb` 解包二进制
+  均通过 health/静态资源/bootstrap/`--stop` 及 `windows_local` 文件动作与
+  敏感/排除/根外拒绝，审计 5 条且不含正文；`.deb` 解包二进制与 one-file
+  同哈希。日志 `build/linux-verify-t018-onefile.log`、
+  `build/linux-verify-t018-files.log`、`build/linux-verify-t018-deb.log`、
+  `build/linux-verify-t018-debsetup.log`、`build/linux-deb-info-t018.txt`。
+- UI 冒烟（2026-12-04，打包 exe，headless Edge CDP，home
+  `build/ui-smoke-t018/home`，端口 4279）：动作面板显示“列目录：.”与
+  “读文件：notes.txt”、`Local files（Windows 本机）`、目标根、“条目 3 个”、
+  “文件内容”与正文 `T-018 local note`；`.env` 失败项显示“该文件属于默认
+  拒绝的密钥/凭据类别。”；Agent 面板提示包含 `list_files`/`read_file` 与
+  “文件正文前”。1440 与 390×844 截图完成，390 视口 `scrollWidth=390`，
+  控制台 0 error。结果 `build/ui-smoke-t018/result.json`、截图
+  `file-actions-{1440,full,bottom-1440,390}.png`、`log.txt`（仓库忽略）。
+- 分发包复验（2026-12-04）：`dist/Harness.exe` **21,700,265 字节** SHA-256
+  `8fcffdbc9e0d370cb0ed283f57f6f8ce205054dd3bac96f5a56cd5551b8baac1`；
+  `dist/Harness` **24,095,408 字节** SHA-256
+  `bcc2c4dae0ee94afc65d328010296cb39a65a9eb6e228528258d01081a7ab284`
+  （同步副本 `dist/Harness-linux-x86_64` 同哈希）；
+  `.deb` **23,760,830 字节** SHA-256
+  `7a8bbc08dc989c7c0478e7678e9beace438bc3d027cd471525ae74e9fca5ff06`。
+  构建日志 `build/win-build-t018.log`、`build/linux-build-t018.log`。
+- 未验证/限制：**未对真实 SSH 远端执行文件动作**（需用户逐次授权）；未做
+  真实模型往返（避免费用与不确定性，出机类别由单测覆盖）；无写入工具、无
+  沙箱；进程树终止与桌面能力仍未实现。
+- 状态：`Review`，待用户验收。`AGENTS.md` §6 仍为 T-016D 验收后的
+  **222 / 66**；当前实际 **231 / 67**，待验收后同步。
+
 ## 4. 已确认与待用户决策
 
 已确认（2026-11-29）：端口保持 `4276–4279`；仓库使用 `main`；TDR-003 方案 C
@@ -1357,6 +1420,10 @@ OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
 （偏好、项目事实、经验晋升）仍未实现；v2 的内容检索、向量化与保留策略待
 用户决策。
 
+2026-12-04 用户确认 T-018 范围为“模型工具＋三端”与“按名拒绝＋排除目录”；
+只读 `list_files`/`read_file` v0 已实现，三份分包与 UI 冒烟通过，状态
+`Review`，待用户验收，见 3.24。写入工具仍不在范围内。
+
 待用户决定或授权的还有：
 
 1. 正式名称与许可证。
@@ -1371,6 +1438,10 @@ OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
 
 ## 5. 下一步建议
 
+- T-018 只读文件工具 v0 已实现并通过源码/打包 exe 的本机与真实 WSL2 文件
+  动作、拒绝路径、审计、三份分包与 UI 冒烟；状态 `Review`，待用户验收。
+  之后再决定是否做写入工具（须新 TDR：默认新修订、不覆盖、diff 预览、
+  逐次确认）与 T-019 执行边界加固。
 - T-016C SSH 只读已于 2026-12-04 由用户验收并转 `Done`；实现 `aa886f9`、
   证据文档 `7f8de29`。T-016D SSH 显式命令执行已实现：复用管理员审批与
   target 路由，仅显式 argv，禁止交互 shell、自动重连与远端写入；本机与三份
@@ -1436,7 +1507,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 | P0.5 | T-016A 评审 TDR-016；冻结工作区 schema、错误码与审计字段（**已完成，2026-12-04 用户审阅后转 `Accepted`**） | 避免记忆/执行返工 | 只设计，不实现；用户评审 |
 | P1 | T-017 工作记忆与检索 v1：SQLite FTS5 索引 run 标题/事件摘要/产物名、项目时间线、确定性“续跑摘要”；可选模型摘要必须走出机策略与显式操作（**已完成，2026-12-04 用户验收；仅元数据**） | 直接服务“找到昨天并继续” | 先只索引元数据；内容检索、向量化与保留策略需用户决定；记录预留 `workspace_id` |
 | P1.5 | T-016B Workspace v1：B1 登记/探测/状态/UI 已验收（2026-12-04，`55925a8`）；B2 target 路由与 WSL2 显式执行已验收（2026-12-04，待提交）；B3 SSH 只读已完成真实实验室探测/列表/读取与三份分发包复验，2026-12-04 用户验收（3.22）；T-016D SSH 显式执行已实现并通过失败关闭/三份分包复验，2026-12-04 用户验收（真实远程仍未授权，3.23） | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
-| P2 | T-018 文件工具 v0：先 `list`/`read`（根目录限制、大小上限、显式审批），再评估 `write`（默认新修订、不覆盖、diff 预览、逐次确认） | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
+| P2 | T-018 文件工具 v0：只读 `list_files`/`read_file` 已实现（三端范围、按名拒绝＋排除目录；2026-12-04 三份分包/UI 冒烟通过，待验收）；写入工具待用户决策与新 TDR | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
 | P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组终止进程树，资源与输出边界，明确标注“非沙箱” | 降低失控进程与残留风险 | Windows 实现与测试成本；网络隔离另立 TDR |
 | P4 | T-020 有限自治（可选）：只读步骤自动继续、按项目授权、预算与停止条件 | 减少重复点击 | 必须在 T-019 后；新 TDR 定义权限/审计/停止 |
 | P5 | T-007 Bifrost stdio MCP 桥接 | 接入既有 Bifrost 能力 | 依赖外部工程；优先级由用户决定 |
@@ -1446,7 +1517,8 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 
 1. T-017 v2 是否扩展项目文件内容检索与向量化、如何设定保留与经验晋升策略？
    v1 已按“只检索元数据 + 本机 FTS5”拍板实现（2026-12-04），内容与云嵌入未做。
-2. T-018 是否允许模型写入文件；若允许，审批粒度是“每个文件”还是“每个 diff”？
+2. T-018 只读 v0 已按“模型工具＋三端、按名拒绝＋排除目录”实现，待验收。
+   是否继续做写入工具；若允许，审批粒度是“每个文件”还是“每个 diff”？
 3. T-019 是否投入做进程树/资源边界，还是继续明确标注“非沙箱、当前用户权限”？
 4. TDR-016 §5 的未决项（注册表 schema 已于 2026-12-04 冻结）：仓库内可选
    配置的优先级、SSH 私钥/agent 行为、WSL 文件读写实现、远程授权粒度、

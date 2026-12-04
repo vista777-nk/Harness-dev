@@ -50,6 +50,12 @@ const KIND_LABELS: Record<string, string> = {
   ssh_remote: "SSH 远端",
 };
 
+const TOOL_LABELS: Record<string, string> = {
+  run_command: "命令",
+  list_files: "列目录",
+  read_file: "读文件",
+};
+
 function durationLabel(durationMs: number | null): string {
   if (durationMs === null) return "—";
   return durationMs >= 1000
@@ -347,18 +353,29 @@ export function ActionPanel({
               <li className="action-item" key={action.id}>
                 <div className="action-head">
                   <span className="mono action-id">{action.id}</span>
+                  <span className="badge">{TOOL_LABELS[action.tool] ?? action.tool}</span>
                   <span className={`badge action-${action.status}`}>
                     {actionStatusLabel(action.status)}
                   </span>
                 </div>
-                <code className="action-command">{action.argv.join(" ")}</code>
+                {action.tool === "run_command" ? (
+                  <code className="action-command">{action.argv.join(" ")}</code>
+                ) : (
+                  <code className="action-command">
+                    {TOOL_LABELS[action.tool] ?? action.tool}：{action.path}
+                  </code>
+                )}
                 <div className="action-meta">
                   {action.project_name} ·{" "}
                   {action.workspace_id
                     ? `工作区 ${action.workspace_name}（${KIND_LABELS[action.target_kind] ?? action.target_kind}）`
                     : "项目根"}{" "}
-                  · cwd {action.cwd} · {action.timeout_seconds} 秒 · 期望退出码{" "}
-                  {action.expected_exit_code}
+                  {action.tool === "run_command" ? (
+                    <>
+                      · cwd {action.cwd} · {action.timeout_seconds} 秒 · 期望退出码{" "}
+                      {action.expected_exit_code}
+                    </>
+                  ) : null}
                 </div>
                 {action.target_root ? (
                   <div className="action-meta">
@@ -441,43 +458,94 @@ export function ActionPanel({
 
                 {terminal ? (
                   <div className="action-result">
-                    <div className="action-meta">
-                      退出码 {action.exit_code ?? "—"} · 耗时{" "}
-                      {durationLabel(action.duration_ms)} · stdout{" "}
-                      {action.stdout_bytes} 字节
-                      {action.stdout_truncated ? "（已截断）" : ""} · stderr{" "}
-                      {action.stderr_bytes} 字节
-                      {action.stderr_truncated ? "（已截断）" : ""}
-                    </div>
-                    {action.error_detail ? (
-                      <p className="inline-error">{action.error_detail}</p>
-                    ) : null}
-                    {action.stop_result === "unknown" ? (
-                      <p className="inline-error">
-                        停止结果未知：
-                        {action.target_kind === "ssh_remote"
-                          ? "远端进程可能仍在运行，请自行核实。"
-                          : "WSL 内进程可能仍在运行，请自行核实。"}
-                      </p>
-                    ) : null}
-                    <div className="action-artifacts">
-                      <ArtifactLink
-                        label="stdout"
-                        artifact={action.stdout_artifact}
-                      />
-                      <ArtifactLink
-                        label="stderr"
-                        artifact={action.stderr_artifact}
-                      />
-                    </div>
-                    {action.stdout_preview ? (
-                      <pre className="action-output">{action.stdout_preview}</pre>
-                    ) : null}
-                    {action.stderr_preview ? (
-                      <pre className="action-output action-output-error">
-                        {action.stderr_preview}
-                      </pre>
-                    ) : null}
+                    {action.tool === "run_command" ? (
+                      <>
+                        <div className="action-meta">
+                          退出码 {action.exit_code ?? "—"} · 耗时{" "}
+                          {durationLabel(action.duration_ms)} · stdout{" "}
+                          {action.stdout_bytes} 字节
+                          {action.stdout_truncated ? "（已截断）" : ""} · stderr{" "}
+                          {action.stderr_bytes} 字节
+                          {action.stderr_truncated ? "（已截断）" : ""}
+                        </div>
+                        {action.error_detail ? (
+                          <p className="inline-error">{action.error_detail}</p>
+                        ) : null}
+                        {action.stop_result === "unknown" ? (
+                          <p className="inline-error">
+                            停止结果未知：
+                            {action.target_kind === "ssh_remote"
+                              ? "远端进程可能仍在运行，请自行核实。"
+                              : "WSL 内进程可能仍在运行，请自行核实。"}
+                          </p>
+                        ) : null}
+                        <div className="action-artifacts">
+                          <ArtifactLink
+                            label="stdout"
+                            artifact={action.stdout_artifact}
+                          />
+                          <ArtifactLink
+                            label="stderr"
+                            artifact={action.stderr_artifact}
+                          />
+                        </div>
+                        {action.stdout_preview ? (
+                          <pre className="action-output">
+                            {action.stdout_preview}
+                          </pre>
+                        ) : null}
+                        {action.stderr_preview ? (
+                          <pre className="action-output action-output-error">
+                            {action.stderr_preview}
+                          </pre>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <div className="action-meta">
+                          {action.tool === "list_files"
+                            ? `条目 ${action.file_entries.length} 个`
+                            : `文件 ${action.file_size} 字节 · sha256 ${action.file_sha256.slice(0, 12)}…`}
+                          {action.file_truncated ? " · 结果已截断" : ""} · 耗时{" "}
+                          {durationLabel(action.duration_ms)}
+                        </div>
+                        {action.resolved_path ? (
+                          <div className="action-meta">
+                            实际路径 {action.resolved_path}
+                          </div>
+                        ) : null}
+                        {action.error_detail ? (
+                          <p className="inline-error">{action.error_detail}</p>
+                        ) : null}
+                        <div className="action-artifacts">
+                          <ArtifactLink
+                            label={
+                              action.tool === "list_files"
+                                ? "目录清单"
+                                : "文件内容"
+                            }
+                            artifact={action.file_artifact}
+                          />
+                        </div>
+                        {action.tool === "list_files" &&
+                        action.file_entries.length ? (
+                          <pre className="action-output">
+                            {action.file_entries
+                              .map(
+                                (entry) =>
+                                  `${entry.kind}\t${entry.size ?? ""}\t${entry.path}`,
+                              )
+                              .join("\n")}
+                          </pre>
+                        ) : null}
+                        {action.tool === "read_file" &&
+                        action.file_preview ? (
+                          <pre className="action-output">
+                            {action.file_preview}
+                          </pre>
+                        ) : null}
+                      </>
+                    )}
                   </div>
                 ) : null}
               </li>

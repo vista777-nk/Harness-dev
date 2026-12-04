@@ -244,6 +244,7 @@ def create_app(
         audit=audit_log,
         wsl_path=wsl_path,
         ssh_transport=ssh_transport,
+        workspace_service=workspace_service,
     )
     agent_store = AgentStore(settings.db_path)
     agent_runtime = AgentRuntime(

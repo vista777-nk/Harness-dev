@@ -1,7 +1,7 @@
 """Local Agent loop v0: model proposals, human approval, bounded steps.
 
-The loop never executes a command. It asks the model for at most one
-``run_command`` proposal per step, validates it, and creates a normal pending
+The loop never executes commands or reads files itself. It asks the model for
+at most one tool proposal per step, validates it, and creates a normal pending
 action. The user approves and executes that action separately, then explicitly
 continues the loop. The transcript lives in SQLite; the event log keeps only
 metadata and never prompt, completion, tool arguments, or tool output text.
@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import ValidationError
 
@@ -34,6 +34,7 @@ from .llm import (
 from .models import (
     AGENT_ACTIVE_STATUSES,
     ActionCreate,
+    ActionTool,
     ActionView,
     AgentCancel,
     AgentLoop,
@@ -61,11 +62,14 @@ TERMINAL_ACTION_STATUSES = frozenset(
 SYSTEM_PROMPT = (
     "You are the model half of Harness, a local-first agent workbench for one "
     "researcher. You may propose at most ONE tool call per assistant turn. "
-    "Every proposal is shown to the human, who must approve and execute it "
-    "separately; you cannot run anything yourself. After a tool result arrives, "
-    "either propose the next single tool call or give a final answer in plain "
-    "text. Never claim that a command ran unless a tool result says so. Do not "
-    "invent results. If no listed tool is suitable, answer in text."
+    "Tools are limited to the list supplied with this request: a local command, "
+    "a directory listing, or a read-only text file read inside the run's bound "
+    "workspace. Every proposal is shown to the human, who must approve and "
+    "execute it separately; you cannot run or read anything yourself. After a "
+    "tool result arrives, either propose the next single tool call or give a "
+    "final answer in plain text. Never claim that a command ran or a file was "
+    "read unless a tool result says so. Do not invent results. If no listed "
+    "tool is suitable, answer in text."
 )
 
 RUN_COMMAND_TOOL: dict[str, Any] = {
@@ -124,9 +128,82 @@ RUN_COMMAND_TOOL: dict[str, Any] = {
     },
 }
 
-_ARGUMENT_FIELDS = frozenset(
+_RUN_COMMAND_FIELDS = frozenset(
     {"command", "args", "cwd", "timeout_seconds", "expected_exit_code", "purpose"}
 )
+_FILE_ARGUMENT_FIELDS = frozenset({"path", "purpose"})
+
+LIST_FILES_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "list_files",
+        "description": (
+            "Propose listing one directory inside the run's bound workspace. "
+            "The workspace is required; .git, .venv, node_modules and "
+            "__pycache__ are excluded. The result is capped at 200 entries. "
+            "The human must approve and execute this proposal."
+        ),
+        "parameters": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": (
+                        "Directory path relative to the workspace root, or an "
+                        "absolute path inside it."
+                    ),
+                },
+                "purpose": {
+                    "type": "string",
+                    "description": (
+                        "Short reason shown to the human. Do not include secrets."
+                    ),
+                },
+            },
+            "required": ["path", "purpose"],
+        },
+    },
+}
+
+READ_FILE_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "read_file",
+        "description": (
+            "Propose reading one UTF-8 text file inside the run's bound "
+            "workspace. The file must be at most 256 KiB. Common secret and "
+            "credential filenames, binary files, and excluded directories are "
+            "denied. The human must approve and execute this proposal."
+        ),
+        "parameters": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": (
+                        "File path relative to the workspace root, or an "
+                        "absolute path inside it."
+                    ),
+                },
+                "purpose": {
+                    "type": "string",
+                    "description": (
+                        "Short reason shown to the human. Do not include secrets."
+                    ),
+                },
+            },
+            "required": ["path", "purpose"],
+        },
+    },
+}
+
+_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    "run_command": RUN_COMMAND_TOOL,
+    "list_files": LIST_FILES_TOOL,
+    "read_file": READ_FILE_TOOL,
+}
 
 
 class AgentError(RuntimeError):
@@ -375,11 +452,24 @@ class AgentRuntime:
                     error_type="project_not_registered",
                 )
             allowed_tools = [
-                tool for tool in project.allowed_tools if tool == "run_command"
+                tool for tool in project.allowed_tools if tool in _TOOL_SCHEMAS
             ]
+            if not run.workspace_id:
+                file_tools = [
+                    tool for tool in allowed_tools if tool != "run_command"
+                ]
+                allowed_tools = [
+                    tool for tool in allowed_tools if tool == "run_command"
+                ]
+                if file_tools and not allowed_tools:
+                    raise AgentError(
+                        "只读文件工具需要任务绑定工作区；请绑定工作区或启用 "
+                        "run_command。",
+                        error_type="workspace_required_for_file_tools",
+                    )
             if not allowed_tools:
                 raise AgentError(
-                    "项目未启用 run_command，Agent 循环没有可用工具。",
+                    "项目未启用任何 Agent 工具，Agent 循环没有可用工具。",
                     error_type="tool_not_allowed",
                 )
             if self.store.active_for_run(run_id) is not None:
@@ -497,22 +587,49 @@ class AgentRuntime:
                 if action.status in {"rejected", "failed", "timed_out", "interrupted"}
                 else ""
             )
-            result = {
-                "action_id": action.id,
-                "status": action.status,
-                "exit_code": action.exit_code,
-                "expected_exit_code": action.expected_exit_code,
-                "timed_out": action.timed_out,
-                "duration_ms": action.duration_ms,
-                "stdout_bytes": action.stdout_bytes,
-                "stderr_bytes": action.stderr_bytes,
-                "stdout_truncated": action.stdout_truncated,
-                "stderr_truncated": action.stderr_truncated,
-                "stdout": action.stdout_preview,
-                "stderr": action.stderr_preview,
-                "error_type": action.error_type,
-                "note": note,
-            }
+            if action.tool == "run_command":
+                result: dict[str, object] = {
+                    "action_id": action.id,
+                    "tool": action.tool,
+                    "status": action.status,
+                    "exit_code": action.exit_code,
+                    "expected_exit_code": action.expected_exit_code,
+                    "timed_out": action.timed_out,
+                    "duration_ms": action.duration_ms,
+                    "stdout_bytes": action.stdout_bytes,
+                    "stderr_bytes": action.stderr_bytes,
+                    "stdout_truncated": action.stdout_truncated,
+                    "stderr_truncated": action.stderr_truncated,
+                    "stdout": action.stdout_preview,
+                    "stderr": action.stderr_preview,
+                    "error_type": action.error_type,
+                    "note": note,
+                }
+            else:
+                result = {
+                    "action_id": action.id,
+                    "tool": action.tool,
+                    "status": action.status,
+                    "path": action.path,
+                    "resolved_path": action.resolved_path,
+                    "workspace_id": action.workspace_id,
+                    "workspace_name": action.workspace_name,
+                    "target_kind": action.target_kind,
+                    "duration_ms": action.duration_ms,
+                    "file_size": action.file_size,
+                    "file_sha256": action.file_sha256,
+                    "file_truncated": action.file_truncated,
+                    "entries": [
+                        entry.model_dump() for entry in action.file_entries
+                    ],
+                    "content": (
+                        action.file_preview
+                        if action.tool == "read_file"
+                        else ""
+                    ),
+                    "error_type": action.error_type,
+                    "note": note,
+                }
             content = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             loop.messages.append(
                 AgentMessage(
@@ -610,9 +727,11 @@ class AgentRuntime:
             ),
         )
 
-        tools = (
-            [RUN_COMMAND_TOOL] if "run_command" in loop.allowed_tools else None
-        )
+        tools = [
+            _TOOL_SCHEMAS[name]
+            for name in loop.allowed_tools
+            if name in _TOOL_SCHEMAS
+        ] or None
         try:
             completion, _decision = self.gateway.complete(
                 loop.run_id,
@@ -766,10 +885,10 @@ class AgentRuntime:
         return loop
 
     def _create_action(self, loop: AgentLoop, call: AgentToolCall) -> ActionView:
-        if call.name != "run_command":
+        if call.name not in _TOOL_SCHEMAS:
             raise AgentToolError(
                 "unknown_tool",
-                f"模型提议了未启用的工具 {call.name!r}；只允许 run_command。",
+                f"模型提议了未启用的工具 {call.name!r}。",
             )
         try:
             raw = json.loads(call.arguments)
@@ -783,7 +902,16 @@ class AgentRuntime:
                 "arguments_not_object",
                 "工具参数必须是 JSON 对象。",
             )
-        unknown = sorted(set(raw) - _ARGUMENT_FIELDS)
+        if call.name == "run_command":
+            return self._create_command_action(loop, raw)
+        return self._create_file_action(loop, cast(ActionTool, call.name), raw)
+
+    def _create_command_action(
+        self,
+        loop: AgentLoop,
+        raw: dict[str, Any],
+    ) -> ActionView:
+        unknown = sorted(set(raw) - _RUN_COMMAND_FIELDS)
         if unknown:
             raise AgentToolError(
                 "arguments_unknown_field",
@@ -864,12 +992,73 @@ class AgentRuntime:
                 exc.message[:500],
             ) from exc
 
+    def _create_file_action(
+        self,
+        loop: AgentLoop,
+        tool: ActionTool,
+        raw: dict[str, Any],
+    ) -> ActionView:
+        unknown = sorted(set(raw) - _FILE_ARGUMENT_FIELDS)
+        if unknown:
+            raise AgentToolError(
+                "arguments_unknown_field",
+                "工具参数包含未知字段：" + "、".join(unknown)[:300],
+            )
+        path = raw.get("path")
+        if not isinstance(path, str) or not path.strip():
+            raise AgentToolError(
+                "arguments_invalid",
+                "path 必须是非空字符串。",
+            )
+        purpose = raw.get("purpose")
+        if not isinstance(purpose, str) or not purpose.strip():
+            raise AgentToolError(
+                "arguments_invalid",
+                "purpose 必须是非空字符串。",
+            )
+        try:
+            data = ActionCreate(
+                project_id=loop.project_id,
+                tool=tool,
+                path=path,
+                purpose=purpose,
+            )
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            location = ".".join(str(part) for part in first.get("loc", ()))
+            message = str(first.get("msg", "invalid value"))
+            raise AgentToolError(
+                "arguments_invalid",
+                f"工具参数校验失败：{location} {message}"[:500],
+            ) from exc
+
+        try:
+            return self.actions.create(loop.run_id, data)
+        except ActionError as exc:
+            raise AgentToolError(
+                "action_rejected",
+                exc.message[:500],
+            ) from exc
+
     # ---------- helpers ----------
 
     def _classes(self, loop: AgentLoop) -> tuple[str, ...]:
         classes = list(loop.data_classes)
-        if any(message.role == "tool" for message in loop.messages):
+        tool_names: dict[str, str] = {}
+        has_tool_result = False
+        has_file_content = False
+        for message in loop.messages:
+            if message.role == "assistant":
+                for call in message.tool_calls:
+                    tool_names[call.id] = call.name
+            elif message.role == "tool":
+                has_tool_result = True
+                if tool_names.get(message.tool_call_id or "") == "read_file":
+                    has_file_content = True
+        if has_tool_result:
             classes.extend(["logs", "metadata"])
+        if has_file_content:
+            classes.append("code")
         return tuple(dict.fromkeys(classes))
 
     @staticmethod

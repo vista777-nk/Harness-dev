@@ -47,6 +47,8 @@ const PENDING: ActionView = {
   stop_result: "",
   tool: "run_command",
   argv: ["python", "-m", "exp.verify_numbers"],
+  path: "",
+  resolved_path: "",
   resolved_executable: "C:\\Python313\\python.exe",
   cwd: ".",
   timeout_seconds: 300,
@@ -71,12 +73,18 @@ const PENDING: ActionView = {
   stderr_bytes: 0,
   stdout_truncated: false,
   stderr_truncated: false,
+  file_artifact: null,
+  file_size: 0,
+  file_sha256: "",
+  file_entries: [],
+  file_truncated: false,
   error_type: "",
   error_detail: "",
   policy_mode: "unconfigured",
   policy_fingerprint: "",
   stdout_preview: "",
   stderr_preview: "",
+  file_preview: "",
 };
 
 const SUCCEEDED: ActionView = {
@@ -280,6 +288,41 @@ describe("ActionPanel", () => {
     expect(link).toHaveAttribute(
       "href",
       `/api/artifacts/${"a".repeat(64)}`,
+    );
+  });
+
+  it("renders read-only file action path, preview, and artifact", () => {
+    const props = baseProps();
+    props.actions = [
+      {
+        ...SUCCEEDED,
+        id: "act-file",
+        tool: "read_file",
+        argv: [],
+        path: "notes/a.txt",
+        resolved_path: "F:\\ws\\notes\\a.txt",
+        file_artifact: {
+          sha256: "b".repeat(64),
+          size: 6,
+          media_type: "text/plain",
+          name: "action-act-file-file.txt",
+        },
+        file_size: 6,
+        file_sha256: "b".repeat(64),
+        file_preview: "hello\n",
+        stdout_artifact: null,
+        stdout_preview: "",
+      },
+    ];
+    render(<ActionPanel {...props} />);
+
+    expect(screen.getByText("读文件：notes/a.txt")).toBeInTheDocument();
+    expect(screen.getByText(/文件 6 字节/)).toBeInTheDocument();
+    expect(screen.getByText("hello", { selector: "pre" })).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /文件内容（6 字节）/ });
+    expect(link).toHaveAttribute(
+      "href",
+      `/api/artifacts/${"b".repeat(64)}`,
     );
   });
 });

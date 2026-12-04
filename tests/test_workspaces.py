@@ -128,7 +128,7 @@ def test_create_list_probe_and_delete_local_workspace(
     assert body["os"]
     assert body["capabilities"]["probe"] is True
     assert body["capabilities"]["run"] is True
-    assert body["capabilities"]["read"] is False
+    assert body["capabilities"]["read"] is True
     assert body["capabilities"]["write"] is False
 
     audit_lines = [
@@ -1070,3 +1070,268 @@ def test_store_migrates_old_runs_table(tmp_path: Path) -> None:
     fetched = store.get_run(run.id)
     assert fetched is not None
     assert fetched.workspace_id == "f" * 32
+
+
+def _local_service(
+    settings: Settings,
+    tmp_path: Path,
+) -> tuple[WorkspaceService, Workspace, Path]:
+    projects = ProjectRegistry(settings.projects_path)
+    root = tmp_path / "project"
+    root.mkdir(exist_ok=True)
+    project = projects.create(
+        ProjectCreate(name="本机项目", root=str(root), allowed_tools=[])
+    )
+    service = WorkspaceService(
+        WorkspaceRegistry(settings.workspaces_path, projects),
+        WorkspaceProbeService(),
+        AuditLog(settings.audit_path),
+    )
+    workspace = service.create(
+        WorkspaceCreate(
+            project_id=project.id,
+            name="本机只读",
+            kind="windows_local",
+            root=str(root),
+        )
+    )
+    return service, workspace, root
+
+
+def test_local_list_and_read_apply_exclusions_and_sensitive_rules(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    service, workspace, root = _local_service(settings, tmp_path)
+    (root / "notes").mkdir()
+    (root / "notes" / "a.txt").write_bytes("hello 本地\n".encode())
+    (root / ".env").write_text("TOKEN=secret\n", encoding="utf-8")
+    (root / "id_rsa").write_text("PRIVATE\n", encoding="utf-8")
+    (root / ".git").mkdir()
+    (root / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "x.js").write_text("x\n", encoding="utf-8")
+    (root / "binary.dat").write_bytes(b"\x00\x01\x02")
+    (root / "big.txt").write_text("a" * (256 * 1024 + 1), encoding="utf-8")
+    (tmp_path / "outside.txt").write_text("outside\n", encoding="utf-8")
+
+    listing = service.list_files(
+        workspace.id,
+        WorkspaceFileRequest(path=".", authorize=True),
+    )
+    names = [entry.name for entry in listing.entries]
+    assert "notes" in names
+    assert ".env" in names
+    assert ".git" not in names
+    assert "node_modules" not in names
+
+    content = service.read_file(
+        workspace.id,
+        WorkspaceFileRequest(path="notes/a.txt", authorize=True),
+    )
+    assert content.content == "hello 本地\n"
+    assert content.size == len(content.content.encode("utf-8"))
+    assert re.fullmatch(r"[a-f0-9]{64}", content.sha256)
+
+    for path, code in [
+        (".env", "workspace_file_sensitive"),
+        ("id_rsa", "workspace_file_sensitive"),
+        (".git/config", "workspace_path_excluded"),
+        ("node_modules/x.js", "workspace_path_excluded"),
+        ("../outside.txt", "workspace_path_outside_root"),
+        ("binary.dat", "workspace_file_binary"),
+        ("big.txt", "workspace_file_too_large"),
+    ]:
+        with pytest.raises(WorkspaceError) as excinfo:
+            service.read_file(
+                workspace.id,
+                WorkspaceFileRequest(path=path, authorize=True),
+            )
+        assert excinfo.value.error_type == code, path
+
+    records = [
+        json.loads(line)
+        for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+    ]
+    transfer = [
+        record for record in records if record["action"] == "workspace.transfer"
+    ]
+    assert transfer[-1]["operation"] == "read"
+    assert transfer[-1]["result"] == "failed"
+    assert transfer[-1]["error_type"] == "workspace_file_too_large"
+    assert "content" not in transfer[-1]
+    assert "TOKEN=secret" not in json.dumps(records, ensure_ascii=False)
+
+
+def _wsl_service(
+    settings: Settings,
+    tmp_path: Path,
+) -> tuple[WorkspaceService, Workspace]:
+    projects = ProjectRegistry(settings.projects_path)
+    root = tmp_path / "project"
+    root.mkdir(exist_ok=True)
+    project = projects.create(
+        ProjectCreate(name="WSL 项目", root=str(root), allowed_tools=[])
+    )
+    service = WorkspaceService(
+        WorkspaceRegistry(settings.workspaces_path, projects),
+        WorkspaceProbeService(wsl_path="wsl.exe"),
+        AuditLog(settings.audit_path),
+    )
+    workspace = service.create(
+        WorkspaceCreate(
+            project_id=project.id,
+            name="WSL 只读",
+            kind="wsl2",
+            root="/home/dev/project",
+            distro="Ubuntu-26.04",
+        )
+    )
+    return service, workspace
+
+
+def test_wsl_file_operations_use_fixed_script_and_parse_json(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(
+        argv: list[str],
+        *,
+        timeout: float,
+        cwd: Path | None = None,
+        stdin_text: str | None = None,
+    ) -> workspace_module._CommandResult:
+        calls.append(argv)
+        mode = argv[-2]
+        if mode == "list":
+            return workspace_module._CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "path": "/home/dev/project",
+                        "entries": [
+                            {
+                                "name": "a.txt",
+                                "path": "/home/dev/project/a.txt",
+                                "kind": "file",
+                                "size": 1,
+                            }
+                        ],
+                        "truncated": False,
+                    }
+                ),
+                "",
+            )
+        return workspace_module._CommandResult(
+            0,
+            json.dumps(
+                {
+                    "path": "/home/dev/project/a.txt",
+                    "size": 1,
+                    "sha256": "a" * 64,
+                    "content": "x",
+                }
+            ),
+            "",
+        )
+
+    monkeypatch.setattr(workspace_module, "_run_command", fake_run)
+    service, workspace = _wsl_service(settings, tmp_path)
+
+    listing = service.list_files(
+        workspace.id,
+        WorkspaceFileRequest(path=".", authorize=True),
+    )
+    assert listing.path == "/home/dev/project"
+    assert [entry.name for entry in listing.entries] == ["a.txt"]
+
+    content = service.read_file(
+        workspace.id,
+        WorkspaceFileRequest(path="a.txt", authorize=True),
+    )
+    assert content.content == "x"
+    assert content.size == 1
+
+    assert calls[0][0] == "wsl.exe"
+    assert calls[0][1:5] == [
+        "-d",
+        "Ubuntu-26.04",
+        "--exec",
+        "/usr/bin/python3",
+    ]
+    assert calls[0][-3:] == ["/home/dev/project", "list", "."]
+    assert calls[1][-3:] == ["/home/dev/project", "read", "a.txt"]
+    assert "realpath" in calls[0][-4]
+    assert "workspace_file_sensitive" in calls[0][-4]
+
+
+def test_wsl_file_operations_reject_malformed_payloads(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run(
+        argv: list[str],
+        *,
+        timeout: float,
+        cwd: Path | None = None,
+        stdin_text: str | None = None,
+    ) -> workspace_module._CommandResult:
+        return workspace_module._CommandResult(
+            0,
+            json.dumps(
+                {
+                    "path": "/home/dev/project",
+                    "entries": [{"name": "a.txt"}],
+                }
+            ),
+            "",
+        )
+
+    monkeypatch.setattr(workspace_module, "_run_command", fake_run)
+    service, workspace = _wsl_service(settings, tmp_path)
+    with pytest.raises(WorkspaceError) as excinfo:
+        service.list_files(
+            workspace.id,
+            WorkspaceFileRequest(path=".", authorize=True),
+        )
+    assert excinfo.value.error_type == "workspace_transfer_failed"
+
+    def fake_error(
+        argv: list[str],
+        *,
+        timeout: float,
+        cwd: Path | None = None,
+        stdin_text: str | None = None,
+    ) -> workspace_module._CommandResult:
+        return workspace_module._CommandResult(
+            0,
+            json.dumps(
+                {
+                    "error": "workspace_path_excluded",
+                    "detail": "路径位于默认排除目录内。",
+                }
+            ),
+            "",
+        )
+
+    monkeypatch.setattr(workspace_module, "_run_command", fake_error)
+    with pytest.raises(WorkspaceError) as excluded:
+        service.read_file(
+            workspace.id,
+            WorkspaceFileRequest(path=".git/config", authorize=True),
+        )
+    assert excluded.value.error_type == "workspace_path_excluded"
+
+    records = [
+        json.loads(line)
+        for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+    ]
+    transfers = [
+        record for record in records if record["action"] == "workspace.transfer"
+    ]
+    assert transfers[-1]["result"] == "failed"
+    assert transfers[-1]["error_type"] == "workspace_path_excluded"

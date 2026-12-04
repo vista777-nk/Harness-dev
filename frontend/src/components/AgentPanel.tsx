@@ -122,7 +122,7 @@ interface Props {
 }
 
 const DEFAULT_PROMPT =
-  "请提议一个只读命令来确认项目根可访问，然后根据结果继续。一次只提议一个命令。";
+  "请先用只读工具（list_files 或 read_file）确认项目根可访问，必要时再提议只读命令；一次只提议一个工具调用。";
 
 export function AgentPanel({
   run,
@@ -232,9 +232,12 @@ export function AgentPanel({
       </div>
 
       <p className="hint">
-        模型只能提议 <span className="mono">run_command</span>；Harness
+        模型只能提议项目已启用的工具（<span className="mono">run_command</span>、
+        <span className="mono">list_files</span>、
+        <span className="mono">read_file</span>）；Harness
         校验后创建待批准动作，不会执行。批准、执行与「继续循环」是三个独立动作。
-        工具结果只回填 stdout/stderr 前 2 KiB 和元数据，并再次经过项目数据出机策略。
+        工具结果只回填有界输出与元数据（命令 stdout/stderr 前 2 KiB、文件正文前
+        16 KiB），并再次经过项目数据出机策略。
       </p>
 
       {error ? (

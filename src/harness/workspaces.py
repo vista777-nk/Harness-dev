@@ -50,6 +50,182 @@ _DETAIL_LIMIT = 500
 _FILE_LIMIT = 256 * 1024
 _LIST_LIMIT = 200
 _SSH_CONNECT_TIMEOUT = 8
+_EXCLUDED_DIR_NAMES = frozenset(
+    {".git", ".venv", "node_modules", "__pycache__"}
+)
+_SENSITIVE_FILE_NAMES = frozenset(
+    {
+        ".env",
+        ".git-credentials",
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        "credentials",
+        "credentials.json",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "id_rsa",
+        "known_hosts",
+    }
+)
+_SENSITIVE_SUFFIXES = (
+    ".key",
+    ".kdbx",
+    ".p12",
+    ".pem",
+    ".pfx",
+    ".ppk",
+)
+
+_WSL_FILE_SCRIPT = """
+import hashlib
+import json
+import os
+import sys
+
+EXCLUDED = {".git", ".venv", "node_modules", "__pycache__"}
+SENSITIVE = {
+    ".env",
+    ".git-credentials",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "credentials",
+    "credentials.json",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_rsa",
+    "known_hosts",
+}
+SENSITIVE_SUFFIXES = (".key", ".kdbx", ".p12", ".pem", ".pfx", ".ppk")
+LIMIT = 256 * 1024
+LIST_LIMIT = 200
+
+
+def fail(code, detail):
+    print(json.dumps({"error": code, "detail": detail}, ensure_ascii=False))
+    sys.exit(2)
+
+
+def clean_name(name):
+    if any(ord(char) < 32 or ord(char) == 127 for char in name):
+        fail("workspace_filename_unsupported", "文件名包含控制字符。")
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        fail("workspace_filename_unsupported", "文件名不是有效 UTF-8。")
+
+
+def sensitive(name):
+    lower = name.casefold()
+    return lower in SENSITIVE or lower.startswith(".env.") or lower.endswith(
+        SENSITIVE_SUFFIXES
+    )
+
+
+root = os.path.realpath(sys.argv[1])
+mode = sys.argv[2]
+raw = sys.argv[3]
+if "\\x00" in raw or "\\\\" in raw:
+    fail("workspace_path_invalid", "路径包含非法字符。")
+candidate = raw if os.path.isabs(raw) else os.path.join(root, raw)
+display = os.path.normpath(candidate)
+real = os.path.realpath(candidate)
+if real != root and not real.startswith(root + os.sep):
+    fail("workspace_path_outside_root", "路径超出工作区根。")
+relative = os.path.relpath(real, root)
+parts = [] if relative == "." else relative.split(os.sep)
+if any(part in EXCLUDED for part in parts):
+    fail("workspace_path_excluded", "路径位于排除目录内。")
+
+if mode == "list":
+    if not os.path.isdir(real):
+        fail("workspace_not_a_directory", "路径不是目录。")
+    try:
+        raw_entries = list(os.scandir(real))
+    except PermissionError:
+        fail("workspace_permission_denied", "目录权限不足。")
+    except OSError as exc:
+        fail("workspace_transfer_failed", str(exc))
+    entries = []
+    for entry in raw_entries:
+        name = entry.name
+        clean_name(name)
+        try:
+            is_dir = entry.is_dir(follow_symlinks=False)
+            is_file = entry.is_file(follow_symlinks=False)
+            is_link = entry.is_symlink()
+            if is_dir and name in EXCLUDED:
+                continue
+            size = entry.stat(follow_symlinks=False).st_size if is_file else None
+        except OSError as exc:
+            fail("workspace_transfer_failed", str(exc))
+        kind = (
+            "directory"
+            if is_dir
+            else "file"
+            if is_file
+            else "symlink"
+            if is_link
+            else "other"
+        )
+        entries.append(
+            {
+                "name": name,
+                "path": os.path.join(real, name),
+                "kind": kind,
+                "size": size,
+            }
+        )
+    entries.sort(key=lambda item: (item["kind"] != "directory", item["name"].casefold()))
+    truncated = len(entries) > LIST_LIMIT
+    print(
+        json.dumps(
+            {"path": display, "entries": entries[:LIST_LIMIT], "truncated": truncated},
+            ensure_ascii=False,
+        )
+    )
+    sys.exit(0)
+
+clean_name(os.path.basename(real))
+if sensitive(os.path.basename(real)):
+    fail("workspace_file_sensitive", "该文件属于默认拒绝的密钥/凭据类别。")
+if not os.path.isfile(real):
+    fail("workspace_not_a_file", "路径不是普通文件。")
+stat = os.stat(real)
+if stat.st_size > LIMIT:
+    fail("workspace_file_too_large", "文件超过 256 KiB 上限。")
+try:
+    with open(real, "rb") as handle:
+        data = handle.read(LIMIT + 1)
+except PermissionError:
+    fail("workspace_permission_denied", "文件权限不足。")
+except OSError as exc:
+    fail("workspace_transfer_failed", str(exc))
+if len(data) > LIMIT:
+    fail("workspace_file_too_large", "文件超过 256 KiB 上限。")
+if b"\\x00" in data[:8000]:
+    fail("workspace_file_binary", "文件疑似二进制；首版只读取 UTF-8 文本。")
+try:
+    content = data.decode("utf-8")
+except UnicodeDecodeError:
+    fail("workspace_file_encoding_invalid", "文件不是有效 UTF-8 文本。")
+if content.startswith("\\ufeff"):
+    content = content[1:]
+print(
+    json.dumps(
+        {
+            "path": display,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "content": content,
+        },
+        ensure_ascii=False,
+    )
+)
+""".strip()
 
 _WSL_PROBE_SCRIPT = """
 printf 'os=%s\\n' "$(uname -s 2>/dev/null)"
@@ -987,6 +1163,7 @@ class WorkspaceProbeService:
             capabilities=WorkspaceCapabilities(
                 probe=True,
                 run=root_exists,
+                read=root_exists,
                 git=bool(git),
             ),
         )
@@ -1068,6 +1245,7 @@ class WorkspaceProbeService:
             capabilities=WorkspaceCapabilities(
                 probe=True,
                 run=root_exists,
+                read=root_exists,
                 git=bool(fields.get("git")),
             ),
         )
@@ -1265,15 +1443,6 @@ class WorkspaceService:
         return candidate
 
     @staticmethod
-    def _require_ssh_workspace(workspace: Workspace) -> SshTarget:
-        if workspace.kind != "ssh_remote" or workspace.ssh is None:
-            raise WorkspaceError(
-                "该工作区不支持 SSH 文件读取。",
-                error_type="workspace_read_not_supported",
-            )
-        return workspace.ssh
-
-    @staticmethod
     def _ensure_resolved_in_root(root: str, resolved: str) -> str:
         normalized = posixpath.normpath(resolved.strip())
         if not posixpath.isabs(normalized):
@@ -1407,6 +1576,486 @@ class WorkspaceService:
             )
         return entries[0]
 
+    @staticmethod
+    def _local_candidate(root: Path, value: str) -> Path:
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        return Path(os.path.normpath(str(candidate)))
+
+    @staticmethod
+    def _local_resolved(root: Path, candidate: Path) -> Path:
+        try:
+            root_resolved = root.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise WorkspaceError(
+                "工作区根不存在或不可读。",
+                http_status=404,
+                error_type="workspace_root_not_found",
+            ) from exc
+        try:
+            resolved = candidate.resolve(strict=True)
+        except FileNotFoundError as exc:
+            raise WorkspaceError(
+                "路径不存在。",
+                http_status=404,
+                error_type="workspace_path_not_found",
+            ) from exc
+        except PermissionError as exc:
+            raise WorkspaceError(
+                "路径权限不足。",
+                http_status=403,
+                error_type="workspace_permission_denied",
+            ) from exc
+        except (OSError, RuntimeError) as exc:
+            raise WorkspaceError(
+                "路径无法解析。",
+                error_type="workspace_path_invalid",
+            ) from exc
+        try:
+            resolved.relative_to(root_resolved)
+        except ValueError as exc:
+            raise WorkspaceError(
+                "路径超出工作区根。",
+                error_type="workspace_path_outside_root",
+            ) from exc
+        return resolved
+
+    @staticmethod
+    def _relative_parts(root: Path, resolved: Path) -> tuple[str, ...]:
+        return tuple(
+            part
+            for part in resolved.relative_to(root).parts
+            if part not in ("", ".")
+        )
+
+    @classmethod
+    def _reject_excluded_path(cls, root: Path, resolved: Path) -> None:
+        parts = cls._relative_parts(root, resolved)
+        if any(part.casefold() in _EXCLUDED_DIR_NAMES for part in parts):
+            raise WorkspaceError(
+                "路径位于默认排除目录内。",
+                error_type="workspace_path_excluded",
+            )
+
+    @staticmethod
+    def _is_sensitive_name(name: str) -> bool:
+        lower = name.casefold()
+        return (
+            lower in _SENSITIVE_FILE_NAMES
+            or lower.startswith(".env.")
+            or lower.endswith(_SENSITIVE_SUFFIXES)
+        )
+
+    @staticmethod
+    def _filename_issue(name: str) -> bool:
+        return any(ord(char) < 32 or ord(char) == 127 for char in name)
+
+    @staticmethod
+    def _file_error_status(error_type: str) -> int:
+        if error_type == "workspace_path_not_found":
+            return 404
+        if error_type == "workspace_permission_denied":
+            return 403
+        if error_type == "workspace_transfer_timeout":
+            return 502
+        if error_type == "workspace_file_tool_unavailable":
+            return 409
+        return 400
+
+    def _list_local_files(
+        self,
+        workspace: Workspace,
+        path: str,
+        authorization: str,
+    ) -> WorkspaceDirectoryListing:
+        started = time.monotonic()
+        display = str(self._local_candidate(Path(workspace.root), path))
+        try:
+            root = Path(workspace.root)
+            resolved = self._local_resolved(root, Path(display))
+            root_resolved = root.resolve(strict=True)
+            self._reject_excluded_path(root_resolved, resolved)
+            if not resolved.is_dir():
+                raise WorkspaceError(
+                    "路径不是目录。",
+                    error_type="workspace_not_a_directory",
+                )
+            entries: list[WorkspaceFileEntry] = []
+            try:
+                iterator = os.scandir(resolved)
+            except PermissionError as exc:
+                raise WorkspaceError(
+                    "目录权限不足。",
+                    http_status=403,
+                    error_type="workspace_permission_denied",
+                ) from exc
+            with iterator:
+                for entry in iterator:
+                    name = entry.name
+                    if self._filename_issue(name):
+                        raise WorkspaceError(
+                            "目录中存在文件名含控制字符的条目，无法安全展示。",
+                            error_type="workspace_filename_unsupported",
+                        )
+                    try:
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                        is_file = entry.is_file(follow_symlinks=False)
+                        is_link = entry.is_symlink()
+                        if is_dir and name.casefold() in _EXCLUDED_DIR_NAMES:
+                            continue
+                        size = (
+                            entry.stat(follow_symlinks=False).st_size
+                            if is_file
+                            else None
+                        )
+                    except OSError as exc:
+                        raise WorkspaceError(
+                            f"目录项无法读取：{exc}",
+                            http_status=502,
+                            error_type="workspace_transfer_failed",
+                        ) from exc
+                    kind: Literal["file", "directory", "symlink", "other"] = (
+                        "directory"
+                        if is_dir
+                        else "file"
+                        if is_file
+                        else "symlink"
+                        if is_link
+                        else "other"
+                    )
+                    entries.append(
+                        WorkspaceFileEntry(
+                            name=name,
+                            path=str(resolved / name),
+                            kind=kind,
+                            size=size,
+                        )
+                    )
+        except WorkspaceError as exc:
+            self._audit_transfer(
+                workspace,
+                "list",
+                display,
+                result="failed",
+                error_type=exc.error_type,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                authorization=authorization,
+            )
+            raise
+        entries.sort(
+            key=lambda entry: (entry.kind != "directory", entry.name.casefold())
+        )
+        truncated = len(entries) > _LIST_LIMIT
+        visible = entries[:_LIST_LIMIT]
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self._audit_transfer(
+            workspace,
+            "list",
+            display,
+            result="ok",
+            duration_ms=duration_ms,
+            entries=len(visible),
+            authorization=authorization,
+        )
+        return WorkspaceDirectoryListing(
+            workspace_id=workspace.id,
+            path=display,
+            entries=visible,
+            truncated=truncated,
+            checked_at=utc_now(),
+        )
+
+    def _read_local_file(
+        self,
+        workspace: Workspace,
+        path: str,
+        authorization: str,
+    ) -> WorkspaceFileContent:
+        started = time.monotonic()
+        display = str(self._local_candidate(Path(workspace.root), path))
+        try:
+            root = Path(workspace.root)
+            resolved = self._local_resolved(root, Path(display))
+            root_resolved = root.resolve(strict=True)
+            self._reject_excluded_path(root_resolved, resolved)
+            if self._is_sensitive_name(resolved.name) or self._is_sensitive_name(
+                Path(display).name
+            ):
+                raise WorkspaceError(
+                    "该文件属于默认拒绝的密钥/凭据类别。",
+                    error_type="workspace_file_sensitive",
+                )
+            if not resolved.is_file():
+                raise WorkspaceError(
+                    "路径不是普通文件。",
+                    error_type="workspace_not_a_file",
+                )
+            stat = resolved.stat()
+            if stat.st_size > _FILE_LIMIT:
+                raise WorkspaceError(
+                    f"文件超过 {_FILE_LIMIT} 字节上限。",
+                    error_type="workspace_file_too_large",
+                )
+            try:
+                data = resolved.read_bytes()
+            except PermissionError as exc:
+                raise WorkspaceError(
+                    "文件权限不足。",
+                    http_status=403,
+                    error_type="workspace_permission_denied",
+                ) from exc
+            except OSError as exc:
+                raise WorkspaceError(
+                    f"文件无法读取：{exc}",
+                    http_status=502,
+                    error_type="workspace_transfer_failed",
+                ) from exc
+            if len(data) > _FILE_LIMIT:
+                raise WorkspaceError(
+                    f"文件超过 {_FILE_LIMIT} 字节上限。",
+                    error_type="workspace_file_too_large",
+                )
+            if b"\x00" in data[:8000]:
+                raise WorkspaceError(
+                    "文件疑似二进制；首版只读取 UTF-8 文本。",
+                    error_type="workspace_file_binary",
+                )
+            try:
+                content = data.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise WorkspaceError(
+                    "文件不是有效 UTF-8 文本。",
+                    error_type="workspace_file_encoding_invalid",
+                ) from exc
+            if content.startswith("\ufeff"):
+                content = content[1:]
+        except WorkspaceError as exc:
+            self._audit_transfer(
+                workspace,
+                "read",
+                display,
+                result="failed",
+                error_type=exc.error_type,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                authorization=authorization,
+            )
+            raise
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self._audit_transfer(
+            workspace,
+            "read",
+            display,
+            result="ok",
+            duration_ms=duration_ms,
+            size=len(data),
+            authorization=authorization,
+        )
+        return WorkspaceFileContent(
+            workspace_id=workspace.id,
+            path=display,
+            size=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            content=content,
+            checked_at=utc_now(),
+        )
+
+    def _run_wsl_file(
+        self,
+        workspace: Workspace,
+        mode: str,
+        path: str,
+    ) -> dict[str, object]:
+        wsl_path = self.probe_service.wsl_path
+        if not wsl_path:
+            raise WorkspaceError(
+                "当前主机找不到 wsl.exe；WSL2 工作区不可用。",
+                http_status=409,
+                error_type="wsl_unavailable",
+            )
+        result = _run_command(
+            [
+                wsl_path,
+                "-d",
+                workspace.distro,
+                "--exec",
+                "/usr/bin/python3",
+                "-I",
+                "-c",
+                _WSL_FILE_SCRIPT,
+                workspace.root,
+                mode,
+                path,
+            ],
+            timeout=_SFTP_LIMIT,
+        )
+        if result.timed_out:
+            raise WorkspaceError(
+                "WSL 文件操作超时；没有自动重试。",
+                http_status=502,
+                error_type="workspace_transfer_timeout",
+            )
+        if result.error:
+            raise WorkspaceError(
+                f"WSL 文件操作无法启动：{result.error}",
+                http_status=409,
+                error_type="workspace_file_tool_unavailable",
+            )
+        payload: object = None
+        stdout = result.stdout.strip()
+        if stdout:
+            try:
+                payload = json.loads(stdout.splitlines()[-1])
+            except (ValueError, IndexError):
+                payload = None
+        if isinstance(payload, dict) and payload.get("error"):
+            code = str(payload.get("error"))
+            detail = _clean_text(str(payload.get("detail", ""))) or "WSL 文件操作失败。"
+            raise WorkspaceError(
+                detail,
+                http_status=self._file_error_status(code),
+                error_type=code,
+            )
+        if result.returncode != 0:
+            detail = _clean_text(f"{result.stderr}\n{result.stdout}")
+            lowered = detail.lower()
+            if "python3" in lowered or "no such file" in lowered:
+                raise WorkspaceError(
+                    "WSL 内找不到可用的 python3；只读文件工具不可用。",
+                    http_status=409,
+                    error_type="workspace_file_tool_unavailable",
+                )
+            raise WorkspaceError(
+                f"WSL 文件操作失败；退出码 {result.returncode}。",
+                http_status=502,
+                error_type="workspace_transfer_failed",
+            )
+        if not isinstance(payload, dict):
+            raise WorkspaceError(
+                "WSL 文件操作返回结果不完整。",
+                http_status=502,
+                error_type="workspace_transfer_failed",
+            )
+        return payload
+
+    def _list_wsl_files(
+        self,
+        workspace: Workspace,
+        path: str,
+        authorization: str,
+    ) -> WorkspaceDirectoryListing:
+        started = time.monotonic()
+        try:
+            payload = self._run_wsl_file(workspace, "list", path)
+            display = str(payload.get("path", path))
+            raw_entries = payload.get("entries")
+            if not isinstance(raw_entries, list):
+                raise WorkspaceError(
+                    "WSL 目录返回结果不完整。",
+                    http_status=502,
+                    error_type="workspace_transfer_failed",
+                )
+            try:
+                entries = [
+                    WorkspaceFileEntry.model_validate(item)
+                    for item in raw_entries
+                ]
+            except ValidationError as exc:
+                raise WorkspaceError(
+                    "WSL 目录返回结果不完整。",
+                    http_status=502,
+                    error_type="workspace_transfer_failed",
+                ) from exc
+            truncated = bool(payload.get("truncated", False))
+        except WorkspaceError as exc:
+            self._audit_transfer(
+                workspace,
+                "list",
+                path,
+                result="failed",
+                error_type=exc.error_type,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                authorization=authorization,
+            )
+            raise
+        entries.sort(
+            key=lambda entry: (entry.kind != "directory", entry.name.casefold())
+        )
+        visible = entries[:_LIST_LIMIT]
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self._audit_transfer(
+            workspace,
+            "list",
+            display,
+            result="ok",
+            duration_ms=duration_ms,
+            entries=len(visible),
+            authorization=authorization,
+        )
+        return WorkspaceDirectoryListing(
+            workspace_id=workspace.id,
+            path=display,
+            entries=visible,
+            truncated=truncated,
+            checked_at=utc_now(),
+        )
+
+    def _read_wsl_file(
+        self,
+        workspace: Workspace,
+        path: str,
+        authorization: str,
+    ) -> WorkspaceFileContent:
+        started = time.monotonic()
+        try:
+            payload = self._run_wsl_file(workspace, "read", path)
+            display = str(payload.get("path", path))
+            content = payload.get("content")
+            size = payload.get("size")
+            sha256 = payload.get("sha256")
+            if (
+                not isinstance(content, str)
+                or not isinstance(size, int)
+                or size < 0
+                or size > _FILE_LIMIT
+                or not isinstance(sha256, str)
+                or re.fullmatch(r"[a-f0-9]{64}", sha256) is None
+            ):
+                raise WorkspaceError(
+                    "WSL 文件返回结果不完整。",
+                    http_status=502,
+                    error_type="workspace_transfer_failed",
+                )
+        except WorkspaceError as exc:
+            self._audit_transfer(
+                workspace,
+                "read",
+                path,
+                result="failed",
+                error_type=exc.error_type,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                authorization=authorization,
+            )
+            raise
+        duration_ms = int((time.monotonic() - started) * 1000)
+        self._audit_transfer(
+            workspace,
+            "read",
+            display,
+            result="ok",
+            duration_ms=duration_ms,
+            size=size,
+            authorization=authorization,
+        )
+        return WorkspaceFileContent(
+            workspace_id=workspace.id,
+            path=display,
+            size=size,
+            sha256=sha256,
+            content=content,
+            checked_at=utc_now(),
+        )
+
     def _audit_transfer(
         self,
         workspace: Workspace,
@@ -1418,6 +2067,7 @@ class WorkspaceService:
         duration_ms: int = 0,
         size: int = 0,
         entries: int = 0,
+        authorization: str = "explicit",
     ) -> None:
         target = workspace.ssh
         self.audit.append(
@@ -1436,21 +2086,31 @@ class WorkspaceService:
             duration_ms=duration_ms,
             bytes=size,
             entries=entries,
-            authorization="explicit",
+            authorization=authorization,
         )
 
     def list_files(
         self,
         workspace_id: str,
         request: WorkspaceFileRequest,
+        *,
+        authorization: str = "explicit",
     ) -> WorkspaceDirectoryListing:
         workspace = self.registry.require(workspace_id)
-        self._require_ssh_workspace(workspace)
         if not request.authorize:
             raise WorkspaceError(
-                "每次远端文件操作都需要独立授权。",
+                "每次文件操作都需要独立授权。",
                 http_status=400,
                 error_type="workspace_authorization_required",
+            )
+        if workspace.kind == "windows_local":
+            return self._list_local_files(workspace, request.path, authorization)
+        if workspace.kind == "wsl2":
+            return self._list_wsl_files(workspace, request.path, authorization)
+        if workspace.kind != "ssh_remote" or workspace.ssh is None:
+            raise WorkspaceError(
+                "该工作区不支持文件读取。",
+                error_type="workspace_read_not_supported",
             )
         path = self._normalize_remote_path(workspace.root, request.path)
         started = time.monotonic()
@@ -1477,6 +2137,7 @@ class WorkspaceService:
                 result="failed",
                 error_type=exc.error_type,
                 duration_ms=int((time.monotonic() - started) * 1000),
+                authorization=authorization,
             )
             raise
         entries.sort(
@@ -1495,6 +2156,7 @@ class WorkspaceService:
             result="ok",
             duration_ms=duration_ms,
             entries=len(visible),
+            authorization=authorization,
         )
         return WorkspaceDirectoryListing(
             workspace_id=workspace.id,
@@ -1508,14 +2170,24 @@ class WorkspaceService:
         self,
         workspace_id: str,
         request: WorkspaceFileRequest,
+        *,
+        authorization: str = "explicit",
     ) -> WorkspaceFileContent:
         workspace = self.registry.require(workspace_id)
-        self._require_ssh_workspace(workspace)
         if not request.authorize:
             raise WorkspaceError(
-                "每次远端文件操作都需要独立授权。",
+                "每次文件操作都需要独立授权。",
                 http_status=400,
                 error_type="workspace_authorization_required",
+            )
+        if workspace.kind == "windows_local":
+            return self._read_local_file(workspace, request.path, authorization)
+        if workspace.kind == "wsl2":
+            return self._read_wsl_file(workspace, request.path, authorization)
+        if workspace.kind != "ssh_remote" or workspace.ssh is None:
+            raise WorkspaceError(
+                "该工作区不支持文件读取。",
+                error_type="workspace_read_not_supported",
             )
         path = self._normalize_remote_path(workspace.root, request.path)
         started = time.monotonic()
@@ -1582,6 +2254,7 @@ class WorkspaceService:
                 result="failed",
                 error_type=exc.error_type,
                 duration_ms=int((time.monotonic() - started) * 1000),
+                authorization=authorization,
             )
             raise
         duration_ms = int((time.monotonic() - started) * 1000)
@@ -1592,6 +2265,7 @@ class WorkspaceService:
             result="ok",
             duration_ms=duration_ms,
             size=len(data),
+            authorization=authorization,
         )
         return WorkspaceFileContent(
             workspace_id=workspace.id,

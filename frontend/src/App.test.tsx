@@ -65,6 +65,8 @@ const PENDING_ACTION: ActionView = {
   stop_result: "",
   tool: "run_command",
   argv: ["python", "-c", "print(1)"],
+  path: "",
+  resolved_path: "",
   resolved_executable: "C:\\Python313\\python.exe",
   cwd: ".",
   timeout_seconds: 30,
@@ -89,12 +91,18 @@ const PENDING_ACTION: ActionView = {
   stderr_bytes: 0,
   stdout_truncated: false,
   stderr_truncated: false,
+  file_artifact: null,
+  file_size: 0,
+  file_sha256: "",
+  file_entries: [],
+  file_truncated: false,
   error_type: "",
   error_detail: "",
   policy_mode: "unconfigured",
   policy_fingerprint: "",
   stdout_preview: "",
   stderr_preview: "",
+  file_preview: "",
 };
 
 class FakeEventSource {

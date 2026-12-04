@@ -9,6 +9,8 @@ as the current OS user and may access files or networks outside the project.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import os
 import posixpath
 import re
@@ -38,9 +40,12 @@ from .models import (
     ActionView,
     Artifact,
     EventIn,
+    Project,
     Run,
     ToolInfo,
     Workspace,
+    WorkspaceFileEntry,
+    WorkspaceFileRequest,
 )
 from .policy import load_policies
 from .projects import ProjectRegistry, ProjectRegistryError
@@ -49,12 +54,15 @@ from .workspaces import (
     SshTransport,
     WorkspaceError,
     WorkspaceRegistry,
+    WorkspaceService,
     ssh_error_code_from_text,
 )
 
 MAX_OUTPUT_BYTES = 1024 * 1024
 PREVIEW_BYTES = 2048
+FILE_PREVIEW_BYTES = 16 * 1024
 _READ_CHUNK = 65536
+_FILE_TOOLS = frozenset({"list_files", "read_file"})
 
 TOOL_INFOS: tuple[ToolInfo, ...] = (
     ToolInfo(
@@ -65,6 +73,22 @@ TOOL_INFOS: tuple[ToolInfo, ...] = (
         ),
         approval_required=True,
         command_scoped=True,
+    ),
+    ToolInfo(
+        name="list_files",
+        description=(
+            "列出任务绑定的执行目标内某个目录的条目；路径限制在工作区根内，"
+            "默认排除 .git/.venv/node_modules/__pycache__，每次执行都需要显式批准。"
+        ),
+        approval_required=True,
+    ),
+    ToolInfo(
+        name="read_file",
+        description=(
+            "读取任务绑定的执行目标内的 UTF-8 文本文件；路径限制在工作区根内，"
+            "最多 256 KiB，默认拒绝密钥/凭据类文件名，每次执行都需要显式批准。"
+        ),
+        approval_required=True,
     ),
 )
 
@@ -424,6 +448,15 @@ class _TargetCommand:
     pid_scope: str
 
 
+@dataclass(frozen=True)
+class _TargetFile:
+    workspace_id: str
+    workspace_name: str
+    target_kind: str
+    target_root: str
+    target_distro: str
+
+
 def _check_argv_secrets(argv: list[str]) -> None:
     for index, item in enumerate(argv, start=1):
         for pattern in _SECRET_PATTERNS:
@@ -594,6 +627,7 @@ class ActionRuntime:
         audit: AuditLog | None = None,
         wsl_path: str | None = None,
         ssh_transport: SshTransport | None = None,
+        workspace_service: WorkspaceService | None = None,
     ) -> None:
         self.runs = runs
         self.store = store
@@ -603,6 +637,7 @@ class ActionRuntime:
         self.policy_path = policy_path
         self.workspaces = workspaces
         self.audit = audit
+        self.workspace_service = workspace_service
         self.wsl_path = (
             (shutil.which("wsl.exe") or shutil.which("wsl"))
             if wsl_path is None
@@ -634,11 +669,28 @@ class ActionRuntime:
         text = data[:PREVIEW_BYTES].decode("utf-8", errors="replace")
         return text + ("\n…" if clipped else "")
 
+    @staticmethod
+    def _file_preview(artifact: Artifact | None, store: ArtifactStore) -> str:
+        if artifact is None:
+            return ""
+        try:
+            path = store.data_path(artifact.sha256)
+            if path is None:
+                return ""
+            with path.open("rb") as handle:
+                data = handle.read(FILE_PREVIEW_BYTES + 1)
+        except (ArtifactError, OSError):
+            return ""
+        clipped = len(data) > FILE_PREVIEW_BYTES
+        text = data[:FILE_PREVIEW_BYTES].decode("utf-8", errors="replace")
+        return text + ("\n…" if clipped else "")
+
     def view(self, action: Action) -> ActionView:
         return ActionView(
             **action.model_dump(),
             stdout_preview=self._preview(action.stdout_artifact, self.artifacts),
             stderr_preview=self._preview(action.stderr_artifact, self.artifacts),
+            file_preview=self._file_preview(action.file_artifact, self.artifacts),
         )
 
     def list_views(self, run_id: str) -> list[ActionView]:
@@ -857,6 +909,67 @@ class ActionRuntime:
             error_type="workspace_kind_not_supported",
         )
 
+    def _prepare_file_target(
+        self,
+        *,
+        run: Run,
+        project_id: str,
+        pinned: Action | None = None,
+    ) -> _TargetFile:
+        """Resolve the approval-time file-tool target without touching files."""
+        if not run.workspace_id:
+            raise ActionError(
+                "文件工具需要任务绑定工作区；请先创建或绑定工作区。",
+                http_status=409,
+                error_type="workspace_required_for_file_tools",
+            )
+        if pinned is not None and pinned.workspace_id != run.workspace_id:
+            raise ActionError(
+                "动作创建时的执行目标与任务当前工作区不一致；请重新提议动作。",
+                http_status=409,
+                error_type="workspace_changed",
+            )
+        if self.workspaces is None:
+            raise ActionError(
+                "工作区注册表未接入，拒绝执行文件工具。",
+                http_status=500,
+                error_type="workspace_target_unavailable",
+            )
+        try:
+            workspace = self.workspaces.require(run.workspace_id)
+        except WorkspaceError as exc:
+            raise _workspace_action_error(exc) from exc
+        if workspace.project_id != project_id:
+            raise ActionError(
+                "动作项目与任务绑定的工作区所属项目不一致。",
+                http_status=409,
+                error_type="workspace_project_mismatch",
+            )
+        if workspace.kind not in {"windows_local", "wsl2", "ssh_remote"}:
+            raise ActionError(
+                f"工作区类型 {workspace.kind!r} 尚未支持文件工具。",
+                http_status=400,
+                error_type="workspace_kind_not_supported",
+            )
+        if pinned is not None and (
+            pinned.workspace_name != workspace.name
+            or pinned.target_kind != workspace.kind
+            or pinned.target_root != workspace.root
+            or pinned.target_distro != workspace.distro
+        ):
+            raise ActionError(
+                "工作区登记在批准后发生变化；请重新提议并核对目标。",
+                http_status=409,
+                error_type="workspace_changed",
+            )
+        return _TargetFile(
+            workspace_id=workspace.id,
+            workspace_name=workspace.name,
+            target_kind=workspace.kind,
+            target_root=workspace.root,
+            target_distro=workspace.distro,
+        )
+
     def _audit_workspace_command(
         self,
         action: Action,
@@ -903,68 +1016,114 @@ class ActionRuntime:
                 http_status=409,
                 error_type="project_mismatch",
             )
-        target = self._prepare_target(
-            run=run,
-            project_id=project.id,
-            project_root=project.root,
-            cwd_value=data.cwd,
-            executable=data.argv[0],
-            argv=data.argv,
-        )
-        _check_argv_secrets(data.argv)
+        now = utc_now()
         policy_mode, policy_fingerprint = _policy_snapshot(
             self.policy_path, project.name
         )
-        now = utc_now()
-        action = Action(
-            id=uuid.uuid4().hex,
-            run_id=run_id,
-            project_id=project.id,
-            project_name=project.name,
-            workspace_id=target.workspace_id,
-            workspace_name=target.workspace_name,
-            target_kind=target.target_kind,
-            target_root=target.target_root,
-            target_distro=target.target_distro,
-            pid_scope=target.pid_scope,
-            tool=data.tool,
-            argv=data.argv,
-            resolved_executable=target.resolved_executable,
-            cwd=target.cwd,
-            timeout_seconds=data.timeout_seconds,
-            expected_exit_code=data.expected_exit_code,
-            purpose=data.purpose,
-            status="pending_approval",
-            created_at=now,
-            updated_at=now,
-            policy_mode=policy_mode,
-            policy_fingerprint=policy_fingerprint,
-        )
+        if data.tool == "run_command":
+            target = self._prepare_target(
+                run=run,
+                project_id=project.id,
+                project_root=project.root,
+                cwd_value=data.cwd,
+                executable=data.argv[0],
+                argv=data.argv,
+            )
+            _check_argv_secrets(data.argv)
+            action = Action(
+                id=uuid.uuid4().hex,
+                run_id=run_id,
+                project_id=project.id,
+                project_name=project.name,
+                workspace_id=target.workspace_id,
+                workspace_name=target.workspace_name,
+                target_kind=target.target_kind,
+                target_root=target.target_root,
+                target_distro=target.target_distro,
+                pid_scope=target.pid_scope,
+                tool=data.tool,
+                argv=data.argv,
+                resolved_executable=target.resolved_executable,
+                cwd=target.cwd,
+                timeout_seconds=data.timeout_seconds,
+                expected_exit_code=data.expected_exit_code,
+                purpose=data.purpose,
+                status="pending_approval",
+                created_at=now,
+                updated_at=now,
+                policy_mode=policy_mode,
+                policy_fingerprint=policy_fingerprint,
+            )
+            requested_payload: dict[str, object] = {
+                "action_id": action.id,
+                "project_id": project.id,
+                "project_name": project.name,
+                "workspace_id": action.workspace_id,
+                "workspace_name": action.workspace_name,
+                "target_kind": action.target_kind,
+                "target_root": action.target_root,
+                "target_distro": action.target_distro,
+                "pid_scope": action.pid_scope,
+                "tool": action.tool,
+                "argv": action.argv,
+                "resolved_executable": action.resolved_executable,
+                "cwd": action.cwd,
+                "timeout_seconds": action.timeout_seconds,
+                "expected_exit_code": action.expected_exit_code,
+                "purpose": action.purpose,
+                "policy_mode": action.policy_mode,
+                "policy_fingerprint": action.policy_fingerprint,
+            }
+        else:
+            file_target = self._prepare_file_target(
+                run=run,
+                project_id=project.id,
+            )
+            action = Action(
+                id=uuid.uuid4().hex,
+                run_id=run_id,
+                project_id=project.id,
+                project_name=project.name,
+                workspace_id=file_target.workspace_id,
+                workspace_name=file_target.workspace_name,
+                target_kind=file_target.target_kind,
+                target_root=file_target.target_root,
+                target_distro=file_target.target_distro,
+                pid_scope="file",
+                tool=data.tool,
+                path=data.path,
+                cwd=".",
+                timeout_seconds=data.timeout_seconds,
+                expected_exit_code=0,
+                purpose=data.purpose,
+                status="pending_approval",
+                created_at=now,
+                updated_at=now,
+                policy_mode=policy_mode,
+                policy_fingerprint=policy_fingerprint,
+            )
+            requested_payload = {
+                "action_id": action.id,
+                "project_id": project.id,
+                "project_name": project.name,
+                "workspace_id": action.workspace_id,
+                "workspace_name": action.workspace_name,
+                "target_kind": action.target_kind,
+                "target_root": action.target_root,
+                "target_distro": action.target_distro,
+                "pid_scope": action.pid_scope,
+                "tool": action.tool,
+                "path": action.path,
+                "purpose": action.purpose,
+                "policy_mode": action.policy_mode,
+                "policy_fingerprint": action.policy_fingerprint,
+            }
         self.store.save(action)
         self.events.append(
             run_id,
             EventIn(
                 type="action.requested",
-                payload={
-                    "action_id": action.id,
-                    "project_id": project.id,
-                    "project_name": project.name,
-                    "workspace_id": action.workspace_id,
-                    "workspace_name": action.workspace_name,
-                    "target_kind": action.target_kind,
-                    "target_root": action.target_root,
-                    "target_distro": action.target_distro,
-                    "pid_scope": action.pid_scope,
-                    "tool": action.tool,
-                    "argv": action.argv,
-                    "resolved_executable": action.resolved_executable,
-                    "cwd": action.cwd,
-                    "timeout_seconds": action.timeout_seconds,
-                    "expected_exit_code": action.expected_exit_code,
-                    "purpose": action.purpose,
-                    "policy_mode": action.policy_mode,
-                    "policy_fingerprint": action.policy_fingerprint,
-                },
+                payload=requested_payload,
             ),
         )
         return self.view(action)
@@ -1122,6 +1281,8 @@ class ActionRuntime:
                     http_status=409,
                     error_type="project_changed",
                 )
+            if action.tool in _FILE_TOOLS:
+                return self._execute_file_action(action, run, project)
             try:
                 target = self._prepare_target(
                     run=run,
@@ -1247,6 +1408,199 @@ class ActionRuntime:
             monitor.start()
             return self.view(running)
 
+    def _execute_file_action(
+        self,
+        action: Action,
+        run: Run,
+        project: Project,
+    ) -> ActionView:
+        try:
+            target = self._prepare_file_target(
+                run=run,
+                project_id=project.id,
+                pinned=action,
+            )
+            policy_mode, policy_fingerprint = _policy_snapshot(
+                self.policy_path, project.name
+            )
+        except ActionError as exc:
+            self._fail_before_start(action, exc.error_type, exc.message)
+            raise
+        if self.workspace_service is None:
+            error = ActionError(
+                "工作区文件服务未接入，拒绝执行文件工具。",
+                http_status=500,
+                error_type="workspace_target_unavailable",
+            )
+            self._fail_before_start(action, error.error_type, error.message)
+            raise error
+
+        started = time.monotonic()
+        now = utc_now()
+        running = action.model_copy(
+            update={
+                "status": "running",
+                "updated_at": now,
+                "started_at": now,
+                "workspace_id": target.workspace_id,
+                "workspace_name": target.workspace_name,
+                "target_kind": target.target_kind,
+                "target_root": target.target_root,
+                "target_distro": target.target_distro,
+                "policy_mode": policy_mode,
+                "policy_fingerprint": policy_fingerprint,
+            }
+        )
+        self.store.save(running)
+        self.events.append(
+            action.run_id,
+            EventIn(
+                type="action.started",
+                payload={
+                    "action_id": action.id,
+                    "tool": action.tool,
+                    "path": action.path,
+                    "workspace_id": target.workspace_id,
+                    "workspace_name": target.workspace_name,
+                    "target_kind": target.target_kind,
+                    "target_root": target.target_root,
+                    "target_distro": target.target_distro,
+                    "pid_scope": "file",
+                    "purpose": action.purpose,
+                    "policy_mode": policy_mode,
+                    "policy_fingerprint": policy_fingerprint,
+                },
+            ),
+        )
+
+        request = WorkspaceFileRequest(path=action.path, authorize=True)
+        artifact: Artifact | None = None
+        entries: list[WorkspaceFileEntry] = []
+        resolved_path = ""
+        file_size = 0
+        file_sha256 = ""
+        file_truncated = False
+        error_type = ""
+        error_detail = ""
+        try:
+            if action.tool == "list_files":
+                listing = self.workspace_service.list_files(
+                    target.workspace_id,
+                    request,
+                    authorization="action_approved",
+                )
+                resolved_path = listing.path
+                entries = listing.entries
+                file_truncated = listing.truncated
+                payload = {
+                    "workspace_id": listing.workspace_id,
+                    "path": listing.path,
+                    "entries": [
+                        entry.model_dump() for entry in listing.entries
+                    ],
+                    "truncated": listing.truncated,
+                    "checked_at": listing.checked_at,
+                }
+                data = json.dumps(
+                    payload, ensure_ascii=False, indent=2
+                ).encode("utf-8")
+                artifact = self.artifacts.put_bytes(
+                    data,
+                    name=f"action-{action.id}-listing.json",
+                    media_type="application/json; charset=utf-8",
+                )
+                file_size = len(data)
+                file_sha256 = hashlib.sha256(data).hexdigest()
+            else:
+                content = self.workspace_service.read_file(
+                    target.workspace_id,
+                    request,
+                    authorization="action_approved",
+                )
+                resolved_path = content.path
+                data = content.content.encode("utf-8")
+                artifact = self.artifacts.put_bytes(
+                    data,
+                    name=f"action-{action.id}-file.txt",
+                    media_type="text/plain; charset=utf-8",
+                )
+                file_size = len(data)
+                file_sha256 = hashlib.sha256(data).hexdigest()
+        except WorkspaceError as exc:
+            error_type = exc.error_type
+            error_detail = exc.message
+        except (ArtifactError, OSError) as exc:
+            error_type = "artifact_write_failed"
+            error_detail = f"文件产物写入失败：{exc}"
+
+        duration_ms = max(0, int((time.monotonic() - started) * 1000))
+        latest = self.store.get(action.id) or running
+        if error_type:
+            status: ActionStatus = "failed"
+            detail = error_detail[:1000]
+        elif latest.cancel_requested:
+            status = "cancelled"
+            error_type = "cancelled"
+            detail = latest.cancel_note or "用户取消了文件动作。"
+        else:
+            status = "succeeded"
+            detail = ""
+        now = utc_now()
+        finished = latest.model_copy(
+            update={
+                "status": status,
+                "updated_at": now,
+                "finished_at": now,
+                "exit_code": 0 if status == "succeeded" else None,
+                "duration_ms": duration_ms,
+                "timed_out": False,
+                "resolved_path": resolved_path,
+                "file_artifact": artifact,
+                "file_size": file_size,
+                "file_sha256": file_sha256,
+                "file_entries": entries,
+                "file_truncated": file_truncated,
+                "error_type": error_type,
+                "error_detail": detail,
+                "workspace_id": target.workspace_id,
+                "workspace_name": target.workspace_name,
+                "target_kind": target.target_kind,
+                "target_root": target.target_root,
+                "target_distro": target.target_distro,
+                "pid_scope": "file",
+                "policy_mode": policy_mode,
+                "policy_fingerprint": policy_fingerprint,
+            }
+        )
+        self.store.save(finished)
+        self.events.append(
+            action.run_id,
+            EventIn(
+                type=f"action.{status}",
+                payload={
+                    "action_id": action.id,
+                    "tool": action.tool,
+                    "status": status,
+                    "path": action.path,
+                    "resolved_path": resolved_path,
+                    "workspace_id": target.workspace_id,
+                    "workspace_name": target.workspace_name,
+                    "target_kind": target.target_kind,
+                    "target_root": target.target_root,
+                    "target_distro": target.target_distro,
+                    "pid_scope": "file",
+                    "duration_ms": duration_ms,
+                    "file_size": file_size,
+                    "file_sha256": file_sha256,
+                    "entries": len(entries),
+                    "file_truncated": file_truncated,
+                    "error_type": error_type,
+                    "error_detail": detail[:1000],
+                },
+            ),
+        )
+        return self.view(finished)
+
     def shutdown(self) -> None:
         """Terminate this process's actions and mark them interrupted."""
         with self._lock:
@@ -1306,12 +1660,13 @@ class ActionRuntime:
         )
         self.store.save(updated)
         self._append_status(updated, "action.failed")
-        self._audit_workspace_command(
-            updated,
-            "preflight",
-            "failed",
-            error_type=error_type,
-        )
+        if updated.tool == "run_command":
+            self._audit_workspace_command(
+                updated,
+                "preflight",
+                "failed",
+                error_type=error_type,
+            )
 
     @staticmethod
     def _terminate(process: subprocess.Popen[bytes]) -> None:

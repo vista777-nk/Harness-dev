@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from .policy import DataClass, PolicyMode
 
-ActionTool = Literal["run_command"]
+ActionTool = Literal["run_command", "list_files", "read_file"]
 ActionStatus = Literal[
     "pending_approval",
     "approved",
@@ -312,11 +319,31 @@ class ActionCreate(BaseModel):
 
     project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     tool: ActionTool = "run_command"
-    argv: list[str] = Field(min_length=1, max_length=64)
+    argv: list[str] = Field(default_factory=list, max_length=64)
+    path: str = Field(default="", max_length=4000)
     cwd: str = Field(default=".", min_length=1, max_length=1000)
     timeout_seconds: int = Field(default=300, ge=1, le=3600)
     expected_exit_code: int = Field(default=0, ge=-255, le=255)
     purpose: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def _validate_tool_arguments(self) -> ActionCreate:
+        if self.tool == "run_command":
+            if not self.argv:
+                raise ValueError("run_command must include argv")
+            if self.path:
+                raise ValueError("run_command must not include path")
+            return self
+        if self.argv:
+            raise ValueError(f"{self.tool} must not include argv")
+        cleaned = self.path.strip()
+        if not cleaned:
+            raise ValueError(f"{self.tool} must include path")
+        if cleaned != self.path:
+            raise ValueError("path must not have leading or trailing whitespace")
+        if any(ord(char) < 32 or ord(char) == 127 for char in self.path):
+            raise ValueError("path must not contain control characters")
+        return self
 
     @field_validator("argv")
     @classmethod
@@ -433,9 +460,11 @@ class Action(BaseModel):
     pid_scope: str = "process"
     stop_result: str = ""
     tool: ActionTool
-    argv: list[str]
-    resolved_executable: str
-    cwd: str
+    argv: list[str] = Field(default_factory=list)
+    path: str = ""
+    resolved_path: str = ""
+    resolved_executable: str = ""
+    cwd: str = "."
     timeout_seconds: int
     expected_exit_code: int
     purpose: str
@@ -458,6 +487,11 @@ class Action(BaseModel):
     stderr_bytes: int = 0
     stdout_truncated: bool = False
     stderr_truncated: bool = False
+    file_artifact: Artifact | None = None
+    file_size: int = 0
+    file_sha256: str = ""
+    file_entries: list[WorkspaceFileEntry] = Field(default_factory=list)
+    file_truncated: bool = False
     error_type: str = ""
     error_detail: str = ""
     policy_mode: str = ""
@@ -469,6 +503,7 @@ class ActionView(Action):
 
     stdout_preview: str = ""
     stderr_preview: str = ""
+    file_preview: str = ""
 
 
 class CredentialSave(BaseModel):

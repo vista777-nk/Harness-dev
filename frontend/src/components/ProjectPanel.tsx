@@ -22,19 +22,24 @@ export function ProjectPanel({
   const [name, setName] = useState("");
   const [root, setRoot] = useState("");
   const [allowCommand, setAllowCommand] = useState(true);
+  const [allowRead, setAllowRead] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim() || !root.trim()) return;
+    const allowedTools: ProjectCreateInput["allowed_tools"] = [];
+    if (allowCommand) allowedTools.push("run_command");
+    if (allowRead) allowedTools.push("list_files", "read_file");
     const ok = await onCreate({
       name: name.trim(),
       root: root.trim(),
-      allowed_tools: allowCommand ? ["run_command"] : [],
+      allowed_tools: allowedTools,
     });
     if (ok) {
       setName("");
       setRoot("");
       setAllowCommand(true);
+      setAllowRead(false);
     }
   }
 
@@ -54,7 +59,9 @@ export function ProjectPanel({
 
       <p className="hint">
         登记项目根只用于限定动作的 cwd 与相对可执行文件；它不是文件系统沙箱。
-        项目必须在登记时显式启用 <span className="mono">run_command</span>。
+        项目必须显式启用所需工具；只读文件工具只允许在任务绑定的工作区内
+        list/read，并默认拒绝密钥类文件名与 .git、.venv、node_modules、
+        __pycache__。
       </p>
 
       {error ? (
@@ -114,6 +121,15 @@ export function ProjectPanel({
             onChange={(event) => setAllowCommand(event.target.checked)}
           />
           启用 <span className="mono">run_command</span>
+        </label>
+        <label className="check-line">
+          <input
+            type="checkbox"
+            checked={allowRead}
+            onChange={(event) => setAllowRead(event.target.checked)}
+          />
+          启用只读文件工具（<span className="mono">list_files</span>、
+          <span className="mono">read_file</span>）
         </label>
         <button
           type="submit"

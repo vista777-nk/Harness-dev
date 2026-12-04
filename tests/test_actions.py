@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import subprocess
@@ -152,8 +153,12 @@ def wait_terminal(client: TestClient, action_id: str, timeout: float = 10.0) -> 
 def test_project_and_tool_listing(client: TestClient, tmp_path: Path) -> None:
     tools = client.get("/api/tools")
     assert tools.status_code == 200
-    assert [item["name"] for item in tools.json()] == ["run_command"]
-    assert tools.json()[0]["approval_required"] is True
+    assert [item["name"] for item in tools.json()] == [
+        "run_command",
+        "list_files",
+        "read_file",
+    ]
+    assert all(item["approval_required"] is True for item in tools.json())
 
     root = tmp_path / "workspace"
     root.mkdir()
@@ -1143,3 +1148,194 @@ def test_ssh_cancel_terminates_local_client_and_marks_remote_unknown(
         assert cancelled["pid_scope"] == "ssh_client"
         assert cancelled["stop_result"] == "unknown"
         assert "远端进程可能仍在运行" in cancelled["error_detail"]
+
+
+def create_file_action(
+    client: TestClient,
+    run_id: str,
+    project_id: str,
+    tool: str,
+    path: str,
+) -> dict[str, object]:
+    response = client.post(
+        f"/api/runs/{run_id}/actions",
+        json={
+            "project_id": project_id,
+            "tool": tool,
+            "path": path,
+            "purpose": "T-018 只读文件工具",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def execute_file_action(
+    client: TestClient,
+    action_id: str,
+) -> dict[str, object]:
+    approve(client, action_id)
+    response = client.post(f"/api/actions/{action_id}/execute")
+    assert response.status_code == 202, response.text
+    return wait_terminal(client, action_id)
+
+
+def test_file_tool_actions_list_read_and_deny_secrets(
+    client: TestClient,
+    tmp_path: Path,
+    settings: Settings,
+) -> None:
+    root = tmp_path / "read-workspace"
+    (root / "notes").mkdir(parents=True)
+    (root / "notes" / "a.txt").write_bytes(b"hello file\n")
+    (root / "top.txt").write_bytes(b"top\n")
+    (root / ".env").write_bytes(b"TOKEN=secret\n")
+    (root / ".git").mkdir()
+    (root / ".git" / "config").write_bytes(b"[core]\n")
+    project = register_project(
+        client,
+        root,
+        name="只读项目",
+        tools=["list_files", "read_file"],
+    )
+    workspace = register_workspace(
+        client, str(project["id"]), str(root.resolve())
+    )
+    run_id = create_workspace_run(client, str(workspace["id"]))
+
+    listing_action = create_file_action(
+        client, run_id, str(project["id"]), "list_files", "."
+    )
+    assert listing_action["tool"] == "list_files"
+    assert listing_action["path"] == "."
+    assert listing_action["argv"] == []
+    assert listing_action["status"] == "pending_approval"
+    listing = execute_file_action(client, str(listing_action["id"]))
+    assert listing["status"] == "succeeded"
+    assert listing["exit_code"] == 0
+    assert listing["file_artifact"] is not None
+    assert listing["file_artifact"]["name"].endswith("listing.json")
+    names = [entry["name"] for entry in listing["file_entries"]]
+    assert "notes" in names
+    assert "top.txt" in names
+    assert ".git" not in names
+    assert "entries" in str(listing["file_preview"])
+
+    read_action = create_file_action(
+        client, run_id, str(project["id"]), "read_file", "notes/a.txt"
+    )
+    read = execute_file_action(client, str(read_action["id"]))
+    assert read["status"] == "succeeded"
+    assert read["file_preview"] == "hello file\n"
+    assert read["file_size"] == len(b"hello file\n")
+    assert read["file_sha256"] == hashlib.sha256(b"hello file\n").hexdigest()
+    assert str(read["resolved_path"]).endswith("a.txt")
+    assert read["file_artifact"] is not None
+    artifact = client.get(f"/api/artifacts/{read['file_artifact']['sha256']}")
+    assert artifact.status_code == 200
+    assert artifact.content == b"hello file\n"
+
+    denied_action = create_file_action(
+        client, run_id, str(project["id"]), "read_file", ".env"
+    )
+    denied = execute_file_action(client, str(denied_action["id"]))
+    assert denied["status"] == "failed"
+    assert denied["error_type"] == "workspace_file_sensitive"
+    assert denied["file_artifact"] is None
+
+    records = [
+        json.loads(line)
+        for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+    ]
+    transfers = [
+        record for record in records if record["action"] == "workspace.transfer"
+    ]
+    assert transfers
+    assert all(
+        record["authorization"] == "action_approved" for record in transfers
+    )
+    assert "hello file" not in json.dumps(records, ensure_ascii=False)
+
+
+def test_file_action_requires_bound_workspace_and_enabled_tool(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "read-workspace"
+    root.mkdir()
+    project = register_project(
+        client,
+        root,
+        name="只读项目",
+        tools=["list_files", "read_file"],
+    )
+    run_id = create_running_run(client, str(project["name"]))
+    response = client.post(
+        f"/api/runs/{run_id}/actions",
+        json={
+            "project_id": project["id"],
+            "tool": "list_files",
+            "path": ".",
+            "purpose": "没有绑定工作区",
+        },
+    )
+    assert response.status_code == 409
+    assert "工作区" in response.json()["detail"]
+
+    command_root = tmp_path / "command-workspace"
+    command_root.mkdir()
+    command_project = register_project(
+        client,
+        command_root,
+        name="仅命令项目",
+        tools=["run_command"],
+    )
+    workspace = register_workspace(
+        client,
+        str(command_project["id"]),
+        str(command_root.resolve()),
+        name="命令目标",
+    )
+    command_run = create_workspace_run(client, str(workspace["id"]))
+    rejected = client.post(
+        f"/api/runs/{command_run}/actions",
+        json={
+            "project_id": command_project["id"],
+            "tool": "read_file",
+            "path": "top.txt",
+            "purpose": "未启用工具",
+        },
+    )
+    assert rejected.status_code == 403
+    assert "tool_not_allowed" in rejected.json()["detail"] or "未启用" in rejected.json()["detail"]
+
+
+def test_file_action_fails_when_workspace_was_removed(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "read-workspace"
+    root.mkdir()
+    (root / "top.txt").write_bytes(b"top\n")
+    project = register_project(
+        client,
+        root,
+        name="只读项目",
+        tools=["read_file"],
+    )
+    workspace = register_workspace(
+        client, str(project["id"]), str(root.resolve())
+    )
+    run_id = create_workspace_run(client, str(workspace["id"]))
+    action = create_file_action(
+        client, run_id, str(project["id"]), "read_file", "top.txt"
+    )
+    approve(client, str(action["id"]))
+    assert (
+        client.delete(f"/api/workspaces/{workspace['id']}").status_code == 200
+    )
+    response = client.post(f"/api/actions/{action['id']}/execute")
+    assert response.status_code == 404
+    fetched = client.get(f"/api/actions/{action['id']}").json()
+    assert fetched["status"] == "failed"
+    assert fetched["error_type"] == "workspace_not_found"

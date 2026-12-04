@@ -35,6 +35,29 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-018 只读文件工具 v0（2026-12-04 实现；三份分发包与 headless Edge UI
+  冒烟通过，待用户验收）：模型可通过项目工具白名单提议 `list_files` 与
+  `read_file`，沿用待批准动作、逐次审批与执行三段式；文件动作同步执行，
+  `pid_scope=file`，不启动进程。执行目标覆盖 `windows_local`、`wsl2`（固定
+  只读 Python 脚本）与 `ssh_remote`（SFTP；本次未对真实远端执行，仍按
+  TDR-016 逐次授权）。列目录上限 200 项并排除 `.git`/`.venv`/`node_modules`/
+  `__pycache__`；读文件仅 UTF-8、上限 256 KiB；`realpath` 根内校验与符号链接
+  复核；按名拒绝 `.env`、`id_rsa`、`*.pem`、`credentials` 等敏感文件，并拒绝
+  排除目录与根外路径。结果写入内容寻址产物（`action-<id>-listing.json` /
+  `action-<id>-file.txt`）；Agent 续跑只回填有界预览（列目录条目、文件正文前
+  16 KiB）并新增 `logs`/`metadata`，`read_file` 另加 `code` 数据类，仍先过
+  `CloudEgressGate`。前端动作面板显示目标、条目/大小/SHA-256、正文预览与拒绝
+  原因；Agent 提示与默认提示词同步只读工具。测试增至 Python **231 passed**、
+  前端 **67 passed / 13 文件**，Ruff 与 mypy strict 通过。源码与打包 exe 均
+  复验 `windows_local` 与真实 WSL2 的列目录/读文件、敏感/排除/根外拒绝、
+  审计仅路径与结果不含正文、`--stop` 释放端口；Linux one-file 与 `.deb`
+  解包二进制复验本机文件动作与拒绝路径。三份分发包已按 T-018 源码重建：
+  `dist/Harness.exe` 21,700,265 字节 SHA-256 `8fcffdbc…`；`dist/Harness`
+  24,095,408 字节 SHA-256 `bcc2c4da…`；`.deb` 23,760,830 字节 SHA-256
+  `7a8bbc08…`，资源为 `index-CB6W_BjY.js`/`index-Bp7S18zZ.css`。打包 exe 的
+  UI 冒烟显示列目录/读文件、目标根、条目数与文件预览、敏感文件拒绝原因，
+  1440/390 无横向溢出且控制台 0 error（`build/ui-smoke-t018/`，仓库忽略）。
+  未验证：SSH 真实文件动作（未授权）、真实模型往返与文件工具写入（未实现）。
 - 新增 T-016D SSH 显式命令执行（2026-12-04 实现；失败关闭、测试与三份分发包
   复验通过，真实远程执行待用户逐次授权与验收）：绑定 `ssh_remote` 工作区的
   `run_command` 在创建时不连接远端，批准后执行前运行固定只读预检
