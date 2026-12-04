@@ -43,6 +43,7 @@ import type {
   RunCreateInput,
   RunStatus,
   StreamState,
+  UsageLedger,
   Workspace,
 } from "./types";
 
@@ -149,6 +150,9 @@ export default function App() {
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
+  const [usage, setUsage] = useState<UsageLedger | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
   const [giteaStatus, setGiteaStatus] = useState<GiteaStatus | null>(null);
   const [giteaRepos, setGiteaRepos] = useState<GiteaRepo[]>([]);
   const [giteaSelected, setGiteaSelected] = useState<GiteaRepoDetail | null>(
@@ -379,6 +383,18 @@ export default function App() {
     [reportError],
   );
 
+  const loadUsage = useCallback(async (runId: string) => {
+    setUsageLoading(true);
+    try {
+      setUsage(await api.getUsage({ run_id: runId, run_limit: 100 }));
+      setUsageError(null);
+    } catch (error) {
+      setUsageError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setUsageLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
@@ -424,11 +440,35 @@ export default function App() {
       setAgentLoop(null);
       setAgentError(null);
       setAgentLoading(false);
+      setUsage(null);
+      setUsageError(null);
+      setUsageLoading(false);
       return;
     }
     void loadActions(selectedId);
     void loadAgent(selectedId);
   }, [selectedId, loadActions, loadAgent, reloadToken]);
+
+  useEffect(() => {
+    if (
+      !selectedId ||
+      !agentLoop ||
+      agentLoop.run_id !== selectedId
+    ) {
+      if (!agentLoop) {
+        setUsage(null);
+        setUsageError(null);
+        setUsageLoading(false);
+      }
+      return;
+    }
+    void loadUsage(selectedId);
+  }, [
+    selectedId,
+    agentLoop,
+    reloadToken,
+    loadUsage,
+  ]);
 
   useEffect(() => {
     // Keep the selected run in the URL so a reopened tab can attach by ID.
@@ -710,6 +750,11 @@ export default function App() {
     return runAgentMutation(() => api.cancelAgent(current.id, note));
   }
 
+  async function revokeAgentGrant(note: string): Promise<boolean> {
+    if (!current) return false;
+    return runAgentMutation(() => api.revokeAgentGrant(current.id, note));
+  }
+
   async function saveCredential(input: CredentialSaveInput): Promise<boolean> {
     setCredentialBusy(true);
     try {
@@ -927,7 +972,11 @@ export default function App() {
               onStartAgent={startAgent}
               onContinueAgent={continueAgent}
               onCancelAgent={cancelAgent}
+              onRevokeAgentGrant={revokeAgentGrant}
               onRefreshAgent={() => void loadAgent(current.id)}
+              usage={usage}
+              usageLoading={usageLoading}
+              usageError={usageError}
             />
           ) : (
             <div className="center-state">

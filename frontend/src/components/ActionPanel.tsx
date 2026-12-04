@@ -358,6 +358,9 @@ export function ActionPanel({
                   <span className={`badge action-${action.status}`}>
                     {actionStatusLabel(action.status)}
                   </span>
+                  {action.approval_source === "grant" ? (
+                    <span className="badge grant-active">授权自动</span>
+                  ) : null}
                 </div>
                 {action.tool === "run_command" ? (
                   <code className="action-command">{action.argv.join(" ")}</code>

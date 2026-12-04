@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { actionStatusLabel, formatTime } from "../lib/format";
 import type {
@@ -29,6 +29,36 @@ const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
   cancelled: "已取消",
   interrupted: "已中断",
 };
+
+const GRANT_STATUS_LABELS: Record<string, string> = {
+  active: "只读授权生效中",
+  ended: "只读授权已结束",
+  revoked: "只读授权已撤销",
+  expired: "只读授权已到期",
+  interrupted: "只读授权已因重启失效",
+};
+
+function useGrantCountdown(initial: number, active: boolean): number {
+  const [remaining, setRemaining] = useState(initial);
+  useEffect(() => {
+    setRemaining(initial);
+  }, [initial]);
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(
+      () => setRemaining((value) => Math.max(0, value - 1)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return remaining;
+}
+
+function formatCountdown(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
 
 interface ToolResult {
   action_id?: string;
@@ -118,6 +148,7 @@ interface Props {
   onStart: (input: AgentLoopCreateInput) => Promise<boolean>;
   onContinue: () => Promise<boolean>;
   onCancel: (note: string) => Promise<boolean>;
+  onRevokeGrant: (note: string) => Promise<boolean>;
   onRefresh: () => void;
 }
 
@@ -134,6 +165,7 @@ export function AgentPanel({
   onStart,
   onContinue,
   onCancel,
+  onRevokeGrant,
   onRefresh,
 }: Props) {
   const [provider, setProvider] = useState("deepseek");
@@ -143,7 +175,10 @@ export function AgentPanel({
   const [maxSteps, setMaxSteps] = useState("4");
   const [maxTotalTokens, setMaxTotalTokens] = useState("10000");
   const [maxTokens, setMaxTokens] = useState("1024");
+  const [grantEnabled, setGrantEnabled] = useState(false);
+  const [wallSeconds, setWallSeconds] = useState("900");
   const [cancelNote, setCancelNote] = useState("");
+  const [revokeNote, setRevokeNote] = useState("");
 
   const active =
     loop?.status === "requesting" || loop?.status === "waiting_action";
@@ -160,6 +195,12 @@ export function AgentPanel({
   const steps = Number.parseInt(maxSteps, 10);
   const tokens = Number.parseInt(maxTotalTokens, 10);
   const callTokens = Number.parseInt(maxTokens, 10);
+  const wall = Number.parseInt(wallSeconds, 10);
+  const grantActive = loop?.grant?.status === "active";
+  const remaining = useGrantCountdown(
+    loop?.wall_clock_remaining_seconds ?? 0,
+    grantActive && active,
+  );
   const numbersValid =
     Number.isFinite(steps) &&
     steps >= 1 &&
@@ -169,7 +210,9 @@ export function AgentPanel({
     tokens <= 200_000 &&
     Number.isFinite(callTokens) &&
     callTokens >= 1 &&
-    callTokens <= 8192;
+    callTokens <= 8192 &&
+    (!grantEnabled ||
+      (Number.isFinite(wall) && wall >= 1 && wall <= 900));
   const canStart =
     run.status === "running" &&
     Boolean(run.project?.trim()) &&
@@ -182,7 +225,7 @@ export function AgentPanel({
   async function handleStart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canStart) return;
-    await onStart({
+    const input: AgentLoopCreateInput = {
       provider: provider.trim().toLowerCase(),
       profile: profile.trim().toLowerCase(),
       model: model.trim(),
@@ -192,13 +235,24 @@ export function AgentPanel({
       max_tokens: callTokens,
       max_steps: steps,
       max_total_tokens: tokens,
-    });
+    };
+    if (grantEnabled) {
+      input.grant = {
+        tools: ["list_files", "read_file"],
+        max_wall_clock_seconds: wall,
+      };
+    }
+    await onStart(input);
   }
 
   async function handleCancel() {
     const note = cancelNote.trim();
     if (!note) return;
     if (await onCancel(note)) setCancelNote("");
+  }
+
+  async function handleRevoke() {
+    if (await onRevokeGrant(revokeNote.trim())) setRevokeNote("");
   }
 
   function actionHint(): string {
@@ -235,9 +289,12 @@ export function AgentPanel({
         模型只能提议项目已启用的工具（<span className="mono">run_command</span>、
         <span className="mono">list_files</span>、
         <span className="mono">read_file</span>）；Harness
-        校验后创建待批准动作，不会执行。批准、执行与「继续循环」是三个独立动作。
-        工具结果只回填有界输出与元数据（命令 stdout/stderr 前 2 KiB、文件正文前
-        16 KiB），并再次经过项目数据出机策略。
+        校验后创建动作。默认不执行，批准、执行与「继续循环」是三个独立动作。
+        若本轮启用只读授权，<span className="mono">list_files</span>/
+        <span className="mono">read_file</span> 会自动批准并执行，仍写入可见事件；
+        <span className="mono">run_command</span> 仍需逐次批准与执行。工具结果只回填
+        有界输出与元数据（命令 stdout/stderr 前 2 KiB、文件正文前 16 KiB），并再次
+        经过项目数据出机策略。
       </p>
 
       {error ? (
@@ -265,6 +322,45 @@ export function AgentPanel({
           <p className="action-meta">
             项目 {loop.project_name} · 启动 {formatTime(loop.created_at)}
           </p>
+          {loop.grant ? (
+            <div className="grant-state">
+              <div className="grant-head">
+                <span className={`badge grant-${loop.grant.status}`}>
+                  {GRANT_STATUS_LABELS[loop.grant.status] ??
+                    loop.grant.status}
+                </span>
+                <span className="action-meta">
+                  工具 {loop.grant.tools.join("、")} · 墙钟剩余{" "}
+                  {loop.grant.status === "active"
+                    ? formatCountdown(remaining)
+                    : "—"}{" "}
+                  · 到期 {formatTime(loop.grant.expires_at)}
+                </span>
+              </div>
+              {loop.grant.status === "active" ? (
+                <div className="grant-revoke">
+                  <input
+                    value={revokeNote}
+                    onChange={(event) => setRevokeNote(event.target.value)}
+                    maxLength={2000}
+                    disabled={busy}
+                    placeholder="撤销说明（可选）"
+                    aria-label="撤销授权说明"
+                  />
+                  <button
+                    type="button"
+                    className="danger compact"
+                    disabled={busy}
+                    onClick={() => void handleRevoke()}
+                  >
+                    撤销只读授权
+                  </button>
+                </div>
+              ) : loop.grant.end_reason ? (
+                <p className="hint">结束原因：{loop.grant.end_reason}</p>
+              ) : null}
+            </div>
+          ) : null}
           {loop.error_detail ? (
             <p className="inline-error" role="alert">
               {loop.error_detail}
@@ -457,6 +553,28 @@ export function AgentPanel({
                 />
               </label>
             </div>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={grantEnabled}
+                onChange={(event) => setGrantEnabled(event.target.checked)}
+                disabled={busy}
+              />
+              本轮只读授权（list_files/read_file 自动批准并执行；命令仍需逐次批准）
+            </label>
+            {grantEnabled ? (
+              <label>
+                授权墙钟（秒，含审批等待，最长 900）
+                <input
+                  type="number"
+                  min={1}
+                  max={900}
+                  value={wallSeconds}
+                  onChange={(event) => setWallSeconds(event.target.value)}
+                  disabled={busy}
+                />
+              </label>
+            ) : null}
             <button
               type="submit"
               className="primary"

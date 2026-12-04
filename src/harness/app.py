@@ -79,6 +79,7 @@ from .gitea_workspace import (
     GitWorkspaceStatus,
     GitWriteContext,
 )
+from .ledger import UsageLedgerService
 from .llm import ModelAdapter, ModelAdapterError, ModelEgressDeniedError, ModelGateway
 from .memory import (
     MemoryIndex,
@@ -92,6 +93,7 @@ from .models import (
     ActionCreate,
     ActionView,
     AgentCancel,
+    AgentGrantRevoke,
     AgentLoopCreate,
     AgentLoopView,
     Artifact,
@@ -121,6 +123,7 @@ from .models import (
     RunCreate,
     RunStatusUpdate,
     ToolInfo,
+    UsageLedger,
     Workspace,
     WorkspaceCreate,
     WorkspaceDirectoryListing,
@@ -128,7 +131,7 @@ from .models import (
     WorkspaceFileRequest,
     WorkspaceProbe,
 )
-from .policy import CloudEgressGate
+from .policy import CloudEgressGate, DataClass
 from .projects import ProjectRegistry, ProjectRegistryError
 from .recovery import (
     RecoveryError,
@@ -254,7 +257,9 @@ def create_app(
         project_registry,
         action_runtime,
         model_gateway,
+        audit=audit_log,
     )
+    usage_ledger = UsageLedgerService(store, event_log)
     memory = MemoryIndex(settings.memory_db_path)
 
     @asynccontextmanager
@@ -265,6 +270,7 @@ def create_app(
         app.state.recovered_run_ids = recover_interrupted_runs(store, event_log)
         app.state.recovered_action_ids = action_runtime.recover()
         app.state.recovered_agent_ids = agent_runtime.recover()
+        agent_runtime.start_watchdog()
         try:
             await asyncio.to_thread(memory.sync, store, event_log)
         except (MemoryIndexError, EventLogError) as exc:
@@ -277,6 +283,7 @@ def create_app(
         try:
             yield
         finally:
+            agent_runtime.shutdown()
             action_runtime.shutdown()
 
     app = FastAPI(title="Harness", version=__version__, lifespan=lifespan)
@@ -296,6 +303,7 @@ def create_app(
     app.state.action_runtime = action_runtime
     app.state.agent_store = agent_store
     app.state.agent_runtime = agent_runtime
+    app.state.usage_ledger = usage_ledger
     app.state.memory = memory
     app.state.recovered_run_ids = []
     app.state.recovered_action_ids = []
@@ -1154,6 +1162,42 @@ def create_app(
             return agent_runtime.cancel(run_id, data)
         except AgentError as exc:
             raise _agent_http_error(exc) from exc
+
+    @app.post(
+        "/api/runs/{run_id}/agent/grant/revoke",
+        response_model=AgentLoopView,
+        dependencies=[Depends(require_session)],
+    )
+    def revoke_agent_grant(
+        run_id: str,
+        data: AgentGrantRevoke,
+    ) -> AgentLoopView:
+        try:
+            return agent_runtime.revoke_grant(run_id, data)
+        except AgentError as exc:
+            raise _agent_http_error(exc) from exc
+
+    @app.get(
+        "/api/usage",
+        response_model=UsageLedger,
+        dependencies=[Depends(require_session)],
+    )
+    def get_usage(
+        project: str | None = Query(default=None, max_length=200),
+        run_id: str | None = Query(default=None, max_length=64),
+        model: str | None = Query(default=None, max_length=200),
+        tool: str | None = Query(default=None, max_length=64),
+        data_class: DataClass | None = None,
+        run_limit: int = Query(default=100, ge=1, le=500),
+    ) -> UsageLedger:
+        return usage_ledger.build(
+            project=project,
+            run_id=run_id,
+            model=model,
+            tool=tool,
+            data_class=data_class,
+            run_limit=run_limit,
+        )
 
     web_dir = Path(__file__).parent / "web"
     if web_dir.is_dir():

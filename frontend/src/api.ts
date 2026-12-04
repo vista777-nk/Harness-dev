@@ -46,6 +46,7 @@ import type {
   RunCreateInput,
   RunStatus,
   ToolInfo,
+  UsageLedger,
   Workspace,
   WorkspaceCreateInput,
   WorkspaceDirectoryListing,
@@ -281,6 +282,28 @@ export const api = {
       `/api/runs/${encodeURIComponent(runId)}/agent/cancel`,
       { method: "POST", body: JSON.stringify({ note }) },
     ),
+
+  revokeAgentGrant: (runId: string, note: string) =>
+    request<AgentLoopView>(
+      `/api/runs/${encodeURIComponent(runId)}/agent/grant/revoke`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+
+  getUsage: (params: {
+    run_id?: string;
+    project?: string;
+    model?: string;
+    tool?: string;
+    data_class?: string;
+    run_limit?: number;
+  } = {}) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const suffix = search.toString();
+    return request<UsageLedger>(`/api/usage${suffix ? `?${suffix}` : ""}`);
+  },
 
   listCredentials: () => request<Credential[]>("/api/credentials"),
 

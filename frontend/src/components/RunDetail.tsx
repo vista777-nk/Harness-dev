@@ -20,6 +20,7 @@ import type {
   Run,
   RunStatus,
   StreamState,
+  UsageLedger,
   Workspace,
 } from "../types";
 import { ActionPanel } from "./ActionPanel";
@@ -27,6 +28,7 @@ import { AgentPanel } from "./AgentPanel";
 import { CheckpointPanel } from "./CheckpointPanel";
 import { Disclosure } from "./Disclosure";
 import { StatusBadge } from "./StatusBadge";
+import { UsagePanel } from "./UsagePanel";
 
 const STATUS_ACTIONS: Array<{ status: RunStatus; label: string }> = [
   { status: "running", label: "标为运行中" },
@@ -62,7 +64,11 @@ interface Props {
   onStartAgent: (input: AgentLoopCreateInput) => Promise<boolean>;
   onContinueAgent: () => Promise<boolean>;
   onCancelAgent: (note: string) => Promise<boolean>;
+  onRevokeAgentGrant: (note: string) => Promise<boolean>;
   onRefreshAgent: () => void;
+  usage: UsageLedger | null;
+  usageLoading: boolean;
+  usageError: string | null;
 }
 
 export function RunDetail({
@@ -92,7 +98,11 @@ export function RunDetail({
   onStartAgent,
   onContinueAgent,
   onCancelAgent,
+  onRevokeAgentGrant,
   onRefreshAgent,
+  usage,
+  usageLoading,
+  usageError,
 }: Props) {
   const [note, setNote] = useState("");
   const eventListRef = useRef<HTMLOListElement>(null);
@@ -186,6 +196,7 @@ export function RunDetail({
             onStart={onStartAgent}
             onContinue={onContinueAgent}
             onCancel={onCancelAgent}
+            onRevokeGrant={onRevokeAgentGrant}
             onRefresh={onRefreshAgent}
           />
 
@@ -205,6 +216,19 @@ export function RunDetail({
             onRefresh={onRefreshActions}
           />
         </div>
+      </Disclosure>
+
+      <Disclosure
+        title="Token 台账"
+        meta={
+          usage
+            ? `${usage.calls} 次模型调用`
+            : usageLoading
+              ? "读取中"
+              : "暂无调用"
+        }
+      >
+        <UsagePanel usage={usage} loading={usageLoading} error={usageError} />
       </Disclosure>
 
       <section className="events" aria-labelledby="events-heading">

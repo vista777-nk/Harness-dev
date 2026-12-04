@@ -77,6 +77,8 @@ const PENDING_ACTION: ActionView = {
   updated_at: "2026-11-29T00:02:00.000+00:00",
   approved_at: null,
   approval_note: "",
+  approval_source: "manual",
+  grant_id: "",
   cancel_note: "",
   started_at: null,
   finished_at: null,

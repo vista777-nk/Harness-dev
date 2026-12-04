@@ -1,14 +1,17 @@
 # TDR-020 有限自治与子代理委派（含工作流台账）
 
-- 状态：**Draft**（2026-12-04 起草；同日用户拍板十三项核心分歧，其余仍未决；
-  **未批准、无实现**）
+- 状态：**D1 已实现并通过真实模型验收运行，待用户复核**（2026-12-04 起草；同日
+  用户拍板十三项核心分歧；用户验收 T-019 后确认继续推进，D1 有限自治 + 分类
+  Token 台账获准启动；同日完成 4 个真实 `deepseek-chat` run 的验收运行，证据见
+  §7.1 与 `docs/WORKBOARD.md` 3.27。D2–D5 与 §6.2
+  三项仍未决，不得据此宣称子代理或 agent team 已实现）
 - 日期：2026-12-04
 - 决策人：用户（产品负责人）；起草：Qoder
 - 关联：任务 **T-020 有限自治**（统一授权范围/预算/停止）与 **T-021 子代理与
   工作流台账**；用户 2026-12-04 选择「合并为一份 TDR，统一授权与预算」，故本
   TDR 取代原 T-020 候选条目（此前无 TDR）。编号 **TDR-020 覆盖 T-020/T-021
   已由用户同日确认**（仓库惯例：一份 TDR 可覆盖多个任务，如 T-018 归 TDR-016）。
-- 依赖：T-019（进程树终止，**待用户验收**，是会话树终止的前置）、T-017（元数据
+- 依赖：T-019（进程树终止，2026-12-04 用户验收，是会话树终止的前置）、T-017（元数据
   检索与 `workspace_id` 预留）、T-016（三类执行目标）、T-004/TDR-004（数据出机
   策略）、T-011/TDR-011（Agent 循环 v0）、T-006（检查点与恢复）
 - 输入：用户 2026-12-04 确认「子代理树 / agent team 后面要引入」「子代理 + phase
@@ -296,3 +299,35 @@ STATUS/WORKBOARD 记录当天真实证据。**D1 之前必须先验收 T-019**�
 2. 撤回时正在执行的 `run_command` 是否一并终止（代理倾向：按现有取消语义终止
    留证），以及撤回是否沿用「必填说明」（§2.3）。
 3. 任务列表父子层级的呈现方式（§2.2）。
+
+## 7. 实施记录
+
+### 7.1 D1（2026-12-04，实现、代理侧验证与真实模型验收运行完成，待用户复核）
+
+- 状态：已实现并通过单测、Ruff/mypy、三份分发包与打包 UI 冒烟；同日完成
+  4 个真实 `deepseek-chat` run 的验收运行（打包 exe + Qoder 应用内浏览器）。
+  TDR 仍为 `Draft`，T-020 保持 `In Progress`，待用户复核后决定是否标 `Done`。
+- 实现：单次 run 只读授权（`list_files`/`read_file`）自动批准执行并自动继续；
+  `run_command` 仍逐次审批；步数与墙钟（含审批等待，最长 900 秒）硬闸，token
+  软闸；`usage_unknown` 不估算；撤回即时取消待批准/已批准与只读动作；后台重启
+  使活动授权失效；`local_only`、无工作区、未启用工具拒绝签发；只读自动执行写
+  `action.*` 事件（`approval_source=grant`）与审计；`GET /api/usage` 派生分类
+  Token 台账；前端增加授权开关/倒计时/撤销与台账面板。
+- 证据：见 `docs/WORKBOARD.md` 3.27 与 `docs/STATUS.md` 第 2 节（Python
+  **244 passed / 1 skipped**、前端 **75 passed / 14 文件**、mypy 26 源文件；
+  三份分包哈希与 `build/ui-smoke-t020/result.json`）。
+- 真实模型验收运行（2026-12-04，打包 exe `dist\Harness.exe`，专用项目
+  `d1-acceptance` 与 Windows 本机工作区，策略仅放行 `deepseek-chat` 与
+  `prompt/metadata/code/logs`，证据 `build/d1-acceptance-evidence/`，仓库忽略）：
+  Run A 只读 `list_files`/`read_file` 自动批准执行并继续（事件
+  `approval_source=grant`），`run_command` 保持待批准，UI 撤销后待批准命令与
+  循环立即取消，台账 3 次调用 / 4,632 tokens；Run B 墙钟 20 秒在等待批准时
+  到期，grant `expired`、动作取消、循环 `grant_expired`；Run C `max_steps=2`
+  触发 `limit_reached`/`limit_steps`；Run D 授权生效时 `run_command` 仍需人工
+  批准（`approval_source=manual`、`grant_id` 为空）并执行成功（exit 0、stdout
+  `D1-MANUAL-OK`、`process_guard=windows_job`），继续循环后 `completed`（2 步 /
+  2,643 tokens），grant 以 `completed` 结束。审计 grant 记录不含密钥、提示词、
+  命令输出或运行时 token。范围限本机 Windows 工作区；WSL2/SSH 自治运行、
+  OpenAI 适配器与供应商错误路径未覆盖。
+- 与 §6.2 的关系：撤回时正在运行的 `run_command` 保持原语义，未按第 2 条
+  倾向扩张；未决项仍未决，不得据实施记录视为已拍板。

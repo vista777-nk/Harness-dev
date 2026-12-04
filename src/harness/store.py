@@ -112,6 +112,11 @@ class RunStore:
             ).fetchall()
         return [self._to_run(row) for row in rows]
 
+    def count_runs(self) -> int:
+        with self._connect() as connection:
+            row = connection.execute("SELECT COUNT(*) AS total FROM runs").fetchone()
+        return int(row["total"]) if row is not None else 0
+
     def list_runs_by_status(self, status: RunStatus) -> list[Run]:
         """Return runs in one state, oldest first, for startup recovery."""
         with self._connect() as connection:

@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -779,3 +780,298 @@ def test_start_rejects_file_only_tools_without_workspace(
         assert response.status_code == 409
         assert "工作区" in response.json()["detail"]
         assert handler.bodies == []
+
+
+def test_grant_auto_executes_read_only_and_continues_to_completion(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    root = tmp_path / "workspace"
+    content = "grant auto read\n"
+    handler = SequenceHandler(
+        [
+            file_tool_completion("read_file", "notes.txt"),
+            completion(content=FINAL, total_tokens=20),
+        ]
+    )
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, root, tools=["read_file"]
+        )
+        (root / "notes.txt").write_bytes(content.encode("utf-8"))
+        response = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(
+                grant={
+                    "tools": ["read_file"],
+                    "max_wall_clock_seconds": 900,
+                }
+            ),
+        )
+
+        assert response.status_code == 201, response.text
+        loop = response.json()
+        assert loop["status"] == "completed"
+        assert loop["steps"] == 2
+        assert loop["tokens_used"] == 35
+        assert loop["grant"]["status"] == "ended"
+        assert loop["grant"]["end_reason"] == "completed"
+        assert loop["wall_clock_remaining_seconds"] == 0
+        action = loop["last_action"]
+        assert action["status"] == "succeeded"
+        assert action["approval_source"] == "grant"
+        assert action["grant_id"] == loop["grant"]["id"]
+        assert action["file_preview"] == content
+
+        actions = client.get(f"/api/runs/{run_id}/actions").json()
+        assert len(actions) == 1
+        assert actions[0]["approval_source"] == "grant"
+
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        types = [event["type"] for event in events]
+        assert "agent.grant_issued" in types
+        assert types.count("action.approved") == 1
+        assert types.count("action.started") == 1
+        assert types.count("action.succeeded") == 1
+        assert types.count("agent.continued") == 1
+        assert types[-1] == "agent.grant_ended"
+        approved = next(
+            event for event in events if event["type"] == "action.approved"
+        )
+        assert approved["payload"]["approval_source"] == "grant"
+        assert approved["payload"]["grant_id"] == loop["grant"]["id"]
+        serialized = json.dumps(events, ensure_ascii=False)
+        assert content not in serialized
+        assert KEY not in serialized
+        assert len(handler.bodies) == 2
+
+        audit_lines = [
+            json.loads(line)
+            for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+        ]
+        audit_actions = [record["action"] for record in audit_lines]
+        assert "agent.grant_issued" in audit_actions
+        assert "agent.grant_ended" in audit_actions
+        assert content not in settings.audit_path.read_text(encoding="utf-8")
+
+        ledger = client.get(f"/api/usage?run_id={run_id}").json()
+        assert ledger["calls"] == 2
+        assert ledger["known_usage_calls"] == 2
+        assert ledger["unknown_usage_calls"] == 0
+        assert ledger["total_tokens"] == 35
+        assert ledger["incomplete"] is False
+        by_tool = {bucket["key"]: bucket for bucket in ledger["by_tool"]}
+        assert by_tool["read_file"]["calls"] == 1
+        assert by_tool[""]["calls"] == 1
+        by_class = {
+            bucket["key"]: bucket for bucket in ledger["by_data_class"]
+        }
+        assert by_class["code"]["calls"] == 1
+        assert by_class["prompt"]["calls"] == 1
+
+
+def test_grant_leaves_run_command_pending_for_manual_approval(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler(
+        [tool_completion(sys.executable, ["-c", "print(1)"])]
+    )
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, tmp_path / "workspace", tools=["run_command", "read_file"]
+        )
+        response = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        )
+
+        assert response.status_code == 201, response.text
+        loop = response.json()
+        assert loop["status"] == "waiting_action"
+        assert loop["grant"]["status"] == "active"
+        assert loop["wall_clock_remaining_seconds"] > 0
+        assert loop["last_action"]["status"] == "pending_approval"
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        types = [event["type"] for event in events]
+        assert "agent.grant_issued" in types
+        assert "action.approved" not in types
+        assert "action.started" not in types
+
+
+def test_revoke_grant_cancels_pending_action_immediately(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler(
+        [tool_completion(sys.executable, ["-c", "print(1)"])]
+    )
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, tmp_path / "workspace", tools=["run_command", "read_file"]
+        )
+        started = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        ).json()
+        action_id = str(started["last_action_id"])
+
+        response = client.post(
+            f"/api/runs/{run_id}/agent/grant/revoke",
+            json={"note": "撤销测试"},
+        )
+        assert response.status_code == 200, response.text
+        loop = response.json()
+        assert loop["status"] == "cancelled"
+        assert loop["error_type"] == "grant_revoked"
+        assert loop["grant"]["status"] == "revoked"
+        assert loop["wall_clock_remaining_seconds"] == 0
+        assert loop["last_action"]["status"] == "cancelled"
+
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        types = [event["type"] for event in events]
+        revoked_at = types.index("agent.grant_revoked")
+        assert "agent.cancelled" in types[revoked_at:]
+        grant_event = events[revoked_at]
+        assert grant_event["payload"]["status"] == "revoked"
+        assert grant_event["payload"]["reason"] == "撤销测试"
+
+        again = client.post(
+            f"/api/runs/{run_id}/agent/grant/revoke",
+            json={"note": "重复撤销"},
+        )
+        assert again.status_code == 409
+        assert client.get(f"/api/actions/{action_id}").json()["status"] == "cancelled"
+
+
+def test_wall_clock_expiry_stops_waiting_grant(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler(
+        [tool_completion(sys.executable, ["-c", "print(1)"])]
+    )
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, tmp_path / "workspace", tools=["run_command", "read_file"]
+        )
+        started = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        ).json()
+        runtime = client.app.state.agent_runtime  # type: ignore[attr-defined]
+        future = datetime.now(UTC) + timedelta(seconds=1000)
+
+        expired = runtime.expire_grants(now=future)
+
+        assert started["id"] in expired
+        loop = client.get(f"/api/runs/{run_id}/agent").json()
+        assert loop["status"] == "cancelled"
+        assert loop["error_type"] == "grant_expired"
+        assert loop["grant"]["status"] == "expired"
+        assert loop["last_action"]["status"] == "cancelled"
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        assert "agent.grant_expired" in [event["type"] for event in events]
+
+
+def test_grant_rejected_for_local_only_project_without_model_call(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(
+        POLICY.replace('mode = "cloud_allowed"', 'mode = "local_only"'),
+        encoding="utf-8",
+    )
+    handler = SequenceHandler([])
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, tmp_path / "workspace", tools=["read_file"]
+        )
+        response = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        )
+
+        assert response.status_code == 403
+        assert "local_only" in response.json()["detail"] or "本地" in response.json()["detail"]
+        assert handler.bodies == []
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        assert "agent.started" not in [event["type"] for event in events]
+        assert client.get(f"/api/runs/{run_id}/agent").json() is None
+
+
+def test_grant_requires_bound_workspace(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler([])
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _ = prepare(client, tmp_path / "plain", tools=["read_file"])
+        rejected = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["detail"].startswith("只读授权需要任务绑定工作区")
+        assert handler.bodies == []
+
+
+def test_grant_rejects_tool_not_enabled_by_project(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler([])
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, tmp_path / "workspace", tools=["list_files"]
+        )
+        not_allowed = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        )
+        assert not_allowed.status_code == 422
+        assert "read_file" in not_allowed.json()["detail"]
+        assert handler.bodies == []
+
+
+def test_recovery_invalidates_active_grant_but_keeps_loop_waiting(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    settings.policies_path.write_text(POLICY, encoding="utf-8")
+    handler = SequenceHandler(
+        [tool_completion(sys.executable, ["-c", "print(1)"])]
+    )
+    with client_for(settings, MemoryBackend(), handler) as client:
+        save_key(client)
+        run_id, _, _ = prepare_workspace_run(
+            client, tmp_path / "workspace", tools=["run_command", "read_file"]
+        )
+        started = client.post(
+            f"/api/runs/{run_id}/agent/start",
+            json=agent_body(grant={"tools": ["read_file"]}),
+        ).json()
+        assert started["grant"]["status"] == "active"
+
+        runtime = client.app.state.agent_runtime  # type: ignore[attr-defined]
+        runtime.recover()
+
+        loop = client.get(f"/api/runs/{run_id}/agent").json()
+        assert loop["status"] == "waiting_action"
+        assert loop["grant"]["status"] == "interrupted"
+        assert loop["wall_clock_remaining_seconds"] == 0
+        events = client.get(f"/api/runs/{run_id}/events").json()
+        assert events[-1]["type"] == "agent.grant_interrupted"

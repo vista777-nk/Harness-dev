@@ -237,6 +237,8 @@ export interface Action {
   updated_at: string;
   approved_at: string | null;
   approval_note: string;
+  approval_source: "manual" | "grant";
+  grant_id: string;
   cancel_note: string;
   started_at: string | null;
   finished_at: string | null;
@@ -290,6 +292,39 @@ export interface AgentMessage {
   tool_call_id: string | null;
 }
 
+export type ReadOnlyTool = "list_files" | "read_file";
+
+export type GrantStatus =
+  | "active"
+  | "ended"
+  | "revoked"
+  | "expired"
+  | "interrupted";
+
+export interface AutonomyGrantRequest {
+  tools: ReadOnlyTool[];
+  max_wall_clock_seconds: number;
+}
+
+export interface AutonomyGrant {
+  id: string;
+  status: GrantStatus;
+  project_id: string;
+  project_name: string;
+  workspace_id: string;
+  provider: string;
+  profile: string;
+  model: string;
+  tools: ReadOnlyTool[];
+  data_classes: DataClass[];
+  max_steps: number;
+  max_wall_clock_seconds: number;
+  started_at: string;
+  expires_at: string;
+  ended_at: string;
+  end_reason: string;
+}
+
 export interface AgentLoop {
   id: string;
   run_id: string;
@@ -305,6 +340,7 @@ export interface AgentLoop {
   max_tokens: number;
   max_steps: number;
   max_total_tokens: number;
+  grant: AutonomyGrant | null;
   status: AgentStatus;
   steps: number;
   tokens_used: number;
@@ -322,6 +358,7 @@ export interface AgentLoop {
 
 export interface AgentLoopView extends AgentLoop {
   last_action: ActionView | null;
+  wall_clock_remaining_seconds: number;
 }
 
 export interface AgentLoopCreateInput {
@@ -334,6 +371,7 @@ export interface AgentLoopCreateInput {
   max_tokens: number;
   max_steps: number;
   max_total_tokens: number;
+  grant?: AutonomyGrantRequest;
 }
 
 export interface Credential {
@@ -446,6 +484,68 @@ export interface ModelChatResult {
   latency_ms: number;
   data_classes: DataClass[];
   policy_fingerprint: string;
+}
+
+export type UsageOutcome = "ok" | "failed" | "unresolved";
+
+export interface UsageEntry {
+  run_id: string;
+  run_title: string;
+  project: string;
+  loop_id: string;
+  step: number;
+  provider: string;
+  model: string;
+  tool: string;
+  data_classes: DataClass[];
+  primary_data_class: string;
+  outcome: UsageOutcome;
+  error_type: string;
+  stage: string;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  total_tokens: number | null;
+  usage_unknown: boolean;
+  latency_ms: number;
+  requested_at: string;
+}
+
+export interface UsageBucket {
+  key: string;
+  label: string;
+  calls: number;
+  known_usage_calls: number;
+  unknown_usage_calls: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  failures: number;
+  unresolved: number;
+  latency_ms: number;
+}
+
+export interface UsageLedger {
+  generated_at: string;
+  incomplete: boolean;
+  scanned_runs: number;
+  run_limit: number;
+  truncated: boolean;
+  calls: number;
+  known_usage_calls: number;
+  unknown_usage_calls: number;
+  failures: number;
+  unresolved: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  latency_ms: number;
+  issues: string[];
+  entries: UsageEntry[];
+  by_project: UsageBucket[];
+  by_run: UsageBucket[];
+  by_model: UsageBucket[];
+  by_tool: UsageBucket[];
+  by_data_class: UsageBucket[];
 }
 
 export type StreamState =

@@ -16,6 +16,7 @@ from pydantic import (
 from .policy import DataClass, PolicyMode
 
 ActionTool = Literal["run_command", "list_files", "read_file"]
+ReadOnlyTool = Literal["list_files", "read_file"]
 ActionStatus = Literal[
     "pending_approval",
     "approved",
@@ -27,6 +28,9 @@ ActionStatus = Literal[
     "rejected",
     "interrupted",
 ]
+ApprovalSource = Literal["manual", "grant"]
+GrantStatus = Literal["active", "ended", "revoked", "expired", "interrupted"]
+UsageOutcome = Literal["ok", "failed", "unresolved"]
 
 RunStatus = Literal[
     "created",
@@ -39,6 +43,10 @@ RunStatus = Literal[
 ]
 ExternalState = Literal["not_running", "completed", "running", "unknown"]
 VerifiedExternalState = Literal["not_running", "completed", "running"]
+
+
+def _default_grant_tools() -> list[ReadOnlyTool]:
+    return ["list_files", "read_file"]
 
 
 def _default_data_classes() -> list[DataClass]:
@@ -473,6 +481,8 @@ class Action(BaseModel):
     updated_at: str
     approved_at: str | None = None
     approval_note: str = ""
+    approval_source: ApprovalSource = "manual"
+    grant_id: str = Field(default="", max_length=32)
     cancel_note: str = ""
     started_at: str | None = None
     finished_at: str | None = None
@@ -692,6 +702,49 @@ class AgentMessage(BaseModel):
     tool_call_id: str | None = Field(default=None, max_length=100)
 
 
+class AutonomyGrantRequest(BaseModel):
+    """A one-run read-only grant requested when starting a loop."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tools: list[ReadOnlyTool] = Field(
+        default_factory=_default_grant_tools,
+        min_length=1,
+        max_length=2,
+    )
+    max_wall_clock_seconds: int = Field(default=900, ge=1, le=900)
+
+    @field_validator("tools")
+    @classmethod
+    def _unique_tools(cls, value: list[ReadOnlyTool]) -> list[ReadOnlyTool]:
+        if len(value) != len(set(value)):
+            raise ValueError("grant tools must not contain duplicates")
+        return value
+
+
+class AutonomyGrant(BaseModel):
+    """Persisted scope of one explicit read-only autonomy grant."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    status: GrantStatus = "active"
+    project_id: str
+    project_name: str
+    workspace_id: str
+    provider: str
+    profile: str
+    model: str
+    tools: list[ReadOnlyTool]
+    data_classes: list[DataClass]
+    max_steps: int
+    max_wall_clock_seconds: int
+    started_at: str
+    expires_at: str
+    ended_at: str = ""
+    end_reason: str = ""
+
+
 class AgentLoopCreate(BaseModel):
     """Start one model loop scoped to a registered project."""
 
@@ -709,6 +762,7 @@ class AgentLoopCreate(BaseModel):
     max_tokens: int = Field(default=1024, ge=1, le=8192)
     max_steps: int = Field(default=6, ge=1, le=12)
     max_total_tokens: int = Field(default=20_000, ge=1, le=200_000)
+    grant: AutonomyGrantRequest | None = None
 
     @field_validator("prompt")
     @classmethod
@@ -739,6 +793,22 @@ class AgentCancel(BaseModel):
         return value
 
 
+class AgentGrantRevoke(BaseModel):
+    """Revoke a one-run grant; the note is optional in D1."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(default="", max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def _clean_revoke_note(cls, value: str) -> str:
+        value = value.strip()
+        if "\x00" in value:
+            raise ValueError("revoke note must not contain NUL")
+        return value
+
+
 class AgentLoop(BaseModel):
     """Persisted loop state and transcript; the event log holds metadata only."""
 
@@ -758,6 +828,7 @@ class AgentLoop(BaseModel):
     max_tokens: int
     max_steps: int
     max_total_tokens: int
+    grant: AutonomyGrant | None = None
     status: AgentStatus
     steps: int = 0
     tokens_used: int = 0
@@ -777,6 +848,7 @@ class AgentLoopView(AgentLoop):
     """Loop state plus the most recent action, if it still exists."""
 
     last_action: ActionView | None = None
+    wall_clock_remaining_seconds: int = 0
 
 
 MemoryDocKind = Literal["run", "event", "artifact"]
@@ -899,3 +971,67 @@ class ResumeSummary(BaseModel):
     source: Literal["deterministic_rules"] = "deterministic_rules"
     model_calls_made: Literal[0] = 0
     workspace_id: str = ""
+
+
+class UsageEntry(BaseModel):
+    """One model call projected from the event log; never estimates usage."""
+
+    run_id: str
+    run_title: str
+    project: str
+    loop_id: str = ""
+    step: int = 0
+    provider: str
+    model: str
+    tool: str = ""
+    data_classes: list[str]
+    primary_data_class: str = ""
+    outcome: UsageOutcome
+    error_type: str = ""
+    stage: str = ""
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    usage_unknown: bool = False
+    latency_ms: int = 0
+    requested_at: str
+
+
+class UsageBucket(BaseModel):
+    key: str
+    label: str = ""
+    calls: int = 0
+    known_usage_calls: int = 0
+    unknown_usage_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    failures: int = 0
+    unresolved: int = 0
+    latency_ms: int = 0
+
+
+class UsageLedger(BaseModel):
+    """Derived token and latency ledger; incomplete totals stay explicit."""
+
+    generated_at: str
+    incomplete: bool
+    scanned_runs: int
+    run_limit: int
+    truncated: bool
+    calls: int
+    known_usage_calls: int
+    unknown_usage_calls: int
+    failures: int
+    unresolved: int
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    latency_ms: int
+    issues: list[str]
+    entries: list[UsageEntry]
+    by_project: list[UsageBucket]
+    by_run: list[UsageBucket]
+    by_model: list[UsageBucket]
+    by_tool: list[UsageBucket]
+    by_data_class: list[UsageBucket]

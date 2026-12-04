@@ -37,7 +37,8 @@
 | T-016D | P1 | Workspace v1 第四阶段：SSH 显式命令执行、超时/取消与残留状态 | workspace | Qoder | Done（2026-12-04 用户验收；改动待提交；真实远程执行仍未授权） | 复用 `run_command` 审批与 target 路由；SSH 只接受显式 argv、cwd 限制在工作区根；超时/取消只终止本地 ssh 并报告远端残留未知；`workspace.command` 审计不含 argv；不自动重连、不提供交互 shell | 见第 3.23 节 |
 | T-017 | P1 | 工作记忆与检索 v1：元数据 FTS5、项目时间线、确定性续跑摘要 | memory | Qoder | Done（2026-12-04 用户验收：反馈“没什么问题”；基线已更新为 189/55） | `pytest` **189 passed**；`ruff check .`；mypy strict **24**；前端 **55 passed / 11 文件**；回环 API 检索/时间线/摘要；检索标签 UI 冒烟 | 见第 3.19 节；[TDR-017](decisions/TDR-017-memory-retrieval.md) |
 | T-018 | P1 | 只读文件工具 v0：`list_files`/`read_file` 模型工具与三端范围 | agent | Qoder | Done（2026-12-04 用户验收：反馈“没问题，继续吧”；基线 231/67） | 模型可提议、逐次审批；列目录 200 项上限并排除固定目录；读文件仅 UTF-8/256 KiB；敏感名/排除目录/根外路径拒绝；本机与真实 WSL2 文件动作、审计不含正文；`pytest` **231 passed**、前端 **67 passed / 13 文件**、Ruff/mypy 通过；三份分包重建并冒烟 | 见第 3.24 节；[TDR-016](decisions/TDR-016-workspace-model.md) |
-| T-019 | P1 | 执行边界加固：进程树终止（Windows Job Object / POSIX 进程组 / WSL2 进程组） | runtime | Qoder | Review（2026-12-04 实现、真实 Windows/WSL2/POSIX 验证、三份分包与 UI 冒烟完成；待用户验收） | 超时/取消/后台关闭终止整棵进程树；本地 Windows 与 POSIX、WSL2 给出可验证的 `process_tree_terminated`，失败或 SSH 远端仍显式 `unknown`；不宣称沙箱 | 见第 3.25 节；[TDR-019](decisions/TDR-019-execution-boundaries.md) |
+| T-019 | P1 | 执行边界加固：进程树终止（Windows Job Object / POSIX 进程组 / WSL2 进程组） | runtime | Qoder | Done（2026-12-04 实现、真实 Windows/WSL2/POSIX 验证、三份分包与 UI 冒烟；同日用户验收） | 超时/取消/后台关闭终止整棵进程树；本地 Windows 与 POSIX、WSL2 给出可验证的 `process_tree_terminated`，失败或 SSH 远端仍显式 `unknown`；不宣称沙箱 | 见第 3.25 节；[TDR-019](decisions/TDR-019-execution-boundaries.md) |
+| T-020 | P1 | 有限自治 D1：单次 run 只读授权、只读自动继续、步数/墙钟硬闸与分类 Token 台账 | agent | Qoder | In Progress（D1 已实现，2026-12-04 完成真实模型验收运行：只读自动+撤回、墙钟/步数硬闸、命令人工审批；待用户复核后标 `Done`；D2–D5 未开始） | 授权绑定单次 run；`list_files`/`read_file` 自动执行且事件标明 `approval_source=grant`；`run_command` 仍逐次审批；撤回即时生效；步数与 900 秒墙钟（含等待）硬闸；UI 显示剩余墙钟；`local_only` 被拒；审计无密钥；分类 Token 台账可按项目/任务/模型/工具/数据类别汇总 | 见第 3.27 节与 TDR-020 §7.1；真实模型证据 `build/d1-acceptance-evidence/`（仓库忽略） |
 | T-009 | P1 | 跨平台凭证存储与密钥录入 | security | Qoder | Done（2026-11-29 用户验收；已手动提交 5d7c435） | Windows 与 Ubuntu 真实凭证库可新增/轮换/删除；日志无密钥 | 见第 3.3 节 |
 | T-010 | P1 | 本机动作运行时 v0：项目根、工具白名单、命令审批与输出留证 | runtime | Qoder | Done（2026-11-29 用户验收；已手动提交 6922979） | 项目内命令须逐次批准后执行；超时/退出码/stdout/stderr/产物与事件可追溯；重启不重放 | 见第 3.8 节 |
 | T-011 | P1 | Agent 循环 v0：模型提议工具调用并由 Harness 审批执行 | agent | Qoder | Done（2026-12-02 用户复核无问题；已手动提交 b7c604e） | 模型只能在白名单内提议；每步有审批、事件、步数与 token 上限；失败不自动重试 | 见第 3.9 节 |
@@ -1378,7 +1379,7 @@
 - 状态：`Done`（2026-12-04 用户验收：反馈“没问题，继续吧”）。`AGENTS.md` §6
   基线同步为 **231 / 67**（13 文件，mypy 25 源文件）；代码与文档尚未提交。
 
-### 3.25 T-019 执行边界加固：进程树终止（2026-12-04 实现与验证完成，待用户验收）
+### 3.25 T-019 执行边界加固：进程树终止（2026-12-04 实现与验证完成，用户验收）
 
 - 范围（用户 2026-12-04 选择“T-019 扩展到 WSL2”）：Windows 本机使用 Job
   Object，POSIX 本机使用进程组，WSL2 使用固定 Python 包装器 + PGID 文件 +
@@ -1421,8 +1422,8 @@
   one-file 与 `.deb` 解包二进制均通过 health/静态资源/401/bootstrap/`--stop`
   与端口释放，摘要分别见 `build/linux-verify-t019-r2.log`、
   `build/linux-deb-verify-t019.log`；构建日志 `build/win-build-t019-r2.log`、
-  `build/linux-build-t019-r2.log`。`dist/Harness-linux-x86_64` 仍是 T-018
-  时间戳（`24,095,408` 字节），本任务未同步，不得按 T-019 引用。
+  `build/linux-build-t019-r2.log`。`dist/Harness-linux-x86_64` 已于 2026-12-04
+  文档整理时同步为同一 one-file（24,101,688 字节，同哈希），此前为 T-018 副本。
 - UI 冒烟（打包 exe，headless Edge CDP，home `build/ui-smoke-t019/home`，
   端口 4279）：确认提示、“不是沙箱边界”、取消状态、停止详情、工作区目标与
   `process_guard` 均可见；9 项检查全 true，390 视口 `scrollWidth=390`，
@@ -1432,7 +1433,114 @@
   绑定前派生子进程；自行 `setsid` 脱离进程组的后代不保证捕获；WSL 依赖发行版
   内 `/usr/bin/python3`；正常结束后的后代清理可能终止用户有意留下的后台进程；
   SSH 远端进程树仍无法确认，保持 `unknown`。未执行真实 SSH 目标终止验收。
-- 状态：实现与验证完成，**待用户验收**；尚未标记 `Done`。代码与文档尚未提交。
+- 状态：实现与验证完成，2026-12-04 用户验收通过，标记 `Done`。代码与文档已提交
+  `b1364d3`。
+
+### 3.26 文档整理与规则收口（2026-12-04，纯文档）
+
+- 范围：整理 README/STATUS/WORKBOARD/CHANGELOG/AGENTS/COLLABORATION 的口径与
+  索引，不修改代码、前端或打包配置。
+- `AGENTS.md` 升 0.5：新增**红线 9**（代码/前端/打包/随包资源变更后必须当天
+  重建并复验三份分发包，纯文档豁免但须在回复中说明）；§2 工作区描述从“规划中”
+  改为已评审、分阶段实现并列出未实现项；§6 记录 T-019 验收后基线 **233 passed /
+  1 skipped** 与 **68 passed / 13 文件**。
+- `docs/COLLABORATION.md` 升 0.2：`dev/main` 旧口径收敛为单人 `main` 小步提交，
+  审查清单加入分发包检查。
+- README 增加 TDR-020 索引，更新 `dist/Harness-linux-x86_64` 同步状态与测试
+  回归口径；CHANGELOG 合并重复的 `Unreleased` 标题，补文档整理与副本同步记录；
+  STATUS/WORKBOARD 更新提交号、T-019 包状态与已解决的待决策项；TDR-019 实施
+  记录补充副本同步注记。
+- 分发包：`dist/Harness-linux-x86_64` 从 T-018 副本同步为 T-019 one-file
+  （**24,101,688 字节**，SHA-256
+  `8ff5dccd0f5bfafe04caebe99810ad8cd30855f3446e51acfe8f2abc07895c09`，与
+  `dist/Harness` 一致）。本轮无代码/前端变更，不触发重建；Windows exe、Linux
+  one-file 与 `.deb` 仍是 T-019 构建产物。
+- 验证：`git diff --check`（无空白错误）；Markdown 链接脚本按文档相对路径
+  核对（无缺失）。未运行 pytest；纯文档改动，测试基线不变。
+
+### 3.27 T-020 D1 有限自治与分类 Token 台账（2026-12-04 实现与真实模型验收运行完成，待用户复核）
+
+- 范围（按 TDR-020 §5 D1 与用户 2026-12-04 十三项拍板）：单次 run 只读授权
+  绑定 `list_files`/`read_file`，自动批准并执行后自动继续；`run_command` 仍逐次
+  批准与执行；步数上限与 900 秒墙钟（含审批等待）为硬闸，token 为软闸；
+  供应商未报告 usage 时记 `usage_unknown`，不估算；撤回即时生效；`local_only`
+  拒绝发放授权；只读自动执行仍写入可见 `action.*` 事件与审计，授权来源为
+  `grant`；分类 Token 台账作为派生只读投影与 D1 同批实现。
+- 后端实现：`agent.py` 增加授权签发/结束/撤回/过期与看门狗、启动恢复使活动
+  授权失效、墙钟剩余时间、`revoke_grant`、`_auto_execute`；`actions.py` 增加
+  `approve_with_grant` 与动作事件的 `approval_source`/`grant_id`；`llm.py`
+  在 `model.requested`/`responded`/`failed` 带 `loop_id`/`step` 以支持归属；
+  `ledger.py` 从事件日志配对请求与结果，按项目/任务/模型/工具/数据类别聚合，
+  缺失 usage 不估算、未决请求显式列入问题；`app.py` 新增
+  `POST /api/runs/{run_id}/agent/grant/revoke` 与 `GET /api/usage`，lifespan
+  启动看门狗并在关闭时结束。
+- 前端实现：Agent 面板新增本轮只读授权开关与墙钟输入、授权状态/倒计时/撤销
+  按钮；Token 台账折叠面板显示汇总、未完整性提示、问题与四张分类表；动作面板
+  显示“授权自动”徽标；390 视口单列适配。
+- 测试：Python **244 passed / 1 skipped**（新增 11 项：授权自动执行与继续、
+  命令保持待批准、撤回、墙钟过期、`local_only` 拒绝、无工作区拒绝、未启用工具
+  拒绝、重启使授权失效，以及台账聚合/过滤/401/422）；Ruff 全绿；mypy strict
+  **26 源文件**无问题；前端 **75 passed / 14 文件**（新增 UsagePanel 3 项、
+  Agent 授权 3 项、动作授权徽标 1 项），`npm run build` 通过（52 modules，
+  `index-DqhVeCmY.js` / `index-Cf_-rroc.css`）。
+- 分发包复验（2026-12-04，按 D1 源码重建）：
+  `dist/Harness.exe` **21,730,585 字节** SHA-256
+  `687024a563e6ca8bb54cc2b5ebbfec1d6f003516c2549f30548dda6afbdc632a`；
+  `dist/Harness` **24,126,408 字节** SHA-256
+  `f455dc61518e28789c101bda80b1498a12a5c1be084769c392a0d91b7fc2ab4b`
+  （同步副本 `dist/Harness-linux-x86_64` 同哈希）；
+  `.deb` **23,791,252 字节** SHA-256
+  `7008fbb82c0acbcc097942c7362b57649aa30eb26ac9c0e2cb5fe3609f2fbaf6`。
+  Windows exe 以临时 home 验证 health、根页面与新资源、未认证
+  `/api/workspaces` `/api/runs` `/api/usage` 401、bootstrap、空台账 200、
+  未知 `data_class` 422、`run_limit=500` 200 与 `--stop` 端口释放，摘要
+  `build/win-verify-t020.json`、日志 `build/win-verify-t020.log`；Linux
+  one-file 与 `.deb` 解包二进制均通过 `verify.sh` 标准冒烟，日志
+  `build/linux-verify-t020-onefile.log`、`build/linux-verify-t020-deb.log`；
+  构建日志 `build/linux-build-t020.log`。
+- 打包 UI 冒烟（headless Edge CDP，打包 exe，临时 home
+  `build/ui-smoke-t020/home`，端口 4279）：启动后注入合成循环与
+  `model.requested`/`model.responded` 事件（**未调用真实模型**），页面显示
+  “只读授权生效中”、`list_files、read_file`、15 分钟倒计时与撤销按钮；
+  Token 台账显示“调用 1”、`1,000` token、`read_file` 与 `code` 分类；通过 UI
+  填写撤销说明后显示“只读授权已撤销”、结束原因与“已取消”，事件新增
+  `agent.grant_revoked`/`agent.cancelled`，审计新增 `agent.grant_revoked`；
+  390 视口 `scrollWidth=390`，控制台 0 error。结果
+  `build/ui-smoke-t020/result.json`、截图 `grant-revoked-{1440,390}.png`、
+  日志 `smoke.log`、脚本 `build/seed_t020_ui.py`（仓库忽略）。
+- 真实模型验收（2026-12-04，打包 exe `dist\Harness.exe`，Qoder 应用内浏览器；
+  专用项目 `d1-acceptance` 与工作区“D1 本机验收”，真实 DeepSeek `deepseek-chat`，
+  项目策略仅允许该模型与 `prompt/metadata/code/logs`；证据在
+  `build/d1-acceptance-evidence/`，仓库忽略）：
+  - Run A `575ab67a…`：只读 `list_files`/`read_file` 自动批准执行并自动继续
+    （事件 `approval_source=grant`/`grant_id`，动作 `9f54332a…`/`8ce9bd09…`），
+    `run_command`（`51549bd3…`）保持 `pending_approval`；UI 撤销后待批准命令立即
+    取消、循环 `cancelled`，未执行命令；台账 3 次调用 / **4,632 tokens**，已知 3、
+    未知 0、失败 0、未决 0。证据 `agent-final.json`、`actions-final.json`、
+    `events-final.json`、`usage-final.json`、截图 `runA-revoked-full.png`。
+  - Run B `6908401c…`：墙钟 20 秒且等待人工批准时到期，grant `96d3c768…`
+    `expired`，动作 `01c87fe6…` 取消，循环 `cancelled` / `error_type=grant_expired`；
+    1,205 tokens。证据 `agent-wallclock.json` 等、截图 `runB-wallclock-full.png`。
+  - Run C `6727ecbf…`：`max_steps=2`，第 2 步后 `limit_reached` /
+    `error_type=limit_steps`，grant `cee65378…` 以 `limit_steps` 结束；只读动作
+    `34eb8ac4…` 成功；2,476 tokens。证据 `agent-steps.json` 等、截图
+    `runC-step-limit-full.png`。
+  - Run D `01a7286c…`：授权生效时模型提议 `run_command`（`38374785…`）仍需人工
+    “批准→执行”两步；批准 `approval_source=manual`、`grant_id` 为空，执行成功
+    `exit_code=0`、stdout `D1-MANUAL-OK`、`process_guard=windows_job`；继续循环后
+    模型给出最终回答，循环 `completed`（2 步 / 2,643 tokens），grant
+    `ec6f7169…` 以 `completed` 结束。证据 `runD-*.json`、截图
+    `runD-manual-approval-full.png`。
+  - 审计 `data/audit.jsonl` 的 grant 记录只有 `agent.grant_issued`/
+    `agent.grant_ended`（含 ID、工具、限额与原因），不含 `sk-`、提示词正文、
+    命令 stdout 或运行时 token；台账四张分类表与“未完整性”提示均按真实用量显示。
+- 未验证/限制：真实模型验收只覆盖本机 Windows 工作区与 `deepseek-chat`，未覆盖
+  WSL2/SSH 目标的自治运行、OpenAI 适配器与断网/供应商错误路径；台账的供应商
+  真实 usage 与失败事件仅单测覆盖；撤回时正在运行的 `run_command` 按 TDR-020
+  §6.2 仍未定义，只取消待批准/已批准与只读动作；D2–D5（子代理、并行、树级预算、
+  UI 与任务板）未开始；桌面与远端进程树仍不在范围。
+- 状态：`In Progress`（D1 实现、代理侧验证与 2026-12-04 真实模型验收运行均完成，
+  证据见上；等待用户复核后标记 `Done`，TDR-020 仍为 `Draft`）。
 
 ## 4. 已确认与待用户决策
 
@@ -1485,7 +1593,7 @@ OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
 2026-12-04 用户选择“T-019 扩展到 WSL2”。Windows Job Object、POSIX 进程组与
 WSL2 进程组终止已实现，真实 Windows/WSL2/POSIX、三份分发包与 UI 冒烟通过，
 Python **233 passed / 1 skipped**、前端 **68 passed / 13 文件**（mypy 25 源
-文件），见 3.25；状态为 `Review`，**待用户验收**。SSH 远端保持
+文件），见 3.25；2026-12-04 用户验收，状态 `Done`。SSH 远端保持
 `unknown`，不宣称沙箱。
 
 ### 4.1 2026-12-04 用户拍板：DSH 借鉴范围与子代理方向
@@ -1588,7 +1696,8 @@ T-017 预留 `workspace_id` 的做法），否则做到协作层时要迁移已�
 
 1. 正式名称与许可证。
 2. 是否清理交接书与已提交历史中的本机路径（改写历史需单独授权）。
-3. 是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。
+3. ~~是否收敛 `docs/COLLABORATION.md` 的 `dev/main` 旧条款。~~ 已于 2026-12-04
+   文档整理中收敛（COLLABORATION 0.2），无需再决策。
 4. T-014 的视觉方向与信息架构需由用户复核；T-015A/B 已由用户验收，T-015C
    代码工作区的分支、提交、推送与 PR 表单需用户做视觉/交互验收。
 5. T-015C 真实远端 push 与 PR 创建需用户逐次授权；只使用一次性功能分支与
@@ -1604,10 +1713,9 @@ T-017 预留 `workspace_id` 的做法），否则做到协作层时要迁移已�
 
 - T-018 只读文件工具 v0 已实现并通过用户验收（2026-12-04），状态 `Done`。
   T-019 执行边界加固已按“扩展到 WSL2”实现并通过真实 Windows/WSL2/POSIX、
-  三份分包与 UI 冒烟，状态 `Review`，**待用户验收**（见 3.25）。验收后
-  再决定是否做写入工具（须新 TDR：默认新修订、不覆盖、diff 预览、逐次确认）
-  与 T-020/T-021（有限自治 + 子代理台账，骨架
-  [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 仍为 `Draft`）。
+  三份分包与 UI 冒烟，2026-12-04 用户验收，状态 `Done`（见 3.25）。用户同日
+  确认继续推进，T-020 D1（有限自治 + 分类 Token 台账）进入实现；写入工具
+  仍须新 TDR（默认新修订、不覆盖、diff 预览、逐次确认）。
 - T-016C SSH 只读已于 2026-12-04 由用户验收并转 `Done`；实现 `aa886f9`、
   证据文档 `7f8de29`。T-016D SSH 显式命令执行已实现：复用管理员审批与
   target 路由，仅显式 argv，禁止交互 shell、自动重连与远端写入；本机与三份
@@ -1674,8 +1782,8 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 | P1 | T-017 工作记忆与检索 v1：SQLite FTS5 索引 run 标题/事件摘要/产物名、项目时间线、确定性“续跑摘要”；可选模型摘要必须走出机策略与显式操作（**已完成，2026-12-04 用户验收；仅元数据**） | 直接服务“找到昨天并继续” | 先只索引元数据；内容检索、向量化与保留策略需用户决定；记录预留 `workspace_id` |
 | P1.5 | T-016B Workspace v1：B1 登记/探测/状态/UI 已验收（2026-12-04，`55925a8`）；B2 target 路由与 WSL2 显式执行已验收（2026-12-04，待提交）；B3 SSH 只读已完成真实实验室探测/列表/读取与三份分发包复验，2026-12-04 用户验收（3.22）；T-016D SSH 显式执行已实现并通过失败关闭/三份分包复验，2026-12-04 用户验收（真实远程仍未授权，3.23） | 为文件、远程执行、MCP/桌面上统一边界 | 路径映射、进程残留、SSH 主机密钥与数据出机；不宣称沙箱 |
 | P2 | T-018 文件工具 v0：只读 `list_files`/`read_file` 已实现并通过用户验收（2026-12-04；三端范围、按名拒绝＋排除目录）；写入工具待用户决策与新 TDR | 比 shell 更细的审批与审计；支撑研究文件操作 | 写入工具风险高；需与 T-019 顺序配合 |
-| P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组 / WSL2 进程组终止已实现，真实三端验证、三份分包与 UI 冒烟完成（2026-12-04，**待用户验收**，3.25）；SSH 远端仍 `unknown`，明确标注“非沙箱” | 降低失控进程与残留风险 | 已实现；Job 竞态、`setsid` 逃逸与网络隔离仍不在范围 |
-| P4 | T-020 有限自治 + T-021 子代理与工作流台账：混合授权（只读自动、命令/写入逐次审批）、统一预算与停止、台账事件契约、子代理一等 run、子代理树 UI → agent team 任务板（**骨架已起草，`Draft` 未批准、无实现**） | 减少重复点击；可分工、可并行、可追溯 | 必须在 T-019 验收后；分类 Token 台账与 D1 同批（已决）、分层记忆建议先行；见 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 与 §4.1 |
+| P3 | T-019 执行边界加固：Windows Job Object / POSIX 进程组 / WSL2 进程组终止已实现，真实三端验证、三份分包与 UI 冒烟完成，2026-12-04 用户验收 `Done`（3.25）；SSH 远端仍 `unknown`，明确标注“非沙箱” | 降低失控进程与残留风险 | 已实现；Job 竞态、`setsid` 逃逸与网络隔离仍不在范围 |
+| P4 | T-020 有限自治 + T-021 子代理与工作流台账：混合授权（只读自动、命令/写入逐次审批）、统一预算与停止、台账事件契约、子代理一等 run、子代理树 UI → agent team 任务板（**D1 已实现并通过代理侧验证与 2026-12-04 真实模型验收运行；D2–D5 未开始**） | 减少重复点击；可分工、可并行、可追溯 | T-019 已验收；分类 Token 台账已随 D1 实现（3.27）、分层记忆建议先行；见 [TDR-020](decisions/TDR-020-autonomy-subagent-delegation.md) 与 §4.1 |
 | P5 | T-007 Bifrost stdio MCP 桥接 | 接入既有 Bifrost 能力 | 依赖外部工程；优先级由用户决定 |
 | 并行 | 发布准备：名称、许可证、签名安装器、更新通道、原生 Ubuntu 安装/卸载复验 | 可分发 | 需用户决策；不阻塞 P1–P3 |
 
@@ -1687,7 +1795,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
    （2026-12-04）。是否继续做写入工具；若允许，审批粒度是“每个文件”还是
    “每个 diff”？
 3. T-019 已按“扩展到 WSL2”实现并通过真实 Windows/WSL2/POSIX、三份分包与
-   UI 冒烟（2026-12-04），待用户验收；SSH 远端仍只报告 `unknown`，不是沙箱。
+   UI 冒烟（2026-12-04），同日用户验收；SSH 远端仍只报告 `unknown`，不是沙箱。
    资源硬限制与网络隔离是否另立 TDR，待用户决定。
 4. TDR-016 §5 的未决项（注册表 schema 已于 2026-12-04 冻结）：仓库内可选
    配置的优先级、SSH 私钥/agent 行为、WSL 文件读写实现、远程授权粒度、
@@ -1707,7 +1815,7 @@ Windows/UI/三份分包证据，状态 `Review`，见 3.21；文件读写、进�
 | 缺口 | 交接书依据 | 当前状态 |
 |---|---|---|
 | 分层记忆：偏好 / 项目事实 / 经验（带适用条件、版本、证据、复验晋升、可编辑撤回） | §3 Hermes 继承 | T-017 只有元数据 FTS5，无偏好/项目事实/经验晋升 |
-| “完成一次通过验证的任务共消耗多少 Token”的方案对比 | §4 验收指标 | 只有单次 usage 与循环计数，无跨 run 聚合；**分类 Token 台账已确认为保留需求**（§4.1 第 4 条），未立项 |
+| “完成一次通过验证的任务共消耗多少 Token”的方案对比 | §4 验收指标 | T-020 D1 已实现派生只读**分类 Token 台账**（按项目/任务/模型/工具/数据类别，缺失 usage 不估算），见 3.27，2026-12-04 真实模型验收运行已核对真实供应商 usage；仅覆盖本机事件日志，无成本/价格换算 |
 | 中断后先核实外部状态（探活进程、校验产物、硬件动作不重做） | §4 | 人工声明，不探活、不校验产物哈希 |
 | 大型代码工程能力：符号定义/引用、受影响目标定位、跑相关测试、审阅 diff | §3、§4 | 只有只读文件工具 + git diff，无代码索引 |
 | 文件写入工具（默认新修订、不覆盖、diff 预览、逐次确认） | 红线 2 的产品化 | 未实现；模型能读不能改，研究工程闭环断开 |

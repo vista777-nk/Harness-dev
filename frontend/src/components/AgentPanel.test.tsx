@@ -3,7 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { AgentPanel } from "./AgentPanel";
-import type { ActionView, AgentLoopView, Run } from "../types";
+import type {
+  ActionView,
+  AgentLoopView,
+  AutonomyGrant,
+  Run,
+} from "../types";
 
 const RUN: Run = {
   id: "run-1",
@@ -43,6 +48,8 @@ const ACTION: ActionView = {
   updated_at: "2026-11-29T00:02:00.000+00:00",
   approved_at: null,
   approval_note: "",
+  approval_source: "manual",
+  grant_id: "",
   cancel_note: "",
   started_at: null,
   finished_at: null,
@@ -87,6 +94,7 @@ function loopView(overrides: Partial<AgentLoopView> = {}): AgentLoopView {
     max_tokens: 1024,
     max_steps: 4,
     max_total_tokens: 10_000,
+    grant: null,
     status: "waiting_action",
     steps: 1,
     tokens_used: 15,
@@ -112,6 +120,29 @@ function loopView(overrides: Partial<AgentLoopView> = {}): AgentLoopView {
     created_at: "2026-11-29T00:01:00.000+00:00",
     updated_at: "2026-11-29T00:01:00.000+00:00",
     last_action: ACTION,
+    wall_clock_remaining_seconds: 0,
+    ...overrides,
+  };
+}
+
+function grantView(overrides: Partial<AutonomyGrant> = {}): AutonomyGrant {
+  return {
+    id: "grant-1",
+    status: "active",
+    project_id: "prj-1",
+    project_name: "demo",
+    workspace_id: "ws-1",
+    provider: "deepseek",
+    profile: "default",
+    model: "deepseek-chat",
+    tools: ["list_files", "read_file"],
+    data_classes: ["prompt", "metadata", "code", "logs"],
+    max_steps: 4,
+    max_wall_clock_seconds: 900,
+    started_at: "2026-11-29T00:01:00.000+00:00",
+    expires_at: "2026-11-29T00:16:00.000+00:00",
+    ended_at: "",
+    end_reason: "",
     ...overrides,
   };
 }
@@ -132,6 +163,7 @@ describe("AgentPanel", () => {
         onStart={onStart}
         onContinue={vi.fn()}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -163,6 +195,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={vi.fn()}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -183,6 +216,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={vi.fn()}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -207,6 +241,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={vi.fn()}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -225,6 +260,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={vi.fn()}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -267,6 +303,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={onContinue}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -293,6 +330,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={vi.fn()}
         onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -317,6 +355,7 @@ describe("AgentPanel", () => {
         onStart={vi.fn()}
         onContinue={vi.fn()}
         onCancel={onCancel}
+        onRevokeGrant={vi.fn()}
         onRefresh={vi.fn()}
       />,
     );
@@ -330,5 +369,105 @@ describe("AgentPanel", () => {
     expect(cancelButton).toBeEnabled();
     await user.click(cancelButton);
     expect(onCancel).toHaveBeenCalledWith("本轮先停");
+  });
+
+  it("adds the read-only grant only when enabled", async () => {
+    const onStart = vi.fn().mockResolvedValue(true);
+    const user = userEvent.setup();
+
+    render(
+      <AgentPanel
+        run={RUN}
+        loop={null}
+        actions={[]}
+        loading={false}
+        error={null}
+        busy={false}
+        onStart={onStart}
+        onContinue={vi.fn()}
+        onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    await user.click(
+      screen.getByLabelText(/本轮只读授权/),
+    );
+    const wallInput = screen.getByLabelText(/授权墙钟/);
+    await user.clear(wallInput);
+    await user.type(wallInput, "600");
+    await user.click(screen.getByRole("button", { name: "启动循环" }));
+
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        grant: {
+          tools: ["list_files", "read_file"],
+          max_wall_clock_seconds: 600,
+        },
+      }),
+    );
+  });
+
+  it("shows the active grant and revokes it with a note", async () => {
+    const onRevokeGrant = vi.fn().mockResolvedValue(true);
+    const user = userEvent.setup();
+
+    render(
+      <AgentPanel
+        run={RUN}
+        loop={loopView({
+          grant: grantView(),
+          wall_clock_remaining_seconds: 900,
+        })}
+        actions={[ACTION]}
+        loading={false}
+        error={null}
+        busy={false}
+        onStart={vi.fn()}
+        onContinue={vi.fn()}
+        onCancel={vi.fn()}
+        onRevokeGrant={onRevokeGrant}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("只读授权生效中")).toBeInTheDocument();
+    expect(screen.getByText(/list_files、read_file/)).toBeInTheDocument();
+    expect(screen.getByText(/15:00/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("撤销授权说明"), "立即收回");
+    await user.click(
+      screen.getByRole("button", { name: "撤销只读授权" }),
+    );
+    expect(onRevokeGrant).toHaveBeenCalledWith("立即收回");
+  });
+
+  it("shows the grant end reason once inactive", () => {
+    render(
+      <AgentPanel
+        run={RUN}
+        loop={loopView({
+          grant: grantView({
+            status: "revoked",
+            ended_at: "2026-11-29T00:05:00.000+00:00",
+            end_reason: "cancelled",
+          }),
+        })}
+        actions={[ACTION]}
+        loading={false}
+        error={null}
+        busy={false}
+        onStart={vi.fn()}
+        onContinue={vi.fn()}
+        onCancel={vi.fn()}
+        onRevokeGrant={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("只读授权已撤销")).toBeInTheDocument();
+    expect(screen.getByText("结束原因：cancelled")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "撤销只读授权" })).toBeNull();
   });
 });

@@ -59,6 +59,8 @@ const PENDING: ActionView = {
   updated_at: "2026-11-29T00:02:00.000+00:00",
   approved_at: null,
   approval_note: "",
+  approval_source: "manual",
+  grant_id: "",
   cancel_note: "",
   started_at: null,
   finished_at: null,
@@ -362,5 +364,24 @@ describe("ActionPanel", () => {
       "href",
       `/api/artifacts/${"b".repeat(64)}`,
     );
+  });
+
+  it("marks grant-approved actions and leaves manual ones unmarked", () => {
+    const props = baseProps();
+    props.actions = [
+      {
+        ...SUCCEEDED,
+        id: "act-grant",
+        tool: "list_files",
+        argv: [],
+        path: ".",
+        approval_source: "grant",
+        grant_id: "grant-1",
+      },
+      SUCCEEDED,
+    ];
+    render(<ActionPanel {...props} />);
+
+    expect(screen.getAllByText("授权自动")).toHaveLength(1);
   });
 });

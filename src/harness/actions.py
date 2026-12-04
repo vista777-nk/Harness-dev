@@ -1668,6 +1668,8 @@ class ActionRuntime:
                 "status": "approved",
                 "approved_at": now,
                 "approval_note": data.note,
+                "approval_source": "manual",
+                "grant_id": "",
                 "updated_at": now,
             }
         )
@@ -1679,6 +1681,63 @@ class ActionRuntime:
                 payload={
                     "action_id": action.id,
                     "approval_note": data.note,
+                    "approval_source": "manual",
+                    "grant_id": "",
+                    "approved_at": now,
+                },
+            ),
+        )
+        return self.view(updated)
+
+    def approve_with_grant(
+        self,
+        action_id: str,
+        *,
+        grant_id: str,
+        note: str = "",
+    ) -> ActionView:
+        """Approve one read-only action on behalf of a one-run grant."""
+        action = self._require(action_id)
+        if action.status != "pending_approval":
+            raise ActionError(
+                "只有待批准的动作可以自动批准。",
+                http_status=409,
+                error_type="not_pending",
+            )
+        if action.tool not in _FILE_TOOLS:
+            raise ActionError(
+                "只有只读文件动作可以由授权自动批准。",
+                http_status=409,
+                error_type="grant_tool_not_allowed",
+            )
+        if not grant_id:
+            raise ActionError(
+                "缺少授权标识，拒绝自动批准。",
+                http_status=409,
+                error_type="grant_missing",
+            )
+        now = utc_now()
+        approval_note = note or "单次 run 只读授权"
+        updated = action.model_copy(
+            update={
+                "status": "approved",
+                "approved_at": now,
+                "approval_note": approval_note,
+                "approval_source": "grant",
+                "grant_id": grant_id,
+                "updated_at": now,
+            }
+        )
+        self.store.save(updated)
+        self.events.append(
+            action.run_id,
+            EventIn(
+                type="action.approved",
+                payload={
+                    "action_id": action.id,
+                    "approval_note": approval_note,
+                    "approval_source": "grant",
+                    "grant_id": grant_id,
                     "approved_at": now,
                 },
             ),
@@ -1913,6 +1972,8 @@ class ActionRuntime:
                         "cwd": target.cwd,
                         "timeout_seconds": running.timeout_seconds,
                         "expected_exit_code": running.expected_exit_code,
+                        "approval_source": running.approval_source,
+                        "grant_id": running.grant_id,
                         "policy_mode": policy_mode,
                         "policy_fingerprint": policy_fingerprint,
                     },
@@ -2000,6 +2061,8 @@ class ActionRuntime:
                     "target_distro": target.target_distro,
                     "pid_scope": "file",
                     "purpose": action.purpose,
+                    "approval_source": action.approval_source,
+                    "grant_id": action.grant_id,
                     "policy_mode": policy_mode,
                     "policy_fingerprint": policy_fingerprint,
                 },
@@ -2007,6 +2070,11 @@ class ActionRuntime:
         )
 
         request = WorkspaceFileRequest(path=action.path, authorize=True)
+        authorization = (
+            f"grant:{action.grant_id}"
+            if action.approval_source == "grant" and action.grant_id
+            else "action_approved"
+        )
         artifact: Artifact | None = None
         entries: list[WorkspaceFileEntry] = []
         resolved_path = ""
@@ -2020,7 +2088,7 @@ class ActionRuntime:
                 listing = self.workspace_service.list_files(
                     target.workspace_id,
                     request,
-                    authorization="action_approved",
+                    authorization=authorization,
                 )
                 resolved_path = listing.path
                 entries = listing.entries
@@ -2048,7 +2116,7 @@ class ActionRuntime:
                 content = self.workspace_service.read_file(
                     target.workspace_id,
                     request,
-                    authorization="action_approved",
+                    authorization=authorization,
                 )
                 resolved_path = content.path
                 data = content.content.encode("utf-8")
@@ -2127,6 +2195,8 @@ class ActionRuntime:
                     "file_sha256": file_sha256,
                     "entries": len(entries),
                     "file_truncated": file_truncated,
+                    "approval_source": finished.approval_source,
+                    "grant_id": finished.grant_id,
                     "error_type": error_type,
                     "error_detail": detail[:1000],
                 },

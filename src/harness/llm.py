@@ -586,6 +586,8 @@ class ModelGateway:
         temperature: float | None,
         max_tokens: int | None,
         require_content: bool = False,
+        loop_id: str = "",
+        step: int = 0,
     ) -> tuple[ChatCompletion, EgressDecision]:
         """One gated, audited, multi-message model call."""
         spec = get_provider(provider)
@@ -616,6 +618,11 @@ class ModelGateway:
             for message in messages
             if isinstance(message.get("content"), str)
         )
+        context: dict[str, object] = {}
+        if loop_id:
+            context["loop_id"] = loop_id
+        if step > 0:
+            context["step"] = step
         self.events.append(
             run_id,
             EventIn(
@@ -629,6 +636,7 @@ class ModelGateway:
                     "prompt_chars": prompt_chars,
                     "message_count": len(messages),
                     "tool_count": len(tools or []),
+                    **context,
                     "parameters": {
                         key: value
                         for key, value in (
@@ -654,6 +662,8 @@ class ModelGateway:
                 stage="credential",
                 error_type=type(exc).__name__,
                 detail=str(exc),
+                loop_id=loop_id,
+                step=step,
             )
             raise
 
@@ -679,6 +689,8 @@ class ModelGateway:
                 error_type=exc.error_type or type(exc).__name__,
                 detail=exc.message,
                 status_code=exc.status_code,
+                loop_id=loop_id,
+                step=step,
             )
             raise
 
@@ -697,6 +709,7 @@ class ModelGateway:
                     "latency_ms": completion.latency_ms,
                     "response_chars": len(completion.content),
                     "tool_call_count": len(completion.tool_calls),
+                    **context,
                 },
             ),
         )
@@ -769,7 +782,14 @@ class ModelGateway:
         error_type: str,
         detail: str,
         status_code: int | None = None,
+        loop_id: str = "",
+        step: int = 0,
     ) -> None:
+        context: dict[str, object] = {}
+        if loop_id:
+            context["loop_id"] = loop_id
+        if step > 0:
+            context["step"] = step
         self.events.append(
             run_id,
             EventIn(
@@ -784,6 +804,7 @@ class ModelGateway:
                     "status_code": status_code,
                     "latency_ms": _elapsed_ms(started),
                     "policy_fingerprint": decision.policy_fingerprint,
+                    **context,
                 },
             ),
         )

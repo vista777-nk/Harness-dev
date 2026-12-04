@@ -6,6 +6,22 @@ All notable changes to Harness are documented in this file.
 
 ### Changed
 
+- T-020 D1 真实模型验收运行（2026-12-04，纯文档记录）：以打包 exe 与 Qoder
+  应用内浏览器，在专用项目 `d1-acceptance` 上对真实 `deepseek-chat` 完成 4 个
+  run——只读自动执行与授权撤回（台账 3 次 / 4,632 tokens）、墙钟 20 秒在等待
+  批准时过期、`max_steps=2` 步数硬闸，以及授权生效时 `run_command` 仍需人工
+  批准/执行并成功（stdout `D1-MANUAL-OK`，grant 以 `completed` 结束）。证据
+  `build/d1-acceptance-evidence/`（仓库忽略）；同步 WORKBOARD 3.27、STATUS、
+  TDR-020 §7.1 与 README。本轮未改代码或前端，未重建分发包。
+- 文档整理与规则收口（2026-12-04，纯文档）：`AGENTS.md` 升 **0.5**，新增**红线 9**
+  （代码/前端/打包配置/随包资源变更后必须当天重建并复验三份分发包；纯文档豁免但
+  须在回复中说明），并同步 T-019 后回归口径 **233 passed / 1 skipped**、前端
+  **68 passed / 13 文件**（已验收基线仍为 231 / 67，待 T-019 验收后切换）；
+  `docs/COLLABORATION.md` 升 **0.2**，把 `dev/main` 旧分支口径收敛为当前单人
+  `main` 小步提交，并在审查清单加入分发包检查；README 补 TDR-020 索引与
+  `Harness-linux-x86_64` 同步状态；STATUS/WORKBOARD 更新提交号、包状态、待决策
+  项与文档整理记录；TDR-019 实施记录补充副本同步注记。本轮未改代码或前端，
+  未重建分发包。
 - 新增 [TDR-020 有限自治与子代理委派（含工作流台账）](docs/decisions/TDR-020-autonomy-subagent-delegation.md)
   **骨架（`Draft`，与用户讨论中，未批准、无实现）**：用户 2026-12-04 拍板十三项——
   授权粒度取**混合**（`list_files`/`read_file` 在授权范围内自动执行，`run_command`
@@ -79,9 +95,6 @@ All notable changes to Harness are documented in this file.
   T-016B Workspace v1 实现阶段、T-018/T-019/T-020 建议顺序，并新增会话交接快照
   `docs/HANDOFF-2026-12-02.md`。该文档同步本身没有代码或测试变化；分发包随后
   按当前源码再次重建并冒烟，见 T-015C 条目与 `WORKBOARD.md` 3.17。
-
-### Changed
-
 - T-016B2 经用户批准（2026-12-04，回复“批准 T-016B2，继续推进吧”）：
   WORKBOARD/STATUS/TDR 实施记录状态改为 `Done`，`AGENTS.md` §6 测试基线经
   批准同步为 **205 / 62（13 文件，mypy 25）**；实现与文档已随
@@ -89,6 +102,20 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-020 D1 有限自治与分类 Token 台账（2026-12-04 实现；单测、三份分发包
+  与打包 UI 冒烟通过；真实模型验收运行见本节同日记录）：单次 run 只读授权绑定
+  `list_files`/`read_file`，自动批准执行后自动继续；`run_command` 仍逐次批准与
+  执行。步数上限与墙钟（最长 900 秒，含审批等待）为硬闸，总 token 为软闸；
+  供应商未报 usage 记 `usage_unknown` 且不估算。撤回即时取消待批准/已批准与
+  只读动作，过期由看门狗停止，后台重启使活动授权失效；`local_only`、无工作区
+  与未启用工具拒绝签发。只读自动执行仍写 `action.*` 事件（`approval_source=grant`）
+  与审计，不含密钥。新增 `POST /api/runs/{run_id}/agent/grant/revoke` 与
+  `GET /api/usage`：台账从事件日志配对请求与结果，按项目/任务/模型/工具/数据
+  类别聚合，缺失 usage 不算 0，未决调用显式列出。前端 Agent 面板增加授权开关、
+  墙钟输入、倒计时与撤销，新增 Token 台账折叠面板，动作面板显示“授权自动”徽标。
+  回归 **244 passed / 1 skipped**、前端 **75 passed / 14 文件**、mypy 26 源文件；
+  三份分发包按本源码重建并冒烟，哈希见 `docs/STATUS.md` 第 2 节与
+  `docs/WORKBOARD.md` 3.27。
 - 新增 T-019 执行边界加固（2026-12-04 实现；真实 Windows/WSL2/POSIX、三份
   分发包与 UI 冒烟通过；**待用户验收**）：Windows 本机在 `Popen` 后立即绑定
   Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），超时/取消/后台关闭用
@@ -113,7 +140,7 @@ All notable changes to Harness are documented in this file.
   `process_guard`。headless Edge UI 冒烟 9 项检查全 true，1440/390 无横向
   溢出、控制台 0 error（`build/ui-smoke-t019/`，仓库忽略）。**不是沙箱**：
   无网络/文件系统隔离；Job 绑定竞态与 `setsid` 逃逸不保证捕获；SSH 远端仍
-  可能残留；`dist/Harness-linux-x86_64` 未按 T-019 同步。
+  可能残留；`dist/Harness-linux-x86_64` 已同步为同一 T-019 one-file（同哈希）。
 - 新增 T-018 只读文件工具 v0（2026-12-04 实现；三份分发包与 headless Edge UI
   冒烟通过；同日用户验收，状态 `Done`）：模型可通过项目工具白名单提议 `list_files` 与
   `read_file`，沿用待批准动作、逐次审批与执行三段式；文件动作同步执行，
@@ -662,7 +689,7 @@ All notable changes to Harness are documented in this file.
   `data/evidence/t010-live-2026-11-29.json`、`t010-ui-2026-11-29.{png,txt}`、
   `t010-backend*.log`（仓库忽略）。
 
-### Changed
+### Changed（早期条目，2026-12-02 及更早）
 
 - 2026-12-02 按 T-015A 源码重建三份分发包，修复此前只更新 `src/harness/web`
   而未更新 `.exe`/`.deb` 的遗漏：`dist/Harness.exe` **21,576,931 字节**
@@ -719,6 +746,9 @@ All notable changes to Harness are documented in this file.
 
 ### Fixed
 
+- 同步 `dist/Harness-linux-x86_64` 为 T-019 one-file（**24,101,688 字节**，
+  SHA-256 `8ff5dccd0f5bfafe04caebe99810ad8cd30855f3446e51acfe8f2abc07895c09`），
+  此前副本仍为 T-018 产物；现与 `dist/Harness` 哈希一致。
 - 修复 Gitea 仓库详情把慢响应误报为“隧道未连接”：`RZTL/RZTL` 的提交列表默认
   携带 diff 统计/验证/文件明细，响应约 965 KB、耗时约 9 秒，超过原 6 秒统一
   超时。现在 `/commits` 显式请求 `stat=false&verification=false&files=false`
@@ -769,19 +799,20 @@ All notable changes to Harness are documented in this file.
   会因推理预算耗尽返回空正文（`finish_reason=length`），UI 如实显示。
 - 策略检查返回 403 时浏览器控制台会记录资源加载错误，属预期网络日志，不是 JS 异常。
 - 交接书与初始提交 `a675fda` 仍含本机绝对路径；开源前需决定是否清理历史。
-- `docs/COLLABORATION.md` 仍保留 `dev/main` 旧分支口径，与当前单人 `main` 模式待收敛。
 - T-006 恢复只支持最新检查点；不探活外部进程、不自动重放/重试、不校验产物；
   无检查点分支、回滚、删除或保留策略；损坏检查点事件显式失败（API 500），
   尚无隔离/修复工具。Ubuntu 未验证。
 - 本机动作运行时不是沙箱：命令以当前 Windows 用户权限运行，可读写项目根以外的
-  文件并自行联网；无网络/资源隔离；超时/取消只终止直接子进程，孙进程可能存活；
-  强制杀死后台后不探活、不接管；argv 密钥检查只是形态启发，输出与环境不扫描；
-  无自动重试、文件读写工具；Agent 循环为人工逐步推进（T-011），无自动继续、
-  自动执行、多工具或并行工具。
+  文件并自行联网；无网络/资源隔离；T-019 起超时/取消/后台关闭终止 Windows Job、
+  POSIX 或 WSL2 进程组并确认时记 `process_tree_terminated`，但 Job 绑定竞态与
+  `setsid` 逃逸不保证捕获，SSH 远端仍可能残留；强制杀死后台后不探活、不接管；
+  argv 密钥检查只是形态启发，输出与环境不扫描；无自动重试、文件写入工具；
+  Agent 循环为人工逐步推进（T-011），无自动继续、自动执行、多工具或并行工具。
 - T-010 动作运行时已由用户验收并提交为 `6922979`；验收临时数据在
   `data/t010-live`（仓库忽略）。
 - T-011 Agent 循环仍是人工逐步推进：无自动继续、自动执行、多工具/并行工具与
-  文件读写工具；token 上限依赖供应商 usage，未知时只按步数限制；transcript 存
+  文件写入工具（T-018 已补只读 `list_files`/`read_file`）；token 上限依赖供应商
+  usage，未知时只按步数限制；transcript 存
   本机 SQLite（含提示词与有界工具输出），无保留策略或内容扫描；同任务只允许
   一个活动循环；Ubuntu 与 OpenAI 真实工具调用未验证。T-011 已于 2026-12-02
   通过用户复核。验收临时数据在 `data/t011-live`（仓库忽略）。
