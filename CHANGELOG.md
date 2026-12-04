@@ -6,6 +6,60 @@ All notable changes to Harness are documented in this file.
 
 ### Changed
 
+- 新增 [TDR-020 有限自治与子代理委派（含工作流台账）](docs/decisions/TDR-020-autonomy-subagent-delegation.md)
+  **骨架（`Draft`，与用户讨论中，未批准、无实现）**：用户 2026-12-04 拍板十三项——
+  授权粒度取**混合**（`list_files`/`read_file` 在授权范围内自动执行，`run_command`
+  与任何写入仍逐次审批）；**合并 T-020 有限自治与 T-021 子代理为一份 TDR**，统一
+  授权范围、预算与停止；**子代理为一等 run**（携带 `parent_run_id`/`delegation_id`，
+  可按任务 ID 接回）；**v1 沿用现有三工具**，文件写入工具另立 TDR；**授权绑定
+  单次 run / 委派、结束即失效**（不做项目级常驻授权，跨天续跑与后台重启后必须
+  重新授权）；**预算硬闸＝步数 + 墙钟时长、token 只作软闸**（usage 缺失显式记
+  `usage_unknown`、不得按 0 计），**v1 递归深度 1、并发 2**，达上限拒绝新启动；
+  **硬闸默认树级累计 12 步、墙钟 900 秒**（12＝2 × 单循环默认 6，步数按所有子
+  代理累计；单循环 `max_steps` 默认 6/1–12 与单动作 `timeout_seconds` 默认
+  300/1–3600 不变）；**墙钟计入排队与等待人工审批时间**（连续计时不暂停，人离开
+  超 900 秒即停止、grant 失效须重新授权，UI 须显示剩余步数与剩余墙钟）；
+  **`usage_unknown` 不按字符估算 token**（只显式标记，总量须标明可能不完整）；
+  **写显式 `delegation.interrupted`**（后台启动恢复留证，DSH 式推断只作台账投影
+  兜底）；**预留 `task_id`/`owner`/`depends_on`/`ready`**（v1 只预留不启用、恒空，
+  D5 agent team 任务板才写入与解释，参照 T-017 预留 `workspace_id`）；
+  **只读自动执行每次仍写可见事件、撤回即时生效**（沿用 `action.*` 并标明批准
+  来源为 grant，撤回后不再启动新自动动作、运行中只读动作终止留证、待批准动作
+  作废）；**编号与立项顺序确认**（TDR-020 覆盖 T-020/T-021，分类 Token 台账与
+  D1 同批，分层记忆建议先行）。
+  台账事件契约借 DSH 四事件并落到本仓库命名
+  （`delegation.started/member_started/member_ended/ended` + `interrupted`）；
+  台账为派生投影、事实源不变；树级预算、并发与深度上限、
+  会话树终止（SSH 仍 `unknown`）、按工作区隔离与 `CloudEgressGate` 复用；明确
+  `local_only` 项目受本地模型（Ollama）缺失阻塞；分阶段 D1 有限自治 → D2 台账与
+  单子代理 → D3 并行（并发 ≤2）与树级预算 → D4 子代理树 UI → D5 agent team
+  任务板；§6.1 记本轮已决九条、§6.2 剩 3 项未决事项。D1 前置为 T-019 验收。
+  同时记录不做用户可编排 DAG/定时流水线。
+- 能力缺口提醒文档化：[WORKBOARD](docs/WORKBOARD.md) 新增 §5.2「能力缺口清单
+  （提醒：勿因当前任务而遗忘）」，分 A「交接书硬要求、目前完全缺失」10 项
+  （分层记忆、Token 方案对比、外部状态核实、大型代码工程能力、文件写入工具、
+  插件/SDK/多语言桥、多供应商与本地模型、工程软件适配器与桌面控制、长任务性能
+  监视、剩余 5 个验收样本）、B「DSH 有、值得抄且成本低」7 项（轨迹耗时表、
+  对话流+流式+工具卡片、Markdown/高亮/Diff、审批与提问接管输入框、文件树与
+  文档图片预览/附件视觉输入、统一设置页、密钥掩码与 @ 引用/斜杠命令/快捷键/
+  目录选择器）、C 已确认不做与后续引入；[STATUS](docs/STATUS.md) §6 新增第 8 条
+  指向该清单，要求认领新任务前先读。无代码或测试变化。
+- 范围决策文档化（2026-12-04 用户拍板，无代码或测试变化）：对照交接书与 DSH
+  参考包做差距评审后，用户确认**滚动几何暂不引入**；**不做**插件市场、定时
+  任务、语音输入、消息点赞/点踩、产品遥测与账户计费；**子代理树 / agent team
+  为后续引入方向**（尚未实现，前置为 T-019 进程树终止、分层记忆与
+  分类 Token 台账，骨架已起草见上方 TDR-020，定义委派授权/树级预算与停止/
+  工作负载隔离/会话树终止，委派授权必须复用 `CloudEgressGate`）；**账户计费不做但分类 Token 台账
+  保留为需求**（本机按项目/任务/模型/工具与数据类别统计 token 与耗时，含失败、
+  重试与返工，不含余额/价格/云账户/上报，尚未实现）。记录写入
+  [TDR-014](docs/decisions/TDR-014-workbench-ui.md) §2.3、
+  [WORKBOARD](docs/WORKBOARD.md) §4.1（含待用户决策 7）、
+  [STATUS](docs/STATUS.md) §7 与 README「边界」。同时记录代理论证并**经用户
+  同日采纳**：DSH `ui-workflow-run` 是子代理运行的持久台账层
+  （四类事件折叠、`phase` 分组、`childId` 导航、无 run-end 且 Turn 以
+  interrupted/forked 关闭时推断中断），与 `ui-subagent` 导航层、`ui-agent-team`
+  协作层属同一子系统三层；用户采纳台账层作为子代理立项第一层，不做用户可编排的
+  DAG/定时流水线。参考包只含 client 半边，host 引擎不在副本内，相关行为未验证。
 - 文档收口（T-017 验收，2026-12-04）：新增
   [TDR-017 工作记忆与检索 v1](docs/decisions/TDR-017-memory-retrieval.md)
   （补记仅元数据、本机 FTS5、确定性续跑与 `workspace_id` 预留决策）；README
