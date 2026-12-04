@@ -1,7 +1,7 @@
 # Harness 当前状态（唯一事实源）
 
 > **权威性**：本文件是仓库“当前能力、验证结果与工程债”的唯一事实源。
-> 最近核实：2026-12-04（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；T-017 工作记忆与检索 v1（仅元数据）已实现、通过本机 API/UI 冒烟并经用户验收，三份分发包已按 T-017 重建；TDR-016 已评审，T-016B1 工作区登记/只读探测/API/UI 与 `run.workspace_id` 已实现；T-016B2 工作区执行目标（`run_command` 路由、Windows 本机与 WSL2 显式执行、`workspace.command` 审计）已实现，真实 Windows/WSL2 执行与取消、三份分发包复验通过，2026-12-04 已由用户批准（改动待提交）；T-016C SSH 只读工作区（系统 OpenSSH + SFTP、严格主机密钥、远端符号链接二次校验、逐次授权与审计）已实现，并在用户授权的真实实验室主机完成探测、目录列表与 UTF-8 文件读取（含审计、未授权与越界拒绝），单测与三份分发包复验通过；真实主机密钥变化与断线仍未验证，待用户验收；Windows/WSL2 文件读写、SSH 命令执行、进程树与桌面能力尚未实现；T-016–T-020 为建议顺序；T-007 待定**。
+> 最近核实：2026-12-04（Qoder）。阶段：**M0.2 与 T-003/004/005/006/008/009/010/011/012/013 已用户验收；T-014 UI 刷新待视觉复核；T-015A 只读连接与浏览、T-015B 克隆与本机工作区、详情超时修复已由用户验收；T-015C 分支/提交/推送/PR 已实现并通过本机 UI 冒烟，三份分发包已按 T-015C 重建并冒烟，真实远端 push/PR 待用户逐次授权验收；T-017 工作记忆与检索 v1（仅元数据）已实现、通过本机 API/UI 冒烟并经用户验收，三份分发包已按 T-017 重建；TDR-016 已评审，T-016B1 工作区登记/只读探测/API/UI 与 `run.workspace_id` 已实现；T-016B2 工作区执行目标（`run_command` 路由、Windows 本机与 WSL2 显式执行、`workspace.command` 审计）已实现，真实 Windows/WSL2 执行与取消、三份分发包复验通过，2026-12-04 已由用户批准（改动待提交）；T-016C SSH 只读工作区（系统 OpenSSH + SFTP、严格主机密钥、远端符号链接二次校验、逐次授权与审计）已实现，并在用户授权的真实实验室主机完成探测、目录列表与 UTF-8 文件读取（含审计、未授权与越界拒绝），单测与三份分发包复验通过；以临时 `known_hosts` 模拟的主机密钥不匹配与本机代理切断连接均失败关闭，以及真实成功路径的 1440/390 UI 冒烟（只列目录、不读正文）均已通过，待用户验收；Windows/WSL2 文件读写、SSH 命令执行、进程树与桌面能力尚未实现；T-016–T-020 为建议顺序；T-007 待定**。
 > 更新规则：任何能力声明必须附命令、日期与证据路径；没有当天运行就写“未验证”。
 > 设计输入见 [交接书](../Harness项目搭建交接书.md)，它不是当前状态。
 
@@ -127,8 +127,15 @@ OpenSSH 强制 `BatchMode=yes`、`PreferredAuthentications=publickey`、
 远程 `ls -l` 的掩码权限位 `-rw-******` 暴露解析缺陷，已修正并新增回归测试。
 Python **215 passed**、前端 **65 passed / 13 文件**；Windows exe、Linux one-file
 与 `.deb` 解包二进制均复验 health/静态资源/401/bootstrap、SSH 失败关闭与
-`--stop`。真实主机密钥变化与传输中断仍未验证；**Windows/WSL2 文件读写、SSH
-命令执行（T-016D）、进程树控制与桌面能力仍未实现，不得宣称三端工作区完整可用。**
+`--stop`。随后在不改动服务器的前提下完成两条失败路径（客户端真实执行）：临时替换
+`known_hosts` 使探测返回 `ssh_host_key_mismatch`（无传输、无正文、假私钥已
+删除）；本机 TCP 代理在读取 16 KiB 后切断连接，读取返回 502
+`ssh_unreachable`，审计 failed/explicit/0 字节且无正文，未自动重试。真实成功
+路径已用打包版在 headless Edge 完成：探测可达、根目录 5 项、`学习笔记` 1 项、
+两次授权确认、无文件预览、1440×960 与 390×844 均无横向溢出、无控制台错误；
+审计 1 条 probe ok + 2 条 list explicit ok，无正文。**Windows/WSL2 文件读写、
+SSH 命令执行（T-016D）、进程树控制与桌面能力仍未实现，不得宣称三端工作区
+完整可用。**
 2026-12-02 已按 T-015B 源码重建 Windows `dist\Harness.exe` 与 Linux
 one-file/`.deb`；新包包含全宽代码工作区，Windows 包已复验 health、静态资源、
 未认证 Gitea 接口与 `--stop`，Linux 包已复验 one-file/.deb 哈希一致及
@@ -193,10 +200,10 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 工作区 UI（T-016B2） | Windows 通过；打包 exe + 应用内浏览器 | 新建任务选择工作区后项目自动继承并锁定，任务详情显示 `workspace_id`；动作面板显示 WSL 目标根 `/home/chisato/...` 与发行版 Ubuntu-26.04；真实 WSL 动作返回 `UI-WSL-OK`、退出码 0；4 张截图、0 控制台错误，后台经 `--stop` 停止并删除 WSL 临时根。证据 `build/ui-smoke-t016b2/ui-smoke.json`、`01-workspace-bound.png`…`04-wsl-succeeded.png` | 仅覆盖成功路径；失败提示与窄屏未在 UI 复验（单测覆盖部分）；Ubuntu 桌面未验证 |
 | 分发包重建（T-016B2） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | 按 T-016B2 源码重建：`dist/Harness.exe` **21,665,669 字节** SHA-256 `d6d88325c5de1967cf6a414eea051d1a4976611ea8968ad9d698e54fca7079c3`；`Harness-linux-x86_64`（与 `dist/Harness` 同步）**24,058,408 字节** SHA-256 `bada4a08c24b3d8fcb0dab0d1d46d47a31f0afc73d1105e9079c7221d04583ac`；`.deb` **23,725,758 字节** SHA-256 `fb7249556bfa9927a807347a2e77b211276cd6e4c48e97370469e0df6832c6fc`。Windows 包覆盖 health、根页面/静态资源（含 `/api/workspaces` 与“工作区”文案）、未认证 401、bootstrap、`run=true` 探测、WSL 成功/取消（`stop_result=unknown`）、旧路径回归与 `--stop`，摘要 `build/win-verify-t016b2-exe.json`。Linux one-file 与 `.deb` 解包二进制覆盖 health/静态资源/401/bootstrap、本机执行写入 `linux-target.txt`、取消 `direct_child_terminated`、旧路径回归、审计无 argv 与端口释放，摘要 `build/linux-evidence-t016b2/onefile.json`、`deb.json`；日志 `build/linux-build-t016b2.log`、`linux-verify-t016b2-{onefile,deb}.log`、`linux-deb-info-t016b2.txt` | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名 |
 | UTF-8 | 中文标题/项目经 API 写入并用字节检查确认 UTF-8 正确 | Git Bash 控制台按 GBK 显示会乱码，属终端显示问题，不是数据问题 |
-| SSH 只读与失败关闭（T-016C） | Windows 本机失败关闭通过；真实实验室主机探测/列表/读取通过 | 打包 exe 对 `127.0.0.1:1` 返回 `ssh_unreachable`、能力全 false；未授权 list 400、授权后 502；审计 failed/explicit、无 content（home `build/package-verify-win-t016c-exe-1796341889`，端口 4279）。真实主机 `bit118@10.50.84.132:7000`（根 `/data2/projectDir/vista/project1/d2l-zh`，临时 home `build/harness-t016c-live-s5hojkxp`，端口 30066）：Windows OpenSSH + ssh-agent 探测 `reachable/root_exists=true`，Ubuntu 20.04.6 LTS、Python 3.11.7、Git 2.25.1，能力 `probe/read/git=true`、`run/write/process/desktop=false`；根列表 5 个目录，子目录 25/25/26/25/1 项；授权读取 `学习笔记/00-导论讲义.md` 29,068 字节、UTF-8 14,448 字符、SHA-256 `f7b92d0f8a2a68ca3abc888b48a4b9939ae5db7bb60fa4e7363c6aa48e87226c`；未授权 read 与 `../outside.txt` 越界均为 400；全部 list/read 审计均 explicit、无 content，2 次 read 中首次 failed、修复后成功。首次读取因远程 `-rw-******` 掩码权限位解析失败，修正后回归通过。证据 `build/live-t016c-{probe-list,children,read}.json`、`build/win-verify-t016c-exe.json`；Linux one-file/`.deb` 通过同一失败关闭检查，日志 `build/linux-verify-t016c-parser-*.log` | 真实主机密钥变化与传输中断未实测（仅单测覆盖映射）；Git Bash 启动时 PATH 可能先命中 MSYS ssh 而无法使用 Windows ssh-agent，本次将 Windows OpenSSH 置前；真实成功路径未重跑 UI 冒烟，窄屏未复验 |
-| 工作区 UI（T-016C） | Windows 失败路径通过；成功路径待复验 | 源码后台 + headless Edge（临时 home `build/ui-smoke-t016c-r4/home`、端口 4285）：SSH 表单（`127.0.0.1:1`、显式 known_hosts）登记成功；探测渲染“不可达 / `ssh_unreachable`”，根路径显示“未知”而非“不存在”，能力全未开放；点击“浏览文件”→“读取目录”出现 1 次授权确认，随后显示连接失败；1440×960 无横向溢出；截图 `build/ui-smoke-t016c-r4/ssh-panel-1440.png`（仓库忽略） | 真实主机成功列表/读取未在 UI 重跑；删除确认与 390 窄屏未复验；真实主机 API 证据见上一行 |
+| SSH 只读与失败关闭（T-016C） | Windows 本机失败关闭、主机密钥不匹配（模拟）与代理断线通过；真实实验室主机探测/列表/读取通过 | 打包 exe 对 `127.0.0.1:1` 返回 `ssh_unreachable`、能力全 false；未授权 list 400、授权后 502；审计 failed/explicit、无 content（home `build/package-verify-win-t016c-exe-1796341889`，端口 4279）。真实主机 `bit118@10.50.84.132:7000`（根 `/data2/projectDir/vista/project1/d2l-zh`，临时 home `build/harness-t016c-live-s5hojkxp`，端口 30066）：Windows OpenSSH + ssh-agent 探测 `reachable/root_exists=true`，Ubuntu 20.04.6 LTS、Python 3.11.7、Git 2.25.1，能力 `probe/read/git=true`、`run/write/process/desktop=false`；根列表 5 个目录，子目录 25/25/26/25/1 项；授权读取 `学习笔记/00-导论讲义.md` 29,068 字节、UTF-8 14,448 字符、SHA-256 `f7b92d0f8a2a68ca3abc888b48a4b9939ae5db7bb60fa4e7363c6aa48e87226c`；未授权 read 与 `../outside.txt` 越界均为 400；全部 list/read 审计均 explicit、无 content，2 次 read 中首次 failed、修复后成功。首次读取因远程 `-rw-******` 掩码权限位解析失败，修正后回归通过。失败路径（客户端真实执行；不改服务器）：临时假 `known_hosts` 使探测返回 `ssh_host_key_mismatch`（`build/live-t016c-hostkey.json`，无传输/无正文，假私钥已删除）；本机 TCP 代理读取 16 KiB 后切断，读取返回 502 `ssh_unreachable`，审计 failed/explicit/0 字节/无正文、未自动重试（`build/live-t016c-disconnect.json`）。证据另见 `build/live-t016c-{probe-list,children,read}.json`、`build/win-verify-t016c-exe.json`；Linux one-file/`.deb` 通过同一失败关闭检查，日志 `build/linux-verify-t016c-parser-*.log` | 真实成功路径已在 UI 冒烟（仅列目录，见下行）；Git Bash 启动时 PATH 可能先命中 MSYS ssh 而无法使用 Windows ssh-agent，本次将 Windows OpenSSH 置前；主机密钥不匹配/代理断线由 API 证据覆盖，未在 UI 重复；Ubuntu 原生未复验 |
+| 工作区 UI（T-016C） | Windows 通过；失败路径与真实成功路径（仅列目录）均通过 | 失败路径（源码后台 + headless Edge，home `build/ui-smoke-t016c-r4/home`、端口 4285）：SSH 表单（`127.0.0.1:1`、显式 known_hosts）登记成功；探测渲染“不可达 / `ssh_unreachable`”，根路径显示“未知”而非“不存在”，能力全未开放；点击“浏览文件”→“读取目录”出现 1 次授权确认，随后显示连接失败；1440×960 无横向溢出；截图 `build/ui-smoke-t016c-r4/ssh-panel-1440.png`。成功路径（打包 `dist/Harness.exe` SHA-256 `bf1759…`，临时 home `build/ui-smoke-t016c-r5/home`、端口 51502）：探测“可达”且读取能力可见；根目录 5 项（`mxnet`/`paddle`/`pytorch`/`tensorflow`/`学习笔记`），进入 `学习笔记` 后 1 项 `00-导论讲义.md`；两次 `window.confirm` 均显示目标/根/路径；未出现文件预览，未读取正文；1440×960 与 390×844 均 `scrollWidth=innerWidth`（390），控制台 0 error；审计 1 条 probe ok + 2 条 list explicit ok，无 content；`--stop` 后 runtime 删除、端口释放。截图 `build/ui-smoke-t016c-r5/ssh-panel-{1440,390}.png`，结果 `ui-result.json`、`ui-summary.json`、`smoke.log`（仓库忽略） | UI 只列目录，未读取文件正文；主机密钥不匹配（模拟）/代理断线由 API 证据覆盖、未在 UI 重复；删除确认仅由前端测试与既有失败路径覆盖；原生 Ubuntu 未复验 |
 | 分发包重建（T-016C 解析修复） | Windows 本机与 WSL Ubuntu 重建/冒烟通过；原生未复验 | `dist/Harness.exe` **21,679,719 字节** SHA-256 `bf1759cea22b5e47ebfc3b10dc2316e75ad49fe41a16f3f727c5c4831773ad8b`；`Harness-linux-x86_64`（与 `dist/Harness` 同步）**23,904,904 字节** SHA-256 `47c4908ffaa5f8c4140ccbfb6075ed1df08437f37f6b238cfcd62543a9ec84e7`；`.deb` **23,566,050 字节** SHA-256 `e0846bd5540a7fdc371bf8006939786390dcee798716654d200b64f375733e67`。Windows 包验证新资源 `index-Dt-_08wS.js`/`index-Bp7S18zZ.css`、未认证 401、bootstrap、SSH 失败关闭、WSL 探测与 `--stop`；Linux one-file 标准 `verify.sh` 端口 60399、T-016C 检查端口 50339，`.deb` 标准 54085、T-016C 46583，均通过；`.deb` 解包二进制哈希与 one-file 一致。Windows 摘要 `build/win-verify-t016c-exe.json`，日志 `build/win-build-t016c-fix.log`、`build/linux-build-t016c-parser-fix.log`、`build/linux-verify-t016c-parser-*.log` | 未在原生 Ubuntu 桌面复验；未执行 `apt install`/卸载，桌面菜单、系统浏览器、zenity、Secret Service 未复验；产物均未签名 |
-| 仓库复检 | 最新提交 `ffc01c1`（T-016C 实现，`main` 与 `origin/main` 同步）；T-016B2 已获用户批准（2026-12-04）；T-016C 已完成真实实验室探测/列表/读取与三份分发包复验，待用户验收；认证误报修复、SFTP 掩码权限解析修复与文档更新**尚未提交、未推送**——涉及 `CHANGELOG.md`、`README.md`、`docs/STATUS.md`、`docs/WORKBOARD.md`、`docs/decisions/TDR-016-workspace-model.md`、`src/harness/workspaces.py`、`tests/test_workspaces.py`、前端 `WorkspacePanel(.test).tsx` 与构建产物 `src/harness/web/{index.html,assets}` | `git status --short --branch`、`git log -3 --oneline`（2026-12-04） |
+| 仓库复检 | 最新提交 `aa886f9`（T-016C 认证/解析修复与真实主机验证，`main` ahead 1，尚未推送）；T-016B2 已获用户批准（2026-12-04）；T-016C 已完成真实实验室探测/列表/读取、主机密钥不匹配（模拟）与代理断线失败关闭、真实成功路径 1440/390 UI 冒烟与三份分发包复验，待用户验收；本次主机密钥/断线/UI 证据与文档更新**尚未提交、未推送**——仅涉及 `CHANGELOG.md`、`README.md`、`docs/STATUS.md`、`docs/WORKBOARD.md`、`docs/decisions/TDR-016-workspace-model.md` | `git status --short --branch`、`git log -2 --oneline`（2026-12-04） |
 
 ## 3. 环境事实（本机）
 
@@ -228,7 +235,7 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | SSE | ✅ 基础 | `after` 回放、断线自动重连 | 未处理 `Last-Event-ID`；客户端按 seq 去重 |
 | 产物 | ✅ 基础 | SHA-256 内容寻址、去重、base64 上传、下载 | 无大文件流式上传；无保留策略 |
 | Web UI | ✅ 基础（T-017 已验收；T-014/T-015C 视觉待复核） | React 19 + TypeScript 5.9 + Vite 7；任务列表、创建、状态更新、事件时间线、人工备注、SSE 实时追加、模型凭证、数据出机策略展示与检查、模型探测与真实调用面板（回复/usage/延迟/request id/错误）、检查点面板与恢复确认表单、项目登记与动作面板（提议/批准/拒绝/执行/取消、结果与产物链接）、Agent 循环面板（启动、transcript、工具结果、继续与取消）、Gitea 面板（连接状态、仓库、分支、提交、开放 PR/Issue、本机工作区与克隆表单）、工作区面板（登记、列表、只读探测、删除与能力矩阵、任务与动作的执行目标展示）、检索面板（索引状态、关键词检索、项目时间线、续跑摘要与重建）、全宽代码工作区（fetch/pull/变更/diff、分支创建、逐文件提交、推送与 PR 创建）、`?run=` 深链与按任务 ID 接回、401 引导与失败重试；T-014 起为三栏工作台（任务导航 / 详情 / 运行控制），右栏八标签，语义 token 与系统/手动明暗主题，检查点/执行区可折叠，`≤1120px` 抽屉、`≤820px` 单列；1440/1024/390 视口实测无横向溢出 | T-017 检索面板已由用户验收（2026-12-04）；T-016B1/B2 工作区面板、绑定与目标展示已由用户批准（2026-12-04）；T-014 视觉方向与 T-015C 写操作 UI 待用户复核；T-014/T-017 截图由 headless Edge CDP 生成（应用内浏览器本次 viewport 0x0），未取得应用内截图；真实浏览器 E2E 未自动化；Ubuntu 未单独复验 |
-| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **62 项**（13 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
+| 前端工程 | ✅ 基础 | `frontend/` 源码 + `src/harness/web` 构建产物；Vitest **65 项**（13 文件）；tsc strict；资源带内容哈希 | `npm run dev` 未配置 API 代理；Node 升级需重新验证依赖约束 |
 | 凭证存储 | ✅ Windows 基础 | OS 凭证库（`harness:<provider>:<profile>`）、本机 UI 保存/轮换/删除、掩码与指纹、审计不含密钥、fail closed | Ubuntu/Secret Service 未验证；CI 临时环境变量 key 路径未实现；无凭证使用历史/轮换记录 |
 | 模型适配 | ✅ Windows 基础 | 固定 provider 注册表（`deepseek`、`openai`）；任务级 `POST /api/runs/{run_id}/model/chat`；发送前强制 `CloudEgressGate`（提示词恒按 `prompt` 检查）；拒绝时不读密钥不发请求；事件只记录模型、参数、usage、延迟、request id 与错误；探测写 `model.probe` 审计；Windows 真实 DeepSeek 调用与 400 错误路径已验证；T-011 起支持 OpenAI 兼容 `tools` / `tool_calls`（真实 DeepSeek 工具调用已验证） | OpenAI 真实调用与工具调用未验证；Ubuntu 未验证；无流式、多轮自由对话、响应持久化、重试、代理与成本控制 |
 | Agent 循环 / 工具 | ✅ Windows 本机验收通过（T-011 Done，TDR-011 Accepted） | 模型只能按项目白名单提议至多一个 `run_command`；Harness 校验后创建待批准动作，循环不批准、不执行；用户批准/执行后手动继续，回填 stdout/stderr 前 2 KiB 与元数据；步数 1–12、总 token 1–200000、单次 1–8192；首步出机类别 `prompt`，含工具结果后加 `logs`+`metadata`，每步都经过策略；失败不自动重试；后台重启把 `requesting` 循环标为 `interrupted` 且不重放；真实模型与 UI 两轮循环已验证 | **不是自主 Agent**：无自动继续、自动执行、多工具/并行工具、文件读写工具、流式、循环分支/回滚、成本控制；token 上限依赖供应商 usage，未知时只按步数；transcript 存 SQLite，无保留策略与内容扫描；Ubuntu、OpenAI 工具调用未验证 |
@@ -238,7 +245,7 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
 | 检查点与恢复（T-006） | ✅ Windows 本机验收通过（用户已验收关闭，`8a8a711`） | 后台启动把残留 `running` 标为 `interrupted` 并写事件；检查点存为 `run.checkpoint`；恢复只接受最新检查点、已核实外部状态与非空依据；绕过恢复接口直接 PATCH `running` 返回 409；`?run=` 与任务 ID 接回；真实进程重启与 UI 恢复均已实测 | 不探活外部进程、不自动重放/重试、不校验产物；仅最新检查点，无分支/回滚/删除；Ubuntu 未验证 |
 | 本机动作运行时（T-010） | ✅ Windows 本机验收通过（用户已验收，`6922979`） | 项目根登记（`home/projects.json` 严格校验）；`run_command` 工具白名单；提议不执行，逐次审批后单独执行；cwd 与相对可执行文件限制在项目根；裸命令 `shutil.which`；argv 已知密钥形态拒绝；策略预检；超时/取消只终止直接子进程；stdout/stderr 各 1 MiB 上限并保存为内容寻址产物；重启把 `running` 动作标为 `interrupted` 且不重放；真实 API、强杀重启与 UI 验收通过 | **不是沙箱**：当前 Windows 用户权限，可读写项目根外文件并自行联网；无网络/资源隔离；超时/取消不保证终止孙进程；argv 密钥检查只是形态启发，输出不扫描；无自动重试；Ubuntu 未验证 |
 | Gitea 集成（T-015A/B 已验收，T-015C 待远端写验收） | ⚠️ T-015A/B 已实机验收；T-015C 本机写操作与 UI 冒烟通过 | 固定 `http://127.0.0.1:13000`，不管理 SSH 隧道；令牌从 OS 凭证库 `harness:gitea:lab` 读取，只在 `Authorization` 头发送；`/api/gitea/status` 与仓库/分支/提交/开放 PR/Issue 只读接口；无令牌时 200/`configured=false` 且不访问网络；401/403、404、不可达、请求超时、畸形响应均显式分级，令牌不回显；T-015B 新增克隆、本机工作区状态/变更/diff、fetch 与 `pull --ff-only`，脏工作区/detached/非快进一律 409；T-015C 新增写上下文、从显式基线创建分支、逐文件提交（本机身份、拒绝预暂存/未知/忽略/冲突路径）、确认后 push（不 force、不推标签）与创建 PR（只创建，不合并/批准/删除），默认/受保护分支在提交与推送前由 Gitea API 复核；每次 push/PR 写本地审计，审计失败则取消远程写。真实 Gitea 28.4.0 克隆 `RZTL/pilot-sandbox`、fetch、干净 pull、脏工作区拒绝 18/18 通过；`RZTL/RZTL` 详情超时已修复为精简提交请求（约 0.5 秒）；T-015C UI 冒烟用真实回环 Gitea 创建功能分支并提交本机文件成功 | 真实远端 push 与 PR 创建未执行（需用户逐次确认与一次性功能分支）；T-015C 用户视觉/交互验收未完成；令牌 scope 最小化与轮换未验证；原生 Ubuntu 包内 Gitea 操作未验证 |
-| 工作区 / 远程执行 | ⚠️ 登记/探测 + 本机/WSL2 执行（T-016B1/B2 已验收）+ SSH 只读（T-016C 真实主机探测/列表/读取通过，待验收） | `home/workspaces.json` 严格注册表（version 2，兼容 v1）；`windows_local`、`wsl2` 与 `ssh_remote` 登记、列表、详情、删除；Windows/WSL2 只读探测系统/架构/发行版/Shell/Python/Git/根路径；审计 added/removed/probe；`run.workspace_id` 与项目继承；`run_command` 按工作区路由（空 id 保持项目根），WSL2 使用显式 `wsl.exe -d <发行版> --cd <POSIX 目录> --exec <绝对可执行文件>`、无 shell，预检/结束写 `workspace.command` 审计且不含 argv；SSH 使用系统 OpenSSH/SFTP、严格主机密钥、显式 known_hosts、`BatchMode=yes`、单次尝试，探测 + 逐次授权的目录列表/UTF-8 文本读取，`readlink -f` 符号链接二次校验，审计 `workspace.transfer`；前端「工作区」面板与动作目标展示，SSH 每次列目录/读文件需确认。真实 WSL Ubuntu 26.04.1 执行/取消、Windows 本机执行与 Windows/Linux 包内 SSH 失败关闭通过 | **Windows/WSL2 文件读写、SSH 命令执行（T-016D）与远端写、进程树、桌面未实现**；失败预检（`workspace_changed`/`cwd_invalid`/`executable_not_found`）仅单测覆盖；WSL 取消/超时只报告“停止结果未知”；SSH 真实实验室主机的探测/列表/UTF-8 读取已通过，主机密钥变化与传输中断未实测；无环境快照、无文件映射、无沙箱；原生 Ubuntu 未验证 |
+| 工作区 / 远程执行 | ⚠️ 登记/探测 + 本机/WSL2 执行（T-016B1/B2 已验收）+ SSH 只读（T-016C 真实主机探测/列表/读取、失败关闭与 UI 冒烟通过，待验收） | `home/workspaces.json` 严格注册表（version 2，兼容 v1）；`windows_local`、`wsl2` 与 `ssh_remote` 登记、列表、详情、删除；Windows/WSL2 只读探测系统/架构/发行版/Shell/Python/Git/根路径；审计 added/removed/probe；`run.workspace_id` 与项目继承；`run_command` 按工作区路由（空 id 保持项目根），WSL2 使用显式 `wsl.exe -d <发行版> --cd <POSIX 目录> --exec <绝对可执行文件>`、无 shell，预检/结束写 `workspace.command` 审计且不含 argv；SSH 使用系统 OpenSSH/SFTP、严格主机密钥、显式 known_hosts、`BatchMode=yes`、单次尝试，探测 + 逐次授权的目录列表/UTF-8 文本读取，`readlink -f` 符号链接二次校验，审计 `workspace.transfer`；前端「工作区」面板与动作目标展示，SSH 每次列目录/读文件需确认。真实 WSL Ubuntu 26.04.1 执行/取消、Windows 本机执行与 Windows/Linux 包内 SSH 失败关闭通过 | **Windows/WSL2 文件读写、SSH 命令执行（T-016D）与远端写、进程树、桌面未实现**；失败预检（`workspace_changed`/`cwd_invalid`/`executable_not_found`）仅单测覆盖；WSL 取消/超时只报告“停止结果未知”；SSH 真实实验室主机的探测/列表/UTF-8 读取、主机密钥不匹配（临时 known_hosts 模拟）与代理断线失败关闭、真实成功路径 1440/390 UI 冒烟（仅列目录）均已通过；无环境快照、无文件映射、无沙箱；原生 Ubuntu 未验证 |
 | 分层记忆 / 检索（T-017） | ✅ 元数据检索 v1（2026-12-04 用户验收） | 派生 SQLite FTS5（trigram）索引 `data/memory.db`：任务标题、白名单事件摘要与产物名；项目时间线；确定性续跑摘要（固定规则、0 模型调用、不出机）；按 `memory_cursor` 增量同步，可删除重建；FTS5 不可用时显式 `available=false`/503 且不阻塞启动；前端「检索」标签；T-016B1 起 `workspace_id` 可由工作区绑定写入，索引文档同步携带 | **只有元数据**：不索引文件内容、提示词、备注、argv、输出、metadata 或产物正文；无向量/云嵌入；无偏好、项目事实、经验晋升；无保留策略；跨 workspace 检索未实现；Ubuntu 未验证；完整分层记忆未实现 |
 | Python CLI 启动器 | ✅ 基础 | 复用健康后台；PID + `/api/health` + `started_at` 校验；清理过期/损坏 `runtime.json`；`launcher.lock` + `backend.lock` 单实例保护；后台日志落盘；自动打开系统浏览器已由启动器命令实测；复用健康后台时打印已在运行；`--stop` 读取并校验 `runtime.json`，用 Bearer 令牌请求优雅停止并等待 PID 退出，拒绝强制结束 | 无托盘；`--stop` 遇到损坏清单或“PID 存活但健康失败”会拒绝处理；打包版重复启动弹窗与停止入口已由用户验收；Ubuntu 原生未验证 |
 | 桌面打包（Windows） | ✅ Windows 本机验收通过（T-008，2026-12-02） | PyInstaller 6.22.3 one-file `dist\Harness.exe`；冻结态以 `--backend` 复用同一可执行文件启动后台；静态 Web 资产与 keyring 元数据随包；`PYINSTALLER_RESET_ENVIRONMENT=1` 让后台独立解压；health、根页面、静态资源、bootstrap、重复启动复用与过期恢复已实测；重复启动用 Windows `MessageBoxW` 提示，非 Windows 回退控制台，`--no-browser` 不弹窗；工作台顶栏“停止后台”二次确认后调用 `POST /api/shutdown`（需会话），响应后 uvicorn 优雅退出，UI 显示“Harness 已停止”；`dist\Harness.exe --stop` 已在打包版实测，进程、端口与 `runtime.json` 均清理 | 未签名、无安装器/自动更新/托盘；控制台窗口短暂出现；Anaconda `Library/bin` DLL 白名单需随环境升级复核；弹窗与停止入口已由用户验收；Ubuntu 未验证 |
@@ -329,7 +336,8 @@ Windows 11 原生与 Ubuntu 26.04 原生均由用户完成整体验收；WSL 26.
     逐次授权的 SFTP 目录/文本读取，严格主机密钥与远端符号链接二次校验。
     Windows/WSL2 文件读写、SSH 命令执行（T-016D）与远端写、进程树控制、
     插件/MCP 与桌面操作仍未实现；SSH 真实实验室主机的探测/列表/读取已通过，
-    主机密钥变化与断线未实测，不得据此宣称三端工作区完整可用。
+    主机密钥不匹配（临时 `known_hosts` 模拟）与本机代理断线均已失败关闭，
+    真实成功路径 UI 冒烟通过；不得据此宣称三端工作区完整可用。
 
 ## 6. 下一步优先级
 
@@ -402,8 +410,10 @@ TDR-014 仍为 `Proposed`，T-014 视觉方向尚待用户复核。
 系统 OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016 已于
 2026-12-04 审阅后转 `Accepted`；T-016B1 登记/只读探测与 T-016B2
 本机/WSL2 执行目标已实现并验收（B2 改动待提交）；T-016C SSH 只读探测与
-SFTP 目录/文本读取已在真实实验室主机通过，并完成本机/分发包失败关闭验证，
-待用户验收；Windows/WSL2 文件读写、SSH 命令执行、进程与桌面尚未实现。
+SFTP 目录/文本读取已在真实实验室主机通过，并完成本机/分发包失败关闭、主机
+密钥不匹配（临时 known_hosts 模拟）与代理断线、真实成功路径 1440/390 UI
+冒烟，待用户验收；
+Windows/WSL2 文件读写、SSH 命令执行、进程与桌面尚未实现。
 
 2026-12-04 用户拍板 **T-017 v1 只检索元数据**：接受本机 FTS5（无向量、无云
 嵌入）并预留 `workspace_id`；内容检索、向量化与保留/晋升策略留待 v2 决策。
@@ -411,7 +421,8 @@ SFTP 目录/文本读取已在真实实验室主机通过，并完成本机/分�
 任务状态 `Done`；`AGENTS.md` 基线已同步为 189/55。不得据此宣称完整分层记忆
 完成。TDR-016 已评审，T-016B1 与 T-016B2 已实现并验收（B2 改动待提交）；
 T-016C SSH 只读已在真实实验室主机完成探测/列表/读取，并补齐本机/分发包
-失败关闭验证，待用户验收；主机密钥变化与断线仍待真实目标验证。
+失败关闭、主机密钥不匹配（临时 known_hosts 模拟）与代理断线、真实成功路径
+1440/390 UI 冒烟，待用户验收。
 
 待用户决策或授权：
 

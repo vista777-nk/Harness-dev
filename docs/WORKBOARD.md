@@ -1141,7 +1141,7 @@
   通过；实现随 `85bdcc3` 提交，审批与基线文档随 `ffc01c1` 提交。
 - 状态：`Done`（2026-12-04 用户批准）。
 
-### 3.22 T-016C SSH 只读工作区（2026-12-04 实现；真实目标探测/列表/读取通过，待验收）
+### 3.22 T-016C SSH 只读工作区（2026-12-04 实现；真实目标探测/列表/读取、主机密钥不匹配（模拟）/代理断线失败关闭与 1440/390 UI 冒烟通过，待验收）
 
 - 范围（用户 2026-12-04 通过选项确认）：现有实验室主机；仅 ssh-agent/默认
   密钥；探测 + SFTP 只读。不做密码/私钥入库、远端写、命令执行、隧道管理、
@@ -1221,17 +1221,39 @@
     `build/linux-verify-t016c-parser-deb.log`、
     `build/linux-verify-t016c-parser-verify-onefile.log`、
     `build/linux-verify-t016c-parser-verify-deb.log`。
-- UI 冒烟（2026-12-04，headless Edge CDP）：临时 home
+- UI 冒烟（2026-12-04，headless Edge CDP）：失败路径 home
   `build/ui-smoke-t016c-r4/home`、端口 4285；填写 SSH 表单登记成功，列表显示
   `SSH 远端` 与 `researcher@127.0.0.1:1`；探测显示“不可达 /
   `ssh_unreachable`”、根路径“未知”、能力全未开放；点击“浏览文件”→“读取目录”
   出现 1 次授权确认，随后显示连接失败且无列表；1440×960 无横向溢出。截图
   `build/ui-smoke-t016c-r4/ssh-panel-1440.png`、日志 `smoke.log`（仓库忽略）。
-- 未验证：真实实验室主机的**主机密钥变化与传输中断**（仅单测覆盖错误映射）；
-  真实成功路径未在 UI 重跑，删除确认与 390 窄屏未复验；Windows ssh-agent
-  加载在重启后不持久，用户可能需重新 `ssh-add`。在用户验收前不得宣称
-  T-016C 完成；真实目标验收后如代码再变，需再次重建三份包。
-- 状态：`In Progress`（真实探测/列表/读取通过；待用户验收）。
+- 失败路径（2026-12-04，客户端真实执行；不改服务器、不新增授权范围）：
+  - 主机密钥不匹配（模拟）：临时 `known_hosts` 写入同类型假 ED25519 主机密钥，打包后台
+    探测返回 `ssh_host_key_mismatch`，`reachable/root_exists=false`、能力全 false；
+    审计 1 条 `workspace.probe` failed，0 条 transfer，无正文；假私钥已删除。
+    证据 `build/live-t016c-hostkey.json`（home
+    `build/harness-t016c-hostkey-2d75u4_l`）。
+  - 传输中断：本机 TCP 代理 `127.0.0.1:19029` 转发真实实验主机，根列表成功后
+    在读取第 7 个连接、服务端累计 17,450 字节时切断；读取返回 502
+    `ssh_unreachable`，审计 read failed/explicit/0 字节、无正文，未自动重试。
+    证据 `build/live-t016c-disconnect.json`（home
+    `build/harness-t016c-disconnect-tc6j9ooj`）。
+- 真实成功路径 UI 冒烟（2026-12-04，打包 `dist/Harness.exe` SHA-256
+  `bf1759…`，home `build/ui-smoke-t016c-r5/home`、端口 51502）：新建本地项目与
+  SSH 工作区 `lab d2l-zh UI`，使用真实 `known_hosts` 与 Windows OpenSSH；
+  probe 显示“可达”且读取能力可见；根列表 5 项，进入 `学习笔记` 后列出
+  `00-导论讲义.md`；两次 `window.confirm` 均包含目标/根/路径；未出现文件预览，
+  未读取正文；1440×960 与 390×844 均无横向溢出（390 时 `scrollWidth=390`），
+  控制台 0 error；审计 1 条 probe ok + 2 条 list explicit ok，无 content；
+  `--stop` 后 runtime 删除、端口释放。截图
+  `build/ui-smoke-t016c-r5/ssh-panel-{1440,390}.png`、结果 `ui-result.json` /
+  `ui-summary.json`、日志 `smoke.log`（仓库忽略）。
+- 未验证/限制：UI 成功冒烟只列目录、不读文件正文；主机密钥不匹配（模拟）/
+  代理断线只做 API 路径，未在 UI 重复；删除确认与创建失败路径仍仅前端测试/
+  既有失败路径覆盖；
+  Windows ssh-agent 加载在重启后不持久，用户可能需重新 `ssh-add`。在用户验收
+  前不得宣称 T-016C 完成；真实目标验收后如代码再变，需再次重建三份包。
+- 状态：`In Progress`（真实探测/列表/读取、失败关闭与 UI 成功路径通过；待用户验收）。
 
 ## 4. 已确认与待用户决策
 
@@ -1264,8 +1286,9 @@ OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
 （`docs/decisions/TDR-016-workspace-model.md`）已于 2026-12-04 由用户审阅后
 转 `Accepted`；T-016B1 登记/只读探测已验收（3.20，`55925a8`），T-016B2 工作区
 执行与 WSL2 显式执行已验收（3.21，待提交）；T-016C SSH 只读在真实实验室
-主机完成探测/列表/读取，单测与三份分发包复验完成（3.22），待用户验收；
-主机密钥变化与断线仍未实测。
+主机完成探测/列表/读取，单测与三份分发包复验完成（3.22），主机密钥不匹配
+（临时 known_hosts 模拟）与代理断线失败关闭、真实成功路径 1440/390 UI
+冒烟通过，待用户验收。
 
 2026-12-04 用户验收 T-017 元数据检索 v1（反馈“没什么问题”），状态 `Done`；
 `AGENTS.md` §6 基线更新为 **189 / 55（11 文件，mypy 24）**。完整分层记忆
@@ -1287,10 +1310,12 @@ OpenSSH + SFTP；远程工作区按数据出机逐次授权并审计。TDR-016
 ## 5. 下一步建议
 
 - T-016C SSH 只读已在真实实验室主机完成 host key/agent 认证、探测、目录
-  列表与 UTF-8 文件读取，并验证未授权/越界拒绝与审计无正文；三份分发包已
-  按解析修复重建。剩余真实主机密钥变化、传输中断、UI 成功路径与 390 窄屏
-  未实测。下一步由用户决定：接受当前证据并把 T-016C 转 `Done`，或先补测
-  上述失败路径；代码再变需再次重建三份包。
+  列表与 UTF-8 文件读取，并验证未授权/越界拒绝与审计无正文；主机密钥不匹配
+  （临时 known_hosts 模拟）与代理断线均 fail closed，真实成功路径已完成
+  打包 UI 的 1440/390 冒烟（只列目录、不读正文）；三份分发包已按解析修复
+  重建。下一步由用户
+  决定：接受当前证据并把 T-016C 转 `Done`，或指定仍需补测的路径；代码
+  再变需再次重建三份包。
 - T-015C 已实现并通过本机 UI 冒烟；下一步由用户打开代码工作区，在一次性功能
   分支上逐次确认 push 与 PR 创建。代理不代替用户确认远程写。
 - T-014 UI 刷新与 T-015B/C 代码工作区待用户视觉/交互复核；批准后再更新

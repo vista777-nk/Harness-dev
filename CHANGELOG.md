@@ -35,8 +35,9 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
-- 新增 T-016C SSH 只读工作区（2026-12-04 实现；真实实验室探测/列表/读取通过，
-  待验收）：注册表升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容
+- 新增 T-016C SSH 只读工作区（2026-12-04 实现；真实实验室探测/列表/读取、
+  主机密钥不匹配（模拟）与代理断线失败关闭、真实成功路径 UI 冒烟通过，待
+  验收）：注册表升级 version 2，新增 `ssh{host,port,user,known_hosts}` 并兼容
   读取 version 1；非 SSH 类型禁止携带 SSH 字段，SSH 类型必须提供且
   `known_hosts` 必须是已存在的本机文件。后端使用系统 OpenSSH/SFTP：
   `BatchMode=yes`、仅公钥/agent、`StrictHostKeyChecking=yes`、显式
@@ -72,15 +73,20 @@ All notable changes to Harness are documented in this file.
   Windows 包与 Linux one-file/解包 `.deb` 均验证静态资源
   `index-Dt-_08wS.js`/`index-Bp7S18zZ.css`、未认证 401、bootstrap、SSH 探测
   `ssh_unreachable`、未授权文件请求 400、授权后连接失败 502、
-  `workspace.transfer` 审计无正文与 `--stop`。headless Edge UI 冒烟仍只覆盖
-  失败路径：SSH 登记成功、失败探测显示 `ssh_unreachable` 且根路径为“未知”、
-  读取目录前出现授权确认且失败后无列表，1440×960 无横向溢出；截图
-  `build/ui-smoke-t016c-r4/ssh-panel-1440.png`。证据
-  `build/live-t016c-{probe-list,children,read}.json`、
-  `build/win-verify-t016c-exe.json`、`build/linux-verify-t016c-parser-*.log`
-  （仓库忽略）。**未验证**：真实主机密钥变化、传输中断、真实成功路径的 UI
-  重跑与 390 窄屏；Git Bash 启动需将 Windows OpenSSH 置前才能使用 Windows
-  ssh-agent。SSH 命令执行、远端写入、进程树与桌面仍未实现。
+  `workspace.transfer` 审计无正文与 `--stop`。headless Edge UI 冒烟覆盖失败
+  与成功两条路径：失败路径登记成功、探测显示 `ssh_unreachable` 且根路径为
+  “未知”、授权确认后无列表；成功路径用打包 exe 对真实实验室主机探测可达，
+  根列表 5 项、`学习笔记` 子目录 1 项，两次授权确认，无文件预览或正文读取，
+  1440×960 与 390×844 均无横向溢出，控制台 0 error，审计 1 条 probe ok +
+  2 条 list explicit ok 且无 content。主机密钥不匹配（临时假 `known_hosts`
+  模拟）返回 `ssh_host_key_mismatch` 且无传输；本机 TCP 代理在 16 KiB 后切断连接，
+  读取返回 502 `ssh_unreachable`、审计 failed/explicit/0 字节、未自动重试。
+  证据 `build/live-t016c-{probe-list,children,read,hostkey,disconnect}.json`、
+  `build/ui-smoke-t016c-r5/`、`build/win-verify-t016c-exe.json`、
+  `build/linux-verify-t016c-parser-*.log`（仓库忽略）。**仍未在 UI 重复**
+  主机密钥不匹配（模拟）/代理断线，UI 成功路径只列目录；Git Bash 启动需将 Windows OpenSSH
+  置前才能使用 Windows ssh-agent。SSH 命令执行、远端写入、进程树与桌面仍未
+  实现。
 - 新增 T-016B2 工作区执行目标（`run_command` 路由与 WSL2 显式执行，2026-12-04
   实现并经用户批准）：动作新增 `workspace_id`/目标快照字段；绑定工作区的
   `run_command` 按 `windows_local` 或 `wsl2` target 执行，空 `workspace_id`

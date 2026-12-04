@@ -218,7 +218,7 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
 | `workspace_name_exists` | 409 | 同一项目内工作区名重复 |
 | `workspace_project_mismatch` | 409 | 任务的 project 与工作区所属项目冲突 |
 | `workspace_limit_reached` | 409 | 工作区数量达到上限 50 |
-| `workspace_kind_not_supported` | 400 | v1 未支持的 kind（含 SSH） |
+| `workspace_kind_not_supported` | 400 | 未知或 v1 未支持的 kind |
 | `workspace_root_invalid` | 400 | 根路径格式/规范不符合 kind |
 | `workspace_distro_required` | 400 | WSL2 缺少发行版或本地工作区误填 |
 | `workspace_registry_invalid` | 500 | 注册表损坏或版本/字段不受支持 |
@@ -272,9 +272,11 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
 | `process` | false | false |
 | `desktop` | false | false |
 
-`run=true` 表示 `run_command` 已通过工作区 target 路由到目标根；`read`、
-`write`、`process`、`desktop` 仍未实现，SSH 工作区仍未实现。空
-`workspace_id` 的历史任务继续按项目根执行，不因本阶段切换而改变位置。
+上表为 T-016B2 阶段；`run=true` 表示 `run_command` 已通过工作区 target 路由
+到目标根。SSH 只读能力见 T-016C 实现记录：`probe/read/git` 按探测结果，
+`run/write/process/desktop` 仍为 false。Windows/WSL2 的 `read`、`write`、
+`process`、`desktop` 仍未实现。空 `workspace_id` 的历史任务继续按项目根执行，
+不因本阶段切换而改变位置。
 
 **审计字段（`data/audit.jsonl`）**
 
@@ -427,8 +429,19 @@ SSH 字段留到 T-016C，未实现的能力必须在能力矩阵中显式为 `f
     `build/win-verify-t016c-exe.json`，日志
     `build/linux-verify-t016c-parser-*.log`。headless Edge UI 冒烟验证 SSH
     登记、失败探测（根路径“未知”）、读取前授权确认与错误显示，1440×960 无
-    横向溢出（`build/ui-smoke-t016c-r4/`，仓库忽略）；真实成功路径未在 UI
-    重跑。
-  - **未验证**：真实主机密钥变化与传输中断（仅单测覆盖错误映射）；真实成功
-    路径的 UI 渲染、删除确认与 390 窄屏。T-016D 命令执行、远端取消/残留与
-    远程写入均未实现。
+    横向溢出（`build/ui-smoke-t016c-r4/`，仓库忽略）。
+  - 失败路径（2026-12-04，客户端真实执行；未改服务器）：临时假
+    `known_hosts` 使探测返回 `ssh_host_key_mismatch`，审计 0 条 transfer、
+    无正文，假私钥已删除（`build/live-t016c-hostkey.json`）；本机 TCP 代理
+    在读取 16 KiB 后切断，读取返回 502 `ssh_unreachable`，审计
+    failed/explicit/0 字节、无正文且未自动重试
+    （`build/live-t016c-disconnect.json`）。
+  - 真实成功路径 UI（2026-12-04，打包 exe，home
+    `build/ui-smoke-t016c-r5/home`，端口 51502）：探测可达；根列表 5 项、
+    `学习笔记` 子目录 1 项；两次授权确认；无文件预览、未读正文；1440×960 与
+    390×844 均无横向溢出，控制台 0 error；审计 1 条 probe ok + 2 条 list
+    explicit ok，无 content；`--stop` 清理 runtime 与端口。证据
+    `build/ui-smoke-t016c-r5/`（仓库忽略）。
+  - **仍未验证/未实现**：UI 成功冒烟只列目录、不读正文；主机密钥不匹配
+    （模拟）/代理断线未在 UI 重复；删除确认与 390 窄屏下的失败态未单独复验；
+    T-016D 命令执行、远端取消/残留与远程写入均未实现。
