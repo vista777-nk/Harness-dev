@@ -9,12 +9,14 @@ as the current OS user and may access files or networks outside the project.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
 import posixpath
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import threading
@@ -25,7 +27,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from .artifacts import ArtifactError, ArtifactStore
 from .audit import AuditLog
@@ -106,6 +108,293 @@ _SSH_RUN_FAILURE_DETAILS = {
     "ssh_auth_failed": "SSH 认证失败；请检查 ssh-agent 或默认密钥。",
     "ssh_unreachable": "SSH 连接中断或目标不可达；没有自动重连。",
 }
+
+# The wrapper creates a new session, records its PGID, then execs the target.
+# It is passed through wsl.exe as a single argv item; keep double quotes out of
+# the script so Windows command-line quoting cannot rewrite it.
+_WSL_WRAPPER = """
+import os, signal, sys
+pgid_path = sys.argv[1]
+exe = sys.argv[2]
+argv = sys.argv[2:]
+read_fd, write_fd = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.close(read_fd)
+    try:
+        os.setsid()
+    except OSError:
+        os._exit(125)
+    try:
+        import ctypes
+        ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0)
+    except Exception:
+        pass
+    try:
+        if os.getpgid(0) != os.getpid():
+            os._exit(125)
+        os.write(write_fd, b'1')
+    except OSError:
+        os._exit(125)
+    try:
+        os.close(write_fd)
+    except OSError:
+        pass
+    try:
+        os.execv(exe, argv)
+    except OSError as exc:
+        sys.stderr.write('harness: cannot execute %s: %s\\n' % (exe, exc))
+        os._exit(127)
+os.close(write_fd)
+try:
+    ready = os.read(read_fd, 1)
+finally:
+    os.close(read_fd)
+if ready != b'1':
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+    sys.stderr.write('harness: cannot create process group\\n')
+    sys.exit(125)
+try:
+    with open(pgid_path, 'w', encoding='ascii') as handle:
+        handle.write(str(pid))
+except OSError:
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+    sys.stderr.write('harness: cannot record process group\\n')
+    sys.exit(125)
+failed = False
+try:
+    _, status = os.waitpid(pid, 0)
+except BaseException:
+    failed = True
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+finally:
+    try:
+        os.unlink(pgid_path)
+    except OSError:
+        pass
+if failed:
+    sys.exit(125)
+if os.WIFEXITED(status):
+    sys.exit(os.WEXITSTATUS(status))
+if os.WIFSIGNALED(status):
+    sys.exit(128 + os.WTERMSIG(status))
+sys.exit(1)
+"""
+
+_WSL_KILLER = """
+import os, signal, sys, time
+path = sys.argv[1]
+try:
+    with open(path, 'r', encoding='ascii') as handle:
+        pgid = int(handle.read().strip())
+except (OSError, ValueError):
+    sys.exit(3)
+if pgid <= 1 or pgid == os.getpgid(0):
+    sys.exit(3)
+def gone():
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+try:
+    os.killpg(pgid, signal.SIGTERM)
+except ProcessLookupError:
+    pass
+deadline = time.monotonic() + 2.0
+while time.monotonic() < deadline and not gone():
+    time.sleep(0.05)
+if not gone():
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and not gone():
+        time.sleep(0.05)
+if not gone():
+    sys.exit(4)
+try:
+    os.unlink(path)
+except FileNotFoundError:
+    pass
+except OSError:
+    sys.exit(4)
+sys.exit(0)
+"""
+
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+
+
+class _JobBasicLimit(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", ctypes.c_uint32),
+        ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _JobIoCounters(ctypes.Structure):
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_uint64),
+        ("WriteOperationCount", ctypes.c_uint64),
+        ("OtherOperationCount", ctypes.c_uint64),
+        ("ReadTransferCount", ctypes.c_uint64),
+        ("WriteTransferCount", ctypes.c_uint64),
+        ("OtherTransferCount", ctypes.c_uint64),
+    ]
+
+
+class _JobExtendedLimit(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _JobBasicLimit),
+        ("IoInfo", _JobIoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+class _JobAccounting(ctypes.Structure):
+    _fields_ = [
+        ("TotalUserTime", ctypes.c_int64),
+        ("TotalKernelTime", ctypes.c_int64),
+        ("ThisPeriodTotalUserTime", ctypes.c_int64),
+        ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+        ("TotalPageFaultCount", ctypes.c_uint32),
+        ("TotalProcesses", ctypes.c_uint32),
+        ("ActiveProcesses", ctypes.c_uint32),
+        ("TotalTerminatedProcesses", ctypes.c_uint32),
+    ]
+
+
+class _WindowsJob:
+    """A kill-on-close Job Object bound to one spawned command."""
+
+    def __init__(self, handle: int, kernel32: Any) -> None:
+        self.handle = handle
+        self._kernel32 = kernel32
+        self._closed = False
+
+    @classmethod
+    def attach(cls, process: subprocess.Popen[bytes]) -> _WindowsJob | None:
+        if os.name != "nt":
+            return None
+        process_handle = getattr(process, "_handle", None)
+        if process_handle is None:
+            return None
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            create = kernel32.CreateJobObjectW
+            create.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+            create.restype = ctypes.c_void_p
+            assign = kernel32.AssignProcessToJobObject
+            assign.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            assign.restype = ctypes.c_bool
+            configure = kernel32.SetInformationJobObject
+            configure.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+            ]
+            configure.restype = ctypes.c_bool
+            close = kernel32.CloseHandle
+            close.argtypes = [ctypes.c_void_p]
+            close.restype = ctypes.c_bool
+            handle = create(None, None)
+            if not handle:
+                return None
+            info = _JobExtendedLimit()
+            info.BasicLimitInformation.LimitFlags = (
+                _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            )
+            if not configure(
+                handle,
+                _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                ctypes.byref(info),
+                ctypes.sizeof(info),
+            ) or not assign(handle, ctypes.c_void_p(process_handle)):
+                close(handle)
+                return None
+        except (AttributeError, OSError, ValueError, TypeError):
+            return None
+        return cls(handle, kernel32)
+
+    def terminate(self) -> bool:
+        if self._closed:
+            return False
+        kernel32 = self._kernel32
+        terminate = kernel32.TerminateJobObject
+        terminate.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        terminate.restype = ctypes.c_bool
+        if not terminate(self.handle, 1):
+            return False
+        query = kernel32.QueryInformationJobObject
+        query.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+        ]
+        query.restype = ctypes.c_bool
+        accounting = _JobAccounting()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if query(
+                self.handle,
+                _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
+                ctypes.byref(accounting),
+                ctypes.sizeof(accounting),
+                None,
+            ) and accounting.ActiveProcesses == 0:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        with contextlib.suppress(AttributeError, OSError, TypeError):
+            self._kernel32.CloseHandle(self.handle)
+
+
+_killpg = getattr(os, "killpg", None)
+_SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 
 
 class ActionError(RuntimeError):
@@ -446,6 +735,7 @@ class _TargetCommand:
     spawn_argv: list[str]
     spawn_cwd: Path | None
     pid_scope: str
+    wsl_pgid_path: str = ""
 
 
 @dataclass(frozen=True)
@@ -455,6 +745,214 @@ class _TargetFile:
     target_kind: str
     target_root: str
     target_distro: str
+
+
+def _terminate_wsl_process_group(
+    wsl_path: str,
+    distro: str,
+    pgid_path: str,
+) -> bool:
+    """Terminate the WSL-side process group and confirm it disappeared."""
+    argv = [
+        wsl_path,
+        "-d",
+        distro,
+        "--exec",
+        "python3",
+        "-I",
+        "-c",
+        _WSL_KILLER,
+        pgid_path,
+    ]
+    try:
+        completed = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+            check=False,
+            timeout=8.0,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
+
+
+class _ProcessGuard:
+    """Terminate a command's process tree and remember what was confirmed."""
+
+    def __init__(
+        self,
+        process: subprocess.Popen[bytes],
+        target: _TargetCommand,
+        *,
+        wsl_path: str | None,
+    ) -> None:
+        self.process = process
+        self._kind = target.target_kind
+        self._wsl_path = wsl_path or ""
+        self._wsl_distro = target.target_distro
+        self._wsl_pgid_path = target.wsl_pgid_path
+        self._posix_group = (
+            os.name != "nt" and target.target_kind == "windows_local"
+        )
+        self._job: _WindowsJob | None = None
+        if os.name == "nt" and target.target_kind == "windows_local":
+            self._job = _WindowsJob.attach(process)
+        if target.target_kind == "wsl2":
+            self._scope = "wsl_group"
+        elif target.target_kind == "ssh_remote":
+            self._scope = "ssh_client"
+        elif self._job is not None:
+            self._scope = "windows_job"
+        elif self._posix_group:
+            self._scope = "posix_group"
+        else:
+            self._scope = "direct_child"
+        self._lock = threading.Lock()
+        self._stop_result = ""
+        self._closed = False
+
+    @staticmethod
+    def _direct_terminate(process: subprocess.Popen[bytes]) -> None:
+        if process.poll() is not None:
+            return
+        try:
+            process.terminate()
+            process.wait(timeout=2.0)
+        except (OSError, subprocess.TimeoutExpired):
+            with contextlib.suppress(OSError):
+                process.kill()
+
+    @staticmethod
+    def _reap_direct(
+        process: subprocess.Popen[bytes],
+        timeout: float,
+    ) -> bool:
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return False
+        except OSError:
+            return True
+        return True
+
+    @staticmethod
+    def _wait_group_gone(pid: int, timeout: float) -> bool:
+        if _killpg is None:
+            return False
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                _killpg(pid, 0)
+            except ProcessLookupError:
+                return True
+            except OSError:
+                return False
+            time.sleep(0.05)
+        return False
+
+    def _terminate_posix_group(self) -> bool:
+        if _killpg is None:
+            self._direct_terminate(self.process)
+            return False
+        pid = self.process.pid
+        try:
+            _killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            self._reap_direct(self.process, 2.0)
+            return True
+        except OSError:
+            self._direct_terminate(self.process)
+            return False
+        reaped = self._reap_direct(self.process, 2.0)
+        gone = self._wait_group_gone(pid, 2.0)
+        if not gone:
+            with contextlib.suppress(ProcessLookupError, OSError):
+                _killpg(pid, _SIGKILL)
+            if not reaped:
+                with contextlib.suppress(OSError):
+                    self.process.kill()
+                self._reap_direct(self.process, 2.0)
+            gone = self._wait_group_gone(pid, 2.0)
+        if not reaped:
+            self._reap_direct(self.process, 2.0)
+        return gone
+
+    def _cleanup_posix_group(self) -> None:
+        if _killpg is None:
+            return
+        pid = self.process.pid
+        try:
+            _killpg(pid, signal.SIGTERM)
+        except (ProcessLookupError, OSError):
+            return
+        if self._wait_group_gone(pid, 0.5):
+            return
+        with contextlib.suppress(ProcessLookupError, OSError):
+            _killpg(pid, _SIGKILL)
+
+    def terminate(self) -> str:
+        with self._lock:
+            if self._stop_result:
+                return self._stop_result
+            if self._kind == "wsl2":
+                confirmed = bool(self._wsl_pgid_path) and bool(
+                    self._wsl_path
+                ) and _terminate_wsl_process_group(
+                    self._wsl_path,
+                    self._wsl_distro,
+                    self._wsl_pgid_path,
+                )
+                self._direct_terminate(self.process)
+                self._stop_result = (
+                    "process_tree_terminated" if confirmed else "unknown"
+                )
+            elif self._kind == "ssh_remote":
+                self._direct_terminate(self.process)
+                self._stop_result = "unknown"
+            elif self._job is not None:
+                confirmed = self._job.terminate()
+                self._direct_terminate(self.process)
+                self._job.close()
+                self._job = None
+                self._stop_result = (
+                    "process_tree_terminated"
+                    if confirmed
+                    else "direct_child_terminated"
+                )
+            elif self._posix_group:
+                confirmed = self._terminate_posix_group()
+                self._stop_result = (
+                    "process_tree_terminated"
+                    if confirmed
+                    else "direct_child_terminated"
+                )
+            else:
+                self._direct_terminate(self.process)
+                self._stop_result = "direct_child_terminated"
+            return self._stop_result
+
+    def finish(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._job is not None:
+                self._job.close()
+                self._job = None
+            elif self._posix_group and not self._stop_result:
+                self._cleanup_posix_group()
+
+    @property
+    def stop_result(self) -> str:
+        with self._lock:
+            return self._stop_result
+
+    @property
+    def scope(self) -> str:
+        return self._scope
 
 
 def _check_argv_secrets(argv: list[str]) -> None:
@@ -644,7 +1142,7 @@ class ActionRuntime:
             else (wsl_path or None)
         )
         self.ssh_transport = ssh_transport or SshTransport()
-        self._active: dict[str, subprocess.Popen[bytes]] = {}
+        self._active: dict[str, _ProcessGuard] = {}
         self._cancel_requested: set[str] = set()
         self._interrupted: set[str] = set()
         self._lock = threading.RLock()
@@ -739,6 +1237,7 @@ class ActionRuntime:
         executable: str,
         argv: list[str],
         pinned: Action | None = None,
+        action_id: str | None = None,
     ) -> _TargetCommand:
         """Resolve the approved command against the run's target.
 
@@ -841,15 +1340,32 @@ class ActionRuntime:
                 wsl_cwd,
                 executable,
             )
-            return _TargetCommand(
-                workspace_id=workspace.id,
-                workspace_name=workspace.name,
-                target_kind=workspace.kind,
-                target_root=wsl_root,
-                target_distro=workspace.distro,
-                cwd=wsl_cwd,
-                resolved_executable=wsl_executable,
-                spawn_argv=[
+            pgid_path = (
+                posixpath.join(
+                    "/tmp",
+                    f"harness-action-{action_id}.pgid",
+                )
+                if action_id
+                else ""
+            )
+            if pgid_path:
+                spawn_argv = [
+                    self.wsl_path,
+                    "-d",
+                    workspace.distro,
+                    "--cd",
+                    wsl_cwd,
+                    "--exec",
+                    "python3",
+                    "-I",
+                    "-c",
+                    _WSL_WRAPPER,
+                    pgid_path,
+                    wsl_executable,
+                    *argv[1:],
+                ]
+            else:
+                spawn_argv = [
                     self.wsl_path,
                     "-d",
                     workspace.distro,
@@ -858,9 +1374,19 @@ class ActionRuntime:
                     "--exec",
                     wsl_executable,
                     *argv[1:],
-                ],
+                ]
+            return _TargetCommand(
+                workspace_id=workspace.id,
+                workspace_name=workspace.name,
+                target_kind=workspace.kind,
+                target_root=wsl_root,
+                target_distro=workspace.distro,
+                cwd=wsl_cwd,
+                resolved_executable=wsl_executable,
+                spawn_argv=spawn_argv,
                 spawn_cwd=None,
                 pid_scope="wsl_bridge",
+                wsl_pgid_path=pgid_path,
             )
         if workspace.kind == "ssh_remote":
             ssh_root = _ssh_root(workspace)
@@ -1221,9 +1747,9 @@ class ActionRuntime:
         self._append_status(updated, "action.cancel_requested", note=data.note)
         with self._lock:
             self._cancel_requested.add(action.id)
-            process = self._active.get(action.id)
-        if process is not None:
-            self._terminate(process)
+            guard = self._active.get(action.id)
+        if guard is not None:
+            guard.terminate()
         return self.view(self._require(action_id))
 
     def execute(self, action_id: str) -> ActionView:
@@ -1292,6 +1818,7 @@ class ActionRuntime:
                     executable=action.resolved_executable,
                     argv=action.argv,
                     pinned=action,
+                    action_id=action.id,
                 )
                 policy_mode, policy_fingerprint = _policy_snapshot(
                     self.policy_path, project.name
@@ -1333,6 +1860,10 @@ class ActionRuntime:
                     shell=False,
                     bufsize=0,
                     env=env,
+                    start_new_session=(
+                        os.name != "nt"
+                        and target.target_kind == "windows_local"
+                    ),
                 )
             except OSError as exc:
                 self._fail_before_start(
@@ -1345,6 +1876,7 @@ class ActionRuntime:
                     http_status=500,
                     error_type="spawn_failed",
                 ) from exc
+            guard = _ProcessGuard(process, target, wsl_path=self.wsl_path)
             running = action.model_copy(
                 update={
                     "status": "running",
@@ -1370,6 +1902,7 @@ class ActionRuntime:
                         "action_id": action.id,
                         "pid": process.pid,
                         "pid_scope": target.pid_scope,
+                        "process_guard": guard.scope,
                         "argv": running.argv,
                         "workspace_id": target.workspace_id,
                         "workspace_name": target.workspace_name,
@@ -1390,13 +1923,13 @@ class ActionRuntime:
             stdout_reader.start()
             stderr_reader.start()
             with self._lock:
-                self._active[action.id] = process
+                self._active[action.id] = guard
             self._audit_workspace_command(running, "started", "ok")
             monitor = threading.Thread(
                 target=self._monitor,
                 args=(
                     running,
-                    process,
+                    guard,
                     started,
                     target,
                     stdout_reader,
@@ -1607,8 +2140,8 @@ class ActionRuntime:
             self._shutdown = True
             active = list(self._active.items())
             self._interrupted.update(action_id for action_id, _ in active)
-        for _, process in active:
-            self._terminate(process)
+        for _, guard in active:
+            guard.terminate()
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             with self._lock:
@@ -1668,33 +2201,24 @@ class ActionRuntime:
                 error_type=error_type,
             )
 
-    @staticmethod
-    def _terminate(process: subprocess.Popen[bytes]) -> None:
-        if process.poll() is not None:
-            return
-        try:
-            process.terminate()
-            process.wait(timeout=2.0)
-        except (OSError, subprocess.TimeoutExpired):
-            with contextlib.suppress(OSError):
-                process.kill()
-
     def _monitor(
         self,
         action: Action,
-        process: subprocess.Popen[bytes],
+        guard: _ProcessGuard,
         started: float,
         target: _TargetCommand,
         stdout_reader: _StreamCollector,
         stderr_reader: _StreamCollector,
     ) -> None:
+        process = guard.process
         timed_out = False
         try:
             try:
                 process.wait(timeout=action.timeout_seconds)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                self._terminate(process)
+                guard.terminate()
+            guard.finish()
             stdout_reader.join(timeout=3.0)
             stderr_reader.join(timeout=3.0)
             duration_ms = max(0, int((time.monotonic() - started) * 1000))
@@ -1747,49 +2271,15 @@ class ActionRuntime:
             if interrupted:
                 status: ActionStatus = "interrupted"
                 error_type = "backend_shutdown"
-                if target.target_kind == "wsl2":
-                    detail = (
-                        "后台关闭时终止了 wsl.exe 桥接；WSL 内进程状态未知，"
-                        "未自动重放。"
-                    )
-                elif target.target_kind == "ssh_remote":
-                    detail = (
-                        "后台关闭时终止了本机 ssh 客户端；远端进程状态未知，"
-                        "未自动重放。"
-                    )
-                else:
-                    detail = "后台关闭时终止了该动作；未自动重放。"
+                detail = ""
             elif cancelled:
                 status = "cancelled"
                 error_type = "cancelled"
-                detail = latest.cancel_note or "用户取消了动作。"
-                if target.target_kind == "wsl2":
-                    detail += (
-                        "；已终止 wsl.exe 桥接，WSL 内进程可能仍在运行，"
-                        "停止结果未知。"
-                    )
-                elif target.target_kind == "ssh_remote":
-                    detail += (
-                        "；已终止本机 ssh 客户端，远端进程可能仍在运行，"
-                        "停止结果未知。"
-                    )
+                detail = ""
             elif timed_out:
                 status = "timed_out"
                 error_type = "timeout"
-                if target.target_kind == "wsl2":
-                    detail = (
-                        f"超过 {action.timeout_seconds} 秒，已终止 wsl.exe 桥接；"
-                        "WSL 内进程可能仍在运行，停止结果未知。"
-                    )
-                elif target.target_kind == "ssh_remote":
-                    detail = (
-                        f"超过 {action.timeout_seconds} 秒，已终止本机 ssh 客户端；"
-                        "远端进程可能仍在运行，停止结果未知。"
-                    )
-                else:
-                    detail = (
-                        f"超过 {action.timeout_seconds} 秒，已终止直接子进程。"
-                    )
+                detail = ""
             elif artifact_error:
                 status = "failed"
                 error_type = "artifact_write_failed"
@@ -1816,11 +2306,38 @@ class ActionRuntime:
                     f"退出码 {exit_code}，期望 {action.expected_exit_code}。"
                 )
             if status in {"cancelled", "timed_out", "interrupted"}:
-                stop_result = (
+                fallback = (
                     "unknown"
                     if target.target_kind in {"wsl2", "ssh_remote"}
                     else "direct_child_terminated"
                 )
+                stop_result = guard.stop_result or fallback
+                if interrupted:
+                    prefix = "后台关闭时终止了该动作"
+                elif cancelled:
+                    prefix = latest.cancel_note or "用户取消了动作"
+                else:
+                    prefix = f"超过 {action.timeout_seconds} 秒终止了该动作"
+                if target.target_kind == "wsl2":
+                    if stop_result == "process_tree_terminated":
+                        suffix = "，已确认终止 WSL 进程组。"
+                    else:
+                        suffix = (
+                            "，已终止 wsl.exe 桥接；WSL 内进程可能仍在运行，"
+                            "停止结果未知。"
+                        )
+                elif target.target_kind == "ssh_remote":
+                    suffix = (
+                        "，已终止本机 ssh 客户端；远端进程可能仍在运行，"
+                        "停止结果未知。"
+                    )
+                elif stop_result == "process_tree_terminated":
+                    suffix = "，已确认终止整棵进程树。"
+                else:
+                    suffix = "，已终止直接子进程；后代未确认。"
+                detail = prefix + suffix
+                if interrupted:
+                    detail += "未自动重放。"
             elif status == "failed" and error_type == "ssh_unreachable":
                 stop_result = "unknown"
             elif status == "failed" and error_type in {
@@ -1919,6 +2436,8 @@ class ActionRuntime:
             except Exception:
                 traceback.print_exc()
         finally:
+            with contextlib.suppress(Exception):
+                guard.finish()
             with self._lock:
                 self._active.pop(action.id, None)
                 self._cancel_requested.discard(action.id)

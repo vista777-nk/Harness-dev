@@ -222,9 +222,47 @@ describe("ActionPanel", () => {
 
     expect(screen.getByText(/工作区 WSL 开发（WSL2）/)).toBeInTheDocument();
     expect(screen.getByText(/目标根 \/home\/researcher\/project/)).toBeInTheDocument();
+    expect(screen.getByText(/会终止该动作的 WSL 进程组/)).toBeInTheDocument();
     expect(screen.getAllByText(/发行版 Ubuntu-26.04/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/停止结果未知/).length).toBeGreaterThan(0);
     expect(screen.getByText(/WSL 内进程可能残留/)).toBeInTheDocument();
+  });
+
+  it("shows a confirmed process-tree termination without claiming a sandbox", () => {
+    const workspace = {
+      id: "e".repeat(32),
+      project_id: PROJECT.id,
+      name: "本机项目",
+      kind: "windows_local" as const,
+      root: "F:\\ws",
+      distro: "",
+      created_at: "2026-12-04T00:00:00.000+00:00",
+      updated_at: "2026-12-04T00:00:00.000+00:00",
+    };
+    const props = baseProps();
+    props.run = { ...RUN, workspace_id: workspace.id };
+    props.workspaces = [workspace];
+    props.actions = [
+      {
+        ...PENDING,
+        workspace_id: workspace.id,
+        workspace_name: workspace.name,
+        target_root: workspace.root,
+        pid_scope: "windows_job",
+        stop_result: "process_tree_terminated",
+        status: "cancelled",
+        error_detail: "测试取消，已确认终止整棵进程树。",
+      },
+    ];
+    render(<ActionPanel {...props} />);
+
+    expect(
+      screen.getByText(/超时或取消会终止整棵进程树/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/已确认终止该动作的进程树/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/这不是沙箱边界/)).toBeInTheDocument();
   });
 
   it("shows the SSH target and remote stop warning", () => {

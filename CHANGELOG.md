@@ -35,8 +35,33 @@ All notable changes to Harness are documented in this file.
 
 ### Added
 
+- 新增 T-019 执行边界加固（2026-12-04 实现；真实 Windows/WSL2/POSIX、三份
+  分发包与 UI 冒烟通过；**待用户验收**）：Windows 本机在 `Popen` 后立即绑定
+  Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），超时/取消/后台关闭用
+  `TerminateJobObject` 确认整棵进程树结束；POSIX 使用独立会话/进程组，
+  TERM→2 秒→KILL 并确认组消失；WSL2 通过固定 Python 包装器 `setsid`、
+  `PR_SET_PDEATHSIG`、PGID 文件与独立 kill 脚本终止进程组，随后释放本机
+  `wsl.exe` 桥接，不重启发行版。确认成功记录
+  `stop_result=process_tree_terminated`；Job 绑定失败回退
+  `direct_child_terminated`；WSL 查找/终止失败与 SSH 远端保持 `unknown`。事件新增 `process_guard`
+  （`windows_job`/`posix_group`/`wsl_group`/`ssh_client`/`direct_child`），
+  审计仍不含 argv/输出/环境变量。前端动作面板按目标说明停止语义，确认终止时
+  显示“已确认终止该动作的进程树；这不是沙箱边界。”，并修正旧“只终止直接
+  子进程”文案。真实 Windows 派生父子进程取消后均消失；真实 WSL2 取消、2 秒
+  超时与后台关闭均为 `process_tree_terminated`，目标/子进程消失且 PGID 文件
+  删除；WSL 内 POSIX 进程组测试通过。测试增至 Python **233 passed / 1
+  skipped**（跳过项仅 POSIX 专用）、前端 **68 passed / 13 文件**，Ruff 与
+  mypy strict 通过。三份分发包已重建：`dist/Harness.exe` 21,707,506 字节
+  SHA-256 `b0901821…`；`dist/Harness` 24,101,688 字节 SHA-256 `8ff5dccd…`；
+  `.deb` 23,767,654 字节 SHA-256 `78c47e7c…`，资源为
+  `index-Bg2RU7e8.js`/`index-Bp7S18zZ.css`；均通过 health/静态资源/401/
+  bootstrap/`--stop`，Windows exe 另验本机与 WSL 进程树取消、审计与
+  `process_guard`。headless Edge UI 冒烟 9 项检查全 true，1440/390 无横向
+  溢出、控制台 0 error（`build/ui-smoke-t019/`，仓库忽略）。**不是沙箱**：
+  无网络/文件系统隔离；Job 绑定竞态与 `setsid` 逃逸不保证捕获；SSH 远端仍
+  可能残留；`dist/Harness-linux-x86_64` 未按 T-019 同步。
 - 新增 T-018 只读文件工具 v0（2026-12-04 实现；三份分发包与 headless Edge UI
-  冒烟通过，待用户验收）：模型可通过项目工具白名单提议 `list_files` 与
+  冒烟通过；同日用户验收，状态 `Done`）：模型可通过项目工具白名单提议 `list_files` 与
   `read_file`，沿用待批准动作、逐次审批与执行三段式；文件动作同步执行，
   `pid_scope=file`，不启动进程。执行目标覆盖 `windows_local`、`wsl2`（固定
   只读 Python 脚本）与 `ssh_remote`（SFTP；本次未对真实远端执行，仍按
@@ -58,6 +83,8 @@ All notable changes to Harness are documented in this file.
   UI 冒烟显示列目录/读文件、目标根、条目数与文件预览、敏感文件拒绝原因，
   1440/390 无横向溢出且控制台 0 error（`build/ui-smoke-t018/`，仓库忽略）。
   未验证：SSH 真实文件动作（未授权）、真实模型往返与文件工具写入（未实现）。
+  2026-12-04 用户验收 T-018（反馈“没问题，继续吧”）；`AGENTS.md` §6 基线
+  同步为 **231 / 67（13 文件，mypy 25 源文件）**。
 - 新增 T-016D SSH 显式命令执行（2026-12-04 实现；失败关闭、测试与三份分发包
   复验通过，真实远程执行待用户逐次授权与验收）：绑定 `ssh_remote` 工作区的
   `run_command` 在创建时不连接远端，批准后执行前运行固定只读预检

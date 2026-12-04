@@ -175,9 +175,9 @@ export function ActionPanel({
             命令将通过 <span className="mono">wsl.exe</span> 在 WSL2 工作区
             “{runWorkspace.name}”（发行版 {runWorkspace.distro}）内运行，目标根{" "}
             <span className="mono">{runWorkspace.root}</span>；cwd 使用发行版
-            POSIX 相对路径。<strong>没有沙箱或网络隔离</strong>。超时或取消只
-            终止 Windows 侧 <span className="mono">wsl.exe</span> 桥接，WSL
-            内进程可能残留，界面会标记“停止结果未知”。
+            POSIX 相对路径。<strong>没有沙箱或网络隔离</strong>。超时或取消
+            会终止该动作的 WSL 进程组；确认失败时界面标记“停止结果未知”，
+            WSL 内进程可能残留。
           </p>
         ) : runWorkspace.kind === "ssh_remote" ? (
           <p className="hint">
@@ -191,15 +191,16 @@ export function ActionPanel({
           <p className="hint">
             命令以当前 Windows 用户权限在工作区“{runWorkspace.name}”的目标根{" "}
             <span className="mono">{runWorkspace.root}</span> 内运行，
-            <strong>没有沙箱或网络隔离</strong>；超时或取消只终止直接子进程。
-            argv 会写入事件日志，请勿在参数中放密钥。
+            <strong>没有沙箱或网络隔离</strong>；超时或取消会终止整棵进程树，
+            Job 绑定失败时只终止直接子进程并在结果中标注。argv 会写入事件日志，
+            请勿在参数中放密钥。
           </p>
         )
       ) : (
         <p className="hint">
           命令以当前 Windows 用户权限运行，<strong>没有沙箱或网络隔离</strong>；
           argv 会写入事件日志，请勿在参数中放密钥。创建只登记提议，必须逐次批准，
-          再单独执行。超时或取消只终止直接子进程。
+          再单独执行。未绑定工作区时，超时或取消只终止直接子进程。
         </p>
       )}
 
@@ -477,6 +478,11 @@ export function ActionPanel({
                             {action.target_kind === "ssh_remote"
                               ? "远端进程可能仍在运行，请自行核实。"
                               : "WSL 内进程可能仍在运行，请自行核实。"}
+                          </p>
+                        ) : action.stop_result ===
+                          "process_tree_terminated" ? (
+                          <p className="muted">
+                            已确认终止该动作的进程树；这不是沙箱边界。
                           </p>
                         ) : null}
                         <div className="action-artifacts">

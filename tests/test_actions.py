@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -343,6 +344,137 @@ def test_reject_and_cancel_are_distinct(client: TestClient, tmp_path: Path) -> N
     assert "action.cancelled" in types
 
 
+def _windows_pid_alive(pid: int) -> bool:
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_process = kernel32.OpenProcess
+    open_process.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_uint32]
+    open_process.restype = ctypes.c_void_p
+    handle = open_process(0x00100000, False, pid)
+    if not handle:
+        return False
+    try:
+        wait = kernel32.WaitForSingleObject
+        wait.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        wait.restype = ctypes.c_uint32
+        return wait(handle, 0) == 0x102
+    finally:
+        close = kernel32.CloseHandle
+        close.argtypes = [ctypes.c_void_p]
+        close.restype = ctypes.c_bool
+        close(handle)
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="Windows Job Object process-tree test",
+)
+def test_cancel_terminates_windows_process_tree(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    project = register_project(client, root)
+    run_id = create_running_run(client, str(project["name"]))
+    code = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "open('child.pid', 'w').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+    action = create_action(
+        client,
+        run_id,
+        str(project["id"]),
+        [sys.executable, "-c", code],
+        timeout_seconds=30,
+    )
+    approve(client, str(action["id"]))
+    assert client.post(f"/api/actions/{action['id']}/execute").status_code == 202
+    pid_file = root / "child.pid"
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline and not pid_file.exists():
+        time.sleep(0.05)
+    assert pid_file.exists(), "父进程未写出子进程 pid"
+    child_pid = int(pid_file.read_text(encoding="utf-8"))
+    assert _windows_pid_alive(child_pid)
+
+    response = client.post(
+        f"/api/actions/{action['id']}/cancel",
+        json={"note": "验证 Windows Job Object 终止进程树"},
+    )
+    assert response.status_code == 200
+    finished = wait_terminal(client, str(action["id"]))
+    assert finished["status"] == "cancelled"
+    assert finished["stop_result"] == "process_tree_terminated"
+    assert "已确认终止整棵进程树" in str(finished["error_detail"])
+    assert not _windows_pid_alive(child_pid)
+
+
+def _posix_pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX process-group test",
+)
+def test_cancel_terminates_posix_process_tree(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    project = register_project(client, root)
+    run_id = create_running_run(client, str(project["name"]))
+    code = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "open('child.pid', 'w').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+    action = create_action(
+        client,
+        run_id,
+        str(project["id"]),
+        [sys.executable, "-c", code],
+        timeout_seconds=30,
+    )
+    approve(client, str(action["id"]))
+    assert client.post(f"/api/actions/{action['id']}/execute").status_code == 202
+    pid_file = root / "child.pid"
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline and not pid_file.exists():
+        time.sleep(0.05)
+    assert pid_file.exists(), "父进程未写出子进程 pid"
+    child_pid = int(pid_file.read_text(encoding="utf-8"))
+    assert _posix_pid_alive(child_pid)
+
+    response = client.post(
+        f"/api/actions/{action['id']}/cancel",
+        json={"note": "验证 POSIX 进程组终止"},
+    )
+    assert response.status_code == 200
+    finished = wait_terminal(client, str(action["id"]))
+    assert finished["status"] == "cancelled"
+    assert finished["stop_result"] == "process_tree_terminated"
+    assert "已确认终止整棵进程树" in str(finished["error_detail"])
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and _posix_pid_alive(child_pid):
+        time.sleep(0.05)
+    assert not _posix_pid_alive(child_pid)
+
+
 def test_unapproved_tool_cwd_and_secret_are_rejected(
     client: TestClient,
     tmp_path: Path,
@@ -517,12 +649,43 @@ class _FakePopen:
         self._done.set()
 
 
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="Windows Job Object binding fallback",
+)
+def test_windows_job_binding_failure_falls_back_to_direct_child() -> None:
+    class _InvalidHandlePopen(_FakePopen):
+        def __init__(self, argv: list[str], **kwargs: object) -> None:
+            super().__init__(argv, **kwargs)
+            self._handle = 0x1234
+
+    process = _InvalidHandlePopen(["cmd.exe", "/c", "echo", "x"])
+    target = actions_module._TargetCommand(
+        workspace_id="",
+        workspace_name="",
+        target_kind="windows_local",
+        target_root=".",
+        target_distro="",
+        cwd=".",
+        resolved_executable="cmd.exe",
+        spawn_argv=["cmd.exe", "/c", "echo", "x"],
+        spawn_cwd=None,
+        pid_scope="process",
+    )
+    guard = actions_module._ProcessGuard(process, target, wsl_path=None)
+    assert guard.scope == "direct_child"
+    assert guard.terminate() == "direct_child_terminated"
+    guard.finish()
+
+
 def _patch_wsl(
     monkeypatch: pytest.MonkeyPatch,
     *,
     resolved: str = "/usr/bin/python3",
-) -> list[list[str]]:
+    stop_ok: bool = True,
+) -> tuple[list[list[str]], list[list[str]]]:
     calls: list[list[str]] = []
+    stop_calls: list[list[str]] = []
 
     def fake_resolve(
         wsl_path: str,
@@ -533,9 +696,16 @@ def _patch_wsl(
         calls.append([wsl_path, distro, cwd, executable])
         return resolved
 
+    def fake_stop(wsl_path: str, distro: str, pgid_path: str) -> bool:
+        stop_calls.append([wsl_path, distro, pgid_path])
+        return stop_ok
+
     monkeypatch.setattr(actions_module, "_resolve_wsl_executable", fake_resolve)
+    monkeypatch.setattr(
+        actions_module, "_terminate_wsl_process_group", fake_stop
+    )
     monkeypatch.setattr(actions_module.subprocess, "Popen", _FakePopen)
-    return calls
+    return calls, stop_calls
 
 
 class _FakeSshTransport(workspace_module.SshTransport):
@@ -683,12 +853,12 @@ def test_deleted_workspace_blocks_execute_after_approval(
     assert failed["error_type"] == "workspace_not_found"
 
 
-def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
+def test_wsl_workspace_uses_wrapper_and_terminates_process_group(
     settings: Settings,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _patch_wsl(monkeypatch)
+    calls, stop_calls = _patch_wsl(monkeypatch)
     _FakePopen.reset(stdout_data=b"WSL output\n")
     app = create_app(settings, wsl_path="wsl.exe")
     with authenticated(app) as client:
@@ -727,6 +897,7 @@ def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
 
         assert len(_FakePopen.instances) == 1
         process = _FakePopen.instances[0]
+        pgid_path = f"/tmp/harness-action-{action['id']}.pgid"
         assert process.argv == [
             "wsl.exe",
             "-d",
@@ -734,6 +905,11 @@ def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
             "--cd",
             "/home/dev/project/sub",
             "--exec",
+            "python3",
+            "-I",
+            "-c",
+            actions_module._WSL_WRAPPER,
+            pgid_path,
             "/usr/bin/python3",
             "-V",
         ]
@@ -757,6 +933,7 @@ def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
         )
         assert started_event["payload"]["pid_scope"] == "wsl_bridge"
         assert started_event["payload"]["target_kind"] == "wsl2"
+        assert started_event["payload"]["process_guard"] == "wsl_group"
 
         audit_records = [
             json.loads(line)
@@ -790,13 +967,20 @@ def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
         assert response.status_code == 200
         cancelled = wait_terminal(client, str(cancel_action["id"]))
         assert cancelled["status"] == "cancelled"
-        assert cancelled["stop_result"] == "unknown"
-        assert "停止结果未知" in str(cancelled["error_detail"])
+        assert cancelled["stop_result"] == "process_tree_terminated"
+        assert "已确认终止 WSL 进程组" in str(cancelled["error_detail"])
         assert cancelled["pid_scope"] == "wsl_bridge"
+        assert stop_calls == [
+            [
+                "wsl.exe",
+                "Ubuntu-26.04",
+                f"/tmp/harness-action-{cancel_action['id']}.pgid",
+            ]
+        ]
 
         events = client.get(f"/api/runs/{run_id}/events").json()
         assert events[-1]["type"] == "action.cancelled"
-        assert events[-1]["payload"]["stop_result"] == "unknown"
+        assert events[-1]["payload"]["stop_result"] == "process_tree_terminated"
         audit_records = [
             json.loads(line)
             for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
@@ -808,7 +992,9 @@ def test_wsl_workspace_uses_bridge_argv_and_unknown_stop_result(
             and record["phase"] == "finished"
         ]
         assert finished_commands[-1]["result"] == "cancelled"
-        assert finished_commands[-1]["stop_result"] == "unknown"
+        assert (
+            finished_commands[-1]["stop_result"] == "process_tree_terminated"
+        )
 
 
 def test_wsl_workspace_rejects_bad_cwd_and_missing_wsl(
@@ -866,7 +1052,7 @@ def test_wsl_timeout_marks_stop_result_unknown(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_wsl(monkeypatch)
+    _patch_wsl(monkeypatch, stop_ok=False)
     _FakePopen.reset(finish_immediately=False)
     app = create_app(settings, wsl_path="wsl.exe")
     with authenticated(app) as client:
@@ -981,6 +1167,7 @@ def test_ssh_workspace_preflights_then_runs_quoted_argv(
         )
         assert started_event["payload"]["pid_scope"] == "ssh_client"
         assert started_event["payload"]["target_kind"] == "ssh_remote"
+        assert started_event["payload"]["process_guard"] == "ssh_client"
 
         audit_records = [
             json.loads(line)
